@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -88,6 +89,7 @@ def _zone(root: Path, name: str, energy: int | None, max_range: int = 0) -> Path
     return zone
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux sysfs RAPL directory names with colons are not valid Windows filenames")
 def test_rapl_discovery_reads_top_level_zones_only(tmp_path: Path) -> None:
     _zone(tmp_path, "intel-rapl:0", 1_000_000, 2_000_000)
     _zone(tmp_path, "intel-rapl:0:0", 500_000)        # core sub-zone: already inside package 0
@@ -108,6 +110,7 @@ def test_rapl_delta_handles_wraparound(tmp_path: Path) -> None:
     assert power.rapl_delta_uj(before, after, zones) == 200_000 + 1_000
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux sysfs RAPL directory names with colons are not valid Windows filenames")
 def test_monitor_measures_with_rapl_counters(tmp_path: Path) -> None:
     zone = _zone(tmp_path, "intel-rapl:0", 1_000_000, 10**9)
     clock = FakeClock()
@@ -124,6 +127,7 @@ def test_monitor_measures_with_rapl_counters(tmp_path: Path) -> None:
     assert meter.stop() is sample  # idempotent
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux sysfs RAPL directory names with colons are not valid Windows filenames")
 def test_monitor_sums_gpu_and_cpu(tmp_path: Path) -> None:
     zone = _zone(tmp_path, "intel-rapl:0", 0, 10**9)
     clock = FakeClock()
