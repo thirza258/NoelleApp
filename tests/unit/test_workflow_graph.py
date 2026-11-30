@@ -70,6 +70,17 @@ def test_local_only_privacy_mode_enforcement() -> None:
         runner.execute(graph)
 
 
+@pytest.mark.parametrize("mode", [PrivacyMode.HYBRID, PrivacyMode.CLOUD_ONLY])
+def test_cloud_nodes_need_consent_in_hybrid_and_cloud_only_modes(mode: PrivacyMode) -> None:
+    graph = WorkflowGraph(privacy_mode=mode)
+    graph.add_node(create_node("input", "in_1", parameters={"value": "Confidential data"}))
+    graph.add_node(create_node("llm", "cloud_llm", provider_id="openai", model_id="gpt-4o"))
+    graph.connect("in_1", "output", "cloud_llm", "prompt")
+
+    with pytest.raises(PermissionError, match="requires explicit user consent"):
+        WorkflowRunner().execute(graph)
+
+
 def test_workflow_execution_pipeline() -> None:
     from noelle.providers.base import NodeResponse, ProviderCapabilities, TelemetryRecord
     from noelle.providers.registry import _registry, ensure_default_providers, register_provider
@@ -188,3 +199,17 @@ def test_rag_node_execution() -> None:
     assert res.is_success
     context_out = res.node_outputs["rag_1"]["context"]
     assert "kebijakan moneter" in context_out
+
+
+def test_initial_input_overrides_input_node_value_for_one_run() -> None:
+    from noelle.workflow.graph import WorkflowGraph
+    from noelle.workflow.nodes import create_node
+    from noelle.workflow.runner import WorkflowRunner
+
+    graph = WorkflowGraph(id="wf_in", name="input override")
+    graph.add_node(create_node("input", "in_1", title="Input", parameters={"value": "stored"}))
+    result = WorkflowRunner().execute(graph, initial_inputs={"in_1": "from dataset"})
+    assert result.is_success
+    assert result.node_outputs["in_1"]["text"] == "from dataset"
+    again = WorkflowRunner().execute(graph)
+    assert again.node_outputs["in_1"]["text"] == "stored"

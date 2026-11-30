@@ -39,6 +39,9 @@ _STATE_ERROR = "RUNTIME_ERROR"
 _STATE_CRASHED = "WORKER_CRASHED"
 _STATE_TIMEOUT = "TIMEOUT"
 _STATE_CANCELLED = "CANCELLED"
+_TOOL_TIMEOUT_S = 180.0
+_RUNTIME_DOWN = frozenset({"WORKER_UNAVAILABLE", "WORKER_NOT_READY", "WORKER_CRASHED"})
+_OFFLINE_TOOLS = frozenset({"calculator", "current_datetime"})  # need neither models nor the network
 
 
 class LocalProvider(AIProvider, AsyncProviderMixin):
@@ -133,7 +136,16 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
     # ---------------------------------------------------------------- chat
     def stream_chat(self, messages: list[dict[str, Any]], *, model: str | None = None,
                     system_prompt: str | None = None, params: dict[str, Any] | None = None,
-                    task: str = "text-generation", **options: Any) -> Iterator[str]:
+                    task: str = "text-generation", **options: Any) -> Iterator[Any]:
+        """Stream the answer as text pieces.
+
+        With ``tools=[...]`` (OpenAI-style schemas) the worker may ask for tools: each request is yielded, in
+        order with the text, as a dict ``{"type": "tool_call", "id", "name", "arguments"}``. Callers that pass
+        no tools only ever receive strings.
+        """
+        wants_tools = bool(options.get("tools"))
+        if not wants_tools:
+            options.pop("tools", None)
         payload = self._payload(model, task, messages=messages, system_prompt=system_prompt,
                                 params=params or {}, **options)
         self.state = _STATE_GENERATING
@@ -144,6 +156,11 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
                 body = message.get("payload") or {}
                 if event == Event.TOKEN_STREAM:
                     yield str(body.get("text") or "")
+                elif event == Event.TOOL_CALL:
+                    if wants_tools and isinstance(body.get("name"), str):
+                        arguments = body.get("arguments")
+                        yield {"type": "tool_call", "id": str(body.get("id") or ""), "name": body["name"],
+                               "arguments": arguments if isinstance(arguments, dict) else {}}
                 elif event == Event.ERROR:
                     error = ProviderError.from_worker_payload(body, provider_id=self.id)
                     self.last_error = error
@@ -163,7 +180,7 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
             self.last_request_id = None
 
     def chat(self, messages: list[dict[str, Any]], *, model: str | None = None, **params: Any) -> str:
-        return "".join(self.stream_chat(messages, model=model, **params))
+        return "".join(piece for piece in self.stream_chat(messages, model=model, **params) if isinstance(piece, str))
 
     # ---------------------------------------------------------- modalities
     def embed(self, texts: list[str], *, model: str | None = None, **options: Any) -> list[list[float]]:
@@ -197,11 +214,28 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
         result = self._call(Command.VISION_GENERATE, payload)
         return str(result.get("text") or "")
 
-    def execute_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+    def execute_tool(self, name: str, arguments: dict[str, Any], *, collection: str | None = None,
+                     tool_call_id: str | None = None) -> dict[str, Any]:
+        """Run one read-only chat tool through the worker's ``RUN_TOOL`` (knowledge and web search need it).
+
+        Returns the tool result as a dict (``name``, ``ok``, ``summary``, ``data``, ``error``). When the
+        runtime is not reachable, the self-contained tools (calculator, date) still run here.
+        """
         from noelle.runtime.tools import ToolError, execute_tool
 
+        payload: dict[str, Any] = {"name": name, "arguments": dict(arguments or {})}
+        if collection:
+            payload["collection"] = collection
+        if tool_call_id:
+            payload["tool_call_id"] = tool_call_id
         try:
-            return execute_tool(name, arguments)
+            return dict(self._call(Command.RUN_TOOL, payload, timeout=_TOOL_TIMEOUT_S))
+        except ProviderError as exc:
+            if exc.code not in _RUNTIME_DOWN or name not in _OFFLINE_TOOLS:
+                raise
+            log.info("runtime unavailable (%s); running %s in the shell", exc.code, name)
+        try:
+            return execute_tool(name, arguments).to_dict()
         except ToolError as exc:
             raise ProviderError("TOOL_INVALID", str(exc), category="tool", recoverable=True,
                                 suggested_actions=("fix_tool_arguments",)) from exc

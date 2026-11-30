@@ -4,6 +4,10 @@ Resolves ``auto`` / ``frontier-fast`` / ``frontier-quality`` to a concrete
 (provider, model) pair in pure Python (well under the 2 ms budget). Fallback order:
 primary cloud model -> alternate cloud model -> local model (only when the local
 runtime is ready). No network calls; availability is injected.
+
+Candidates are written in the vendors' direct spelling. Claude and Gemini models go to
+the Anthropic / Gemini provider when that provider is available, otherwise to the same
+model on OpenRouter (``claude-opus-5-5`` -> ``anthropic/claude-opus-5.5``).
 """
 
 from __future__ import annotations
@@ -12,13 +16,25 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-FAST_MODELS = ("anthropic/claude-3.5-haiku", "google/gemini-2.0-flash", "gpt-4o-mini")
-REASONING_MODELS = ("deepseek/deepseek-r1", "o3-mini", "anthropic/claude-3.5-sonnet")
-QUALITY_MODELS = ("anthropic/claude-3.5-sonnet", "gpt-4o")
-LONG_CONTEXT_MODELS = ("google/gemini-pro-1.5", "anthropic/claude-3.5-sonnet")
-CODE_MODELS = ("qwen/qwen-2.5-coder-32b-instruct", "deepseek/deepseek-chat", "anthropic/claude-3.5-sonnet")
-CHEAP_MODELS = ("deepseek/deepseek-chat", "gpt-4o-mini", "google/gemini-2.0-flash")
-MULTIMODAL_MODELS = ("anthropic/claude-3.5-sonnet", "gpt-4o")
+from noelle.providers.anthropic_provider import SUPPORTED_MODELS as ANTHROPIC_MODELS
+from noelle.providers.gemini_provider import SUPPORTED_MODELS as GEMINI_MODELS
+from noelle.providers.model_ids import (
+    direct_model_id,
+    is_openai_model,
+    is_openrouter_spelling,
+    model_family,
+    openrouter_model_id,
+)
+
+FAST_MODELS = ("claude-haiku-5-5", "gemini-3.5-flash-lite", "gpt-4o-mini")
+REASONING_MODELS = ("deepseek/deepseek-r1", "o3-mini", "claude-opus-5-5")
+QUALITY_MODELS = ("claude-opus-5-5", "gpt-4o")
+LONG_CONTEXT_MODELS = ("gemini-4-hydrogen", "claude-opus-5-5")
+CODE_MODELS = ("qwen/qwen-2.5-coder-32b-instruct", "deepseek/deepseek-chat", "claude-opus-5-5")
+CHEAP_MODELS = ("deepseek/deepseek-chat", "gpt-4o-mini", "gemini-3.5-flash-lite")
+MULTIMODAL_MODELS = ("claude-opus-5-5", "gpt-4o")
+CLOUD_PROVIDERS = ("openai", "openrouter", "anthropic", "gemini")
+_DIRECT_CATALOGUE = {"anthropic": frozenset(ANTHROPIC_MODELS), "gemini": frozenset(GEMINI_MODELS)}
 
 _CODE_RE = re.compile(r"\b(code|python|javascript|typescript|sql|function|debug|traceback|refactor|regex|api)\b",
                       re.IGNORECASE)
@@ -71,7 +87,14 @@ def estimate_tokens(messages: Iterable[Message]) -> int:
 
 
 def _provider_for(model_id: str) -> str:
-    return "openai" if model_id.startswith(("gpt-", "o1", "o3", "text-embedding", "whisper", "tts-")) else "openrouter"
+    """The provider that serves ``model_id`` exactly as spelled (OpenRouter for ``vendor/model`` ids)."""
+    if is_openai_model(model_id):
+        return "openai"
+    if model_id.startswith("claude-"):
+        return "anthropic"
+    if model_id.startswith("gemini-"):
+        return "gemini"
+    return "openrouter"
 
 
 class ModelRouter:
@@ -82,10 +105,32 @@ class ModelRouter:
         self.local_model = local_model
         self.local_ready = local_ready
 
-    def _usable(self, model_id: str) -> bool:
+    @classmethod
+    def from_credentials(cls, local_model: str | None = None, local_ready: bool = False) -> ModelRouter:
+        """A router whose cloud availability is the set of providers with a stored or exported key."""
+        from noelle.providers.credentials import has_api_key
+
+        return cls({provider for provider in CLOUD_PROVIDERS if has_api_key(provider)}, local_model, local_ready)
+
+    def _concrete(self, model_id: str) -> tuple[str, str] | None:
+        """``(provider, model id as that provider spells it)``, or ``None`` when nothing available serves it."""
         if self.local_model and model_id == self.local_model:
-            return self.local_ready
-        return _provider_for(model_id) in self.available
+            return ("local", model_id) if self.local_ready else None
+        family = model_family(model_id)
+        if family in ("anthropic", "gemini"):
+            direct = direct_model_id(model_id)
+            # An OpenRouter spelling goes direct only when the vendor still serves that model.
+            if family in self.available and (not is_openrouter_spelling(model_id)
+                                              or direct in _DIRECT_CATALOGUE[family]):
+                return family, direct
+            if "openrouter" in self.available:
+                return "openrouter", openrouter_model_id(model_id)
+            return None
+        provider = _provider_for(model_id)
+        return (provider, model_id) if provider in self.available else None
+
+    def _usable(self, model_id: str) -> bool:
+        return self._concrete(model_id) is not None
 
     def _first(self, candidates: Iterable[str]) -> str | None:
         return next((model for model in candidates if self._usable(model)), None)
@@ -122,24 +167,28 @@ class ModelRouter:
         if alias == "frontier-quality":
             chosen = self._first(QUALITY_MODELS) or "gpt-4o"
             return self._route(chosen, alias, "maximum capability tier")
-        provider = _provider_for(alias)
-        return self._route(alias, alias, "explicit model", provider=provider)
+        return self._route(alias, alias, "explicit model")
 
     def _route(self, model_id: str, alias: str, reason: str, *, provider: str | None = None,
                local: bool = False) -> Route:
-        provider = provider or _provider_for(model_id)
+        concrete = self._concrete(model_id)
+        if concrete is not None:
+            provider, model_id = concrete
+        else:
+            provider = provider or _provider_for(model_id)
+        primary = (provider, model_id)
         fallbacks: list[tuple[str, str]] = []
         # 1) alternate cloud model, 2) the other provider, 3) local when ready
         for candidate in (*QUALITY_MODELS, *CHEAP_MODELS):
-            if candidate != model_id and self._usable(candidate):
-                pair = (_provider_for(candidate), candidate)
-                if pair not in fallbacks:
-                    fallbacks.append(pair)
+            pair = self._concrete(candidate)
+            if pair is not None and pair != primary and pair[0] != "local":
+                fallbacks.append(pair)
                 break
         other = "openai" if provider != "openai" else "openrouter"
         if other in self.available:
-            fallback_model = "gpt-4o-mini" if other == "openai" else "deepseek/deepseek-chat"
-            fallbacks.append((other, fallback_model))
+            pair = (other, "gpt-4o-mini" if other == "openai" else "deepseek/deepseek-chat")
+            if pair != primary and pair not in fallbacks:
+                fallbacks.append(pair)
         if self.local_ready and self.local_model:
             fallbacks.append(("local", self.local_model))
         return Route(provider, model_id, alias, reason, tuple(fallbacks))

@@ -1,7 +1,9 @@
 """SQLite token and cost ledger for cloud provider calls (WAL, thread-safe).
 
-One row per completed provider request. Costs come from :mod:`noelle.providers.pricing`;
-unknown models are recorded with cost 0 and ``pricing_missing = 1`` rather than guessing.
+One row per completed provider request (OpenAI, OpenRouter, Anthropic, Gemini, ...). Costs
+come from :mod:`noelle.providers.pricing`'s published prices only; models without a published
+price are recorded with cost 0 and ``pricing_missing = 1`` rather than guessing, so the UI
+can show their cost as "unknown".
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from noelle import paths
-from noelle.providers.pricing import calculate_cost, has_published_price
+from noelle.providers.pricing import has_published_price, known_cost
 
 log = logging.getLogger("noelle.providers.cost")
 
@@ -54,12 +56,21 @@ class CostLedger:
 
     def record_transaction(self, provider: str, model: str, prompt_tokens: int = 0, completion_tokens: int = 0,
                            latency_ms: float = 0.0, *, cost_usd: float | None = None,
-                           timestamp: float | None = None) -> dict[str, Any]:
+                           timestamp: float | None = None, cost_known: bool | None = None) -> dict[str, Any]:
+        """Store one call. ``cost_usd=None`` prices it from published rates (0 + missing when none);
+        ``cost_known`` lets an adapter state explicitly whether the cost it reports is real."""
         prompt_tokens = max(int(prompt_tokens or 0), 0)
         completion_tokens = max(int(completion_tokens or 0), 0)
-        missing = not has_published_price(model)
         if cost_usd is None:
-            cost_usd = calculate_cost(model, input_tokens=prompt_tokens, output_tokens=completion_tokens)
+            cost_usd = known_cost(model, input_tokens=prompt_tokens, output_tokens=completion_tokens)
+            missing = cost_usd is None
+        elif cost_known is not None:
+            missing = not cost_known
+        else:
+            missing = not has_published_price(model)
+        if cost_known is False:
+            cost_usd = 0.0  # the adapter could not price the call: never store a guess
+        cost_usd = cost_usd or 0.0
         row = (float(timestamp if timestamp is not None else time.time()), str(provider), str(model),
                prompt_tokens, completion_tokens, max(float(latency_ms or 0.0), 0.0), float(cost_usd or 0.0),
                int(missing))
@@ -73,6 +84,22 @@ class CostLedger:
         return {"id": record_id, "provider": provider, "model": model, "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens, "latency_ms": float(latency_ms or 0.0),
                 "cost_usd": float(cost_usd or 0.0), "pricing_missing": missing}
+
+    def record_response(self, response: Any, *, timestamp: float | None = None) -> dict[str, Any] | None:
+        """Record a successful cloud :class:`~noelle.providers.base.NodeResponse`.
+
+        Honours ``raw_payload["cost_known"]`` set by the Anthropic and Gemini adapters, so an
+        unknown price is stored as missing instead of as a free call. Local calls are skipped.
+        """
+        if getattr(response, "is_error", False) or getattr(response, "provider_id", "local") == "local":
+            return None
+        telemetry = response.telemetry
+        raw = getattr(response, "raw_payload", None) or {}
+        known = raw.get("cost_known") if isinstance(raw.get("cost_known"), bool) else None
+        return self.record_transaction(str(response.provider_id), str(response.model_id), telemetry.input_tokens,
+                                       telemetry.output_tokens, telemetry.latency_ms,
+                                       cost_usd=float(telemetry.cost_usd or 0.0), timestamp=timestamp,
+                                       cost_known=known)
 
     def _summary(self, since: float | None = None) -> dict[str, Any]:
         where = "WHERE timestamp >= ?" if since is not None else ""

@@ -25,6 +25,8 @@ _ENGINE_PROFILES = {
     "faster-whisper": "faster-whisper",
     "model2vec": "model2vec",
     "diffusion-single-file": "diffusion",
+    "omnivoice": "omnivoice",
+    "stable-audio": "stable-audio",
 }
 
 _ENGINE_PACKAGES = {
@@ -38,7 +40,17 @@ _ENGINE_PACKAGES = {
     "faster-whisper": ("faster-whisper",),
     "model2vec": ("model2vec",),
     "diffusion-single-file": ("diffusers",),
+    "omnivoice": ("torch==2.8.0", "torchaudio==2.8.0", "omnivoice"),
+    "stable-audio": ("stable-audio-3", "torch==2.7.1", "torchaudio==2.7.1"),
 }
+
+
+def _is_sidecar(profile: str) -> bool:
+    """A dedicated engine environment (run by a bridge process), never the worker's own environment."""
+    from noelle.runtime.environment_manager import PROFILES
+
+    spec = PROFILES.get(profile)
+    return bool(spec and spec.sidecar)
 
 
 @dataclass(frozen=True)
@@ -50,6 +62,9 @@ class EnvironmentPlan:
     reason: str = ""
     #: True when an existing environment cannot be repaired in place and a fresh one is needed.
     recreate: bool = False
+    #: False for dedicated engine environments (OmniVoice): build the environment, but keep the worker
+    #: on its current environment; the engine finds the new one by its profile.
+    switch_worker: bool = True
 
     @property
     def actionable(self) -> bool:
@@ -69,7 +84,7 @@ class EnvironmentPlan:
     def to_dict(self) -> dict[str, Any]:
         return {"action": self.action, "engine": self.engine, "profiles": list(self.profiles),
                 "packages": list(self.packages), "reason": self.reason, "recreate": self.recreate,
-                "actionable": self.actionable}
+                "actionable": self.actionable, "switch_worker": self.switch_worker}
 
 
 def plan_for_verdict(verdict: runnability.RunnabilityResult) -> EnvironmentPlan | None:
@@ -77,7 +92,8 @@ def plan_for_verdict(verdict: runnability.RunnabilityResult) -> EnvironmentPlan 
         engine = verdict.engine or "transformers"
         profile = _ENGINE_PROFILES.get(engine, "base")
         return EnvironmentPlan("create_environment", engine, (profile,), _ENGINE_PACKAGES.get(engine, ()),
-                               reason=verdict.reason or f"{engine} is missing")
+                               reason=verdict.reason or f"{engine} is missing",
+                               switch_worker=not _is_sidecar(profile))
     if verdict.verdict == runnability.NEEDS_NEWER_RUNTIME:
         return EnvironmentPlan(
             "update_runtime", "transformers", ("base",), ("transformers",),

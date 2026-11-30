@@ -87,6 +87,10 @@ def test_profiles_mirror_pyproject_optional_dependencies() -> None:
     project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
     extras = project["optional-dependencies"]
     for name, profile in em.PROFILES.items():
+        if not profile.pyproject_extra:
+            # Exact PyTorch pins / direct-URL packages: never installable into Noelle's own Python.
+            assert name not in extras, f"'{name}' must not be a pyproject extra"
+            continue
         if name == "base":
             core = [d for d in project["dependencies"] if not d.lower().startswith("pyside6")]
             expected = extras["runtime"] + core
@@ -477,3 +481,146 @@ def test_lockfile_rejects_url_requirements(tmp_path: Any) -> None:
     path.write_text("name: x\n", encoding="utf-8")
     with pytest.raises(em.EnvironmentManagerError, match="not a Noelle environment lockfile"):
         em.read_lock(path)
+
+
+# ---------------------------------------------------------------- engine-only profiles (OmniVoice, Stable Audio)
+@pytest.fixture
+def torch_wheel_platform(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pretend to be a machine PyTorch 2.7/2.8 publishes wheels for (CI runs on many platforms)."""
+    monkeypatch.setattr(em, "has_pinned_torch_wheels", lambda: True)
+
+
+def test_omnivoice_profile_pins_torch_and_is_never_a_pyproject_extra(torch_wheel_platform: None) -> None:
+    profile = em.PROFILES["omnivoice"]
+    assert profile.sidecar and not profile.pyproject_extra and profile.python_max == (3, 13)
+    reqs = em.requirements_for(["omnivoice"], cuda=False)
+    torch_reqs = [req for req in reqs if em.requirement_name(req) == "torch"]
+    assert torch_reqs == ["torch==2.8.0"]  # the exact pin replaced base's torch>=2.4 in place
+    assert reqs.index("torch==2.8.0") == em.PROFILES["base"].requirements.index("torch>=2.4")
+    assert "torchaudio==2.8.0" in reqs and "omnivoice>=0.2" in reqs
+    assert len({em.requirement_name(req) for req in reqs}) == len(reqs)
+    assert em.extra_index_urls_for(["omnivoice"], cuda=False) == []
+
+
+def test_omnivoice_uses_the_cards_cuda_builds_on_nvidia(torch_wheel_platform: None) -> None:
+    reqs = em.requirements_for(["omnivoice"], cuda=True)
+    assert "torch==2.8.0+cu128" in reqs and "torchaudio==2.8.0+cu128" in reqs
+    assert not any(req in ("torch==2.8.0", "torch>=2.4", "torchaudio==2.8.0") for req in reqs)
+    assert em.extra_index_urls_for(["omnivoice"], cuda=True) == ["https://download.pytorch.org/whl/cu128"]
+    cmd = em.pip_install_command("/env/bin/python", ["torch==2.8.0+cu128"],
+                                 extra_index_urls=["https://download.pytorch.org/whl/cu128"])
+    assert cmd[-3:] == ["--extra-index-url", "https://download.pytorch.org/whl/cu128", "torch==2.8.0+cu128"]
+
+
+def test_sidecar_profile_cannot_be_combined(torch_wheel_platform: None) -> None:
+    assert em.resolve_profiles(["omnivoice"]) == ["base", "omnivoice"]
+    with pytest.raises(em.EnvironmentManagerError, match="dedicated engine environment"):
+        em.resolve_profiles(["omnivoice", "diffusion"])
+    assert em.resolve_profiles(["stable-audio", "diffusion"]) == ["base", "diffusion", "stable-audio"]
+
+
+def test_pinned_torch_profiles_refused_without_wheels(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(em, "has_pinned_torch_wheels", lambda: False)
+    for name in ("omnivoice", "stable-audio"):
+        with pytest.raises(em.EnvironmentManagerError, match="no wheels for this machine"):
+            em.resolve_profiles([name])
+
+
+@pytest.mark.parametrize("system, machine, expected", [
+    ("darwin", "arm64", True), ("darwin", "x86_64", False), ("win32", "AMD64", True), ("win32", "ARM64", False),
+    ("linux", "x86_64", True), ("linux", "aarch64", True), ("linux", "riscv64", False)])
+def test_pinned_torch_platforms(monkeypatch: pytest.MonkeyPatch, system: str, machine: str, expected: bool) -> None:
+    monkeypatch.setattr(em.sys, "platform", system)
+    monkeypatch.setattr(em.platform, "machine", lambda: machine)
+    assert em.has_pinned_torch_wheels() is expected
+
+
+def test_cuda_wheels_only_with_an_nvidia_driver(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(em.shutil, "which", lambda name: "/usr/bin/nvidia-smi" if name == "nvidia-smi" else None)
+    monkeypatch.setattr(em.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(em.sys, "platform", "linux")
+    assert em.cuda_wheels_wanted() is True
+    monkeypatch.setattr(em.platform, "machine", lambda: "aarch64")  # no +cu128 builds for arm64
+    assert em.cuda_wheels_wanted() is False
+    monkeypatch.setattr(em.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(em.sys, "platform", "win32")
+    assert em.cuda_wheels_wanted() is True
+    monkeypatch.setattr(em.sys, "platform", "darwin")
+    assert em.cuda_wheels_wanted() is False
+    monkeypatch.setattr(em.sys, "platform", "win32")
+    monkeypatch.setattr(em.shutil, "which", lambda name: None)
+    assert em.cuda_wheels_wanted() is False
+
+
+def test_stable_audio_profile_installs_from_a_pinned_archive(torch_wheel_platform: None) -> None:
+    profile = em.PROFILES["stable-audio"]
+    assert not profile.pyproject_extra and not profile.sidecar and profile.modules == ("stable_audio_3",)
+    reqs = em.requirements_for(["stable-audio"], cuda=False)
+    archive = next(req for req in reqs if em.requirement_name(req) == "stable-audio-3")
+    assert archive.startswith("stable-audio-3 @ https://github.com/Stability-AI/stable-audio-3/archive/")
+    assert archive.endswith(".zip") and "git+" not in archive  # no git executable needed on Windows
+    assert "torch==2.7.1" in reqs and "torch>=2.4" not in reqs
+
+
+def test_create_omnivoice_environment_with_cuda_index(fake_popen: type[FakePopen], monkeypatch: pytest.MonkeyPatch,
+                                                      torch_wheel_platform: None) -> None:
+    monkeypatch.setattr(em, "cuda_wheels_wanted", lambda: True)
+    monkeypatch.setattr(em, "_interpreter_version", lambda python: (3, 13))
+    info = em.create_environment("auto-omnivoice", ["omnivoice"])
+    venv_call, pip_call = fake_popen.calls
+    assert pip_call.cmd[pip_call.cmd.index("--extra-index-url") + 1] == "https://download.pytorch.org/whl/cu128"
+    assert "torch==2.8.0+cu128" in pip_call.cmd and "omnivoice>=0.2" in pip_call.cmd
+    assert info["profiles"] == ["base", "omnivoice"]
+    manifest = em.read_manifest(paths.environments_dir() / "auto-omnivoice")
+    assert manifest["sidecar"] is True and manifest["extra_index_urls"] == ["https://download.pytorch.org/whl/cu128"]
+    found = em.find_profile_environment("omnivoice")
+    assert found is not None and found["name"] == "auto-omnivoice"
+    assert em.sidecar_python("omnivoice") == em.python_path(paths.environments_dir() / "auto-omnivoice")
+
+
+def test_create_refuses_a_python_newer_than_the_pinned_wheels(fake_popen: type[FakePopen],
+                                                              monkeypatch: pytest.MonkeyPatch,
+                                                              torch_wheel_platform: None) -> None:
+    monkeypatch.setattr(em, "_interpreter_version", lambda python: (3, 14))
+    monkeypatch.setattr(em, "_compatible_python", lambda cap: None)  # nothing older on PATH
+    with pytest.raises(em.EnvironmentManagerError, match="Python 3.13 or older"):
+        em.create_environment("too-new", ["omnivoice"])
+    assert fake_popen.calls == []  # refused before creating anything
+    assert not (paths.environments_dir() / "too-new").exists()
+    with pytest.raises(em.EnvironmentManagerError, match="Python 3.13 or older"):
+        em.create_environment("explicit", ["omnivoice"], python=sys.executable)  # an explicit choice is kept
+
+
+def test_create_falls_back_to_a_compatible_python(fake_popen: type[FakePopen], monkeypatch: pytest.MonkeyPatch,
+                                                  torch_wheel_platform: None, tmp_path: Path) -> None:
+    older = str(tmp_path / "python3.12")
+    monkeypatch.setattr(em, "_interpreter_version", lambda python: (3, 12) if python == older else (3, 14))
+    monkeypatch.setattr(em.shutil, "which", lambda name: older if name == "python3.12" else None)
+    progress: list[str] = []
+    em.create_environment("fallback", ["stable-audio"], progress=progress.append)
+    venv_call, _pip_call = fake_popen.calls
+    assert venv_call.cmd[0] == older
+    assert em.read_manifest(paths.environments_dir() / "fallback")["base_python"] == older
+    assert any("too new" in line for line in progress)
+
+
+def test_compatible_python_prefers_the_newest_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    found = {"python3.13": "/opt/py/3.13", "python3.11": "/opt/py/3.11"}
+    monkeypatch.setattr(em.shutil, "which", lambda name: found.get(name))
+    monkeypatch.setattr(em, "_interpreter_version", lambda python: (3, int(python.rsplit(".", 1)[1])))
+    assert em._compatible_python((3, 13)) == "/opt/py/3.13"
+    assert em._compatible_python((3, 12)) == "/opt/py/3.11"
+    monkeypatch.setattr(em.shutil, "which", lambda name: None)
+    assert em._compatible_python((3, 13)) is None
+
+
+def test_find_profile_environment_prefers_verified_then_newest() -> None:
+    assert em.find_profile_environment("omnivoice") is None
+    _fake_env("old", {"profiles": ["base", "omnivoice"], "created_at": 1.0})
+    _fake_env("new", {"profiles": ["base", "omnivoice"], "created_at": 5.0})
+    _fake_env("other", {"profiles": ["base", "kokoro"], "created_at": 9.0})
+    _fake_env("broken")  # no manifest -> incomplete
+    assert em.find_profile_environment("omnivoice")["name"] == "new"
+    _fake_env("checked", {"profiles": ["base", "omnivoice"], "created_at": 2.0, "verified": True})
+    assert em.find_profile_environment("omnivoice")["name"] == "checked"
+    assert em.find_profile_environment("stable-audio") is None

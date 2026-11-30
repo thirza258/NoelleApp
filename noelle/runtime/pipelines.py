@@ -111,7 +111,9 @@ class TtsEngine:
         pipe = pipeline("text-to-audio", model=source, device=device, **_common(trust_remote_code, revision))
         return cls(pipe, getattr(pipe.model.config, "model_type", ""))
 
-    def synthesize(self, text: str, *, voice: int = 0, speed: float = 1.0, pitch: float = 0.0) -> dict[str, Any]:
+    def synthesize(self, text: str, *, voice: int = 0, speed: float = 1.0, pitch: float = 0.0,
+                   extras: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        """``extras``/``kwargs`` carry engine-specific options (native engines); transformers TTS ignores them."""
         import soundfile as sf
 
         if not text.strip():

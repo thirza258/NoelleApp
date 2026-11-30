@@ -67,6 +67,13 @@ OPTIONS_KEY = "rag.knowledge_bases"  # settings: {base name: {"chunk_tokens": in
 CHUNK_RANGE = (64, 2048)  # the bounds of Settings › Grounding
 OVERLAP_RANGE = (1, 512)  # the runtime reads an overlap of 0 as "use the global default"
 CASE_FILTER = "JSON Lines (*.jsonl *.ndjson);;All files (*)"
+# Search modes: None lets the runtime pick (rag.retrieval_mode, else hybrid where SQLite has FTS5).
+RETRIEVAL_CHOICES = (("Auto", None), ("Hybrid", "hybrid"), ("Keyword", "keyword"), ("Semantic", "dense"))
+RETRIEVAL_TIP = ("Hybrid merges keyword (BM25) and semantic (embedding) rankings with reciprocal rank fusion; "
+                 "Keyword finds exact terms such as codes and names; Semantic finds passages with a similar "
+                 "meaning. Auto uses the default from settings.")
+SCORE_TIP = ("Semantic: cosine similarity. Keyword: BM25 relevance. Hybrid: fused rank score, 1.0 when both "
+             "rankings put the passage first.")
 ROLE = Qt.ItemDataRole.UserRole
 STARTING = ("Starting the model runtime…", "Knowledge bases appear as soon as it is ready.")
 RUNTIME_STATES = {
@@ -843,6 +850,12 @@ class SearchTab(QWidget):
         self.query = SearchField("Ask something your documents answer…")
         self.query.returnPressed.connect(self.run_search)
         row.addWidget(self.query, 1)
+        row.addWidget(label("Mode", "muted"))
+        self.mode = QComboBox()
+        for text, value in RETRIEVAL_CHOICES:
+            self.mode.addItem(text, value)
+        self.mode.setToolTip(RETRIEVAL_TIP)
+        row.addWidget(self.mode)
         row.addWidget(label("Top k", "muted"))
         self.top_k = QSpinBox()
         self.top_k.setRange(1, 50)
@@ -854,6 +867,7 @@ class SearchTab(QWidget):
         layout.addLayout(row)
         self.results = QTreeWidget()
         self.results.setHeaderLabels(["#", "Score", "Document", "Page", "Passage"])
+        self.results.headerItem().setToolTip(1, SCORE_TIP)
         self.results.setRootIsDecorated(False)
         self.results.header().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         for column, width in ((0, 36), (1, 64), (2, 200), (3, 50)):
@@ -878,7 +892,7 @@ class SearchTab(QWidget):
             self.status.setText("")
         self.base = info
         searchable = info is not None and bool(info.get("chunks"))
-        for widget in (self.query, self.top_k, self.search_btn):
+        for widget in (self.query, self.mode, self.top_k, self.search_btn):
             widget.setEnabled(searchable)
         if info is not None and not searchable:
             self.status.setText("Add documents to this knowledge base to search it.")
@@ -896,8 +910,11 @@ class SearchTab(QWidget):
         self.results.clear()
         self.hits = []
         self.status.setText("Searching…")
-        handle = self.ctx.runtime.request(Command.RAG_QUERY, {"collection": self.base["name"], "query": text,
-                                                              "top_k": self.top_k.value()})
+        request: dict[str, Any] = {"collection": self.base["name"], "query": text, "top_k": self.top_k.value()}
+        mode = self.mode.currentData()
+        if mode:
+            request["retrieval_mode"] = mode
+        handle = self.ctx.runtime.request(Command.RAG_QUERY, request)
         handle.finished.connect(lambda payload: self._show(token, payload))
         handle.failed.connect(lambda payload: self._failed(token, payload))
         self._update_copy()
@@ -919,7 +936,9 @@ class SearchTab(QWidget):
             self.status.setText("No matches.")
         else:
             took = f" in {float(latency):.0f} ms" if latency is not None else ""
-            self.status.setText(f"{len(self.hits)} passage(s){took}. Select one to copy it as a citation.")
+            mode = self.hits[0].get("retrieval")
+            via = f" · {mode} search" if isinstance(mode, str) and mode else ""
+            self.status.setText(f"{len(self.hits)} passage(s){took}{via}. Select one to copy it as a citation.")
             self.results.setCurrentItem(self.results.topLevelItem(0))
         self._update_copy()
 

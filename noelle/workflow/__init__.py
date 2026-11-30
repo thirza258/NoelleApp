@@ -6,7 +6,14 @@ and privacy guardrails.
 
 from __future__ import annotations
 
-from noelle.workflow.graph import Edge, PrivacyMode, WorkflowGraph
+from noelle.workflow.consent import (
+    AttachmentSummary,
+    ConsentDecision,
+    DispatchPreview,
+    build_preview,
+    provider_destination,
+)
+from noelle.workflow.graph import Edge, EdgeError, ManifestError, PrivacyMode, WorkflowGraph
 from noelle.workflow.nodes import (
     BaseNode,
     EmbeddingNode,
@@ -28,6 +35,8 @@ from noelle.workflow.runner import (
 
 __all__ = [
     "Edge",
+    "EdgeError",
+    "ManifestError",
     "PrivacyMode",
     "WorkflowGraph",
     "BaseNode",
@@ -44,4 +53,9 @@ __all__ = [
     "WorkflowResult",
     "WorkflowRunner",
     "PrivacyViolationError",
+    "AttachmentSummary",
+    "ConsentDecision",
+    "DispatchPreview",
+    "build_preview",
+    "provider_destination",
 ]

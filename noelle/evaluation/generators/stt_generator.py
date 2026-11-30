@@ -96,3 +96,74 @@ def calculate_wer(reference: str, hypothesis: str) -> STTMetricResult:
         insertions=inss,
         word_count=len(ref_words),
     )
+
+
+def character_edits(reference: str, hypothesis: str) -> tuple[int, int]:
+    """(character edit distance, reference characters) after normalization, for corpus-level CER."""
+    ref_chars = list(normalize_transcript(reference).replace(" ", ""))
+    hyp_chars = list(normalize_transcript(hypothesis).replace(" ", ""))
+    if not ref_chars:
+        return len(hyp_chars), 0
+    distance, _, _, _ = _levenshtein_distance(ref_chars, hyp_chars)
+    return distance, len(ref_chars)
+
+
+# ----------------------------------------------------------------------------
+# adversarial STT reference transcripts (PRD §5.2)
+# ----------------------------------------------------------------------------
+
+STT_CATEGORIES = ("numbers", "jargon", "code_switching")
+
+# STT category -> difficult-sentence families of the TTS generator that exercise it
+_STT_SOURCES = {
+    "numbers": ("numbers",),
+    "jargon": ("technical", "acronyms"),
+    "code_switching": ("code_switching", "names"),
+}
+
+
+@dataclass
+class STTTestCase:
+    id: str
+    category: str
+    language: str
+    difficulty: str
+    reference: str
+    expected_challenges: list[str]
+    metadata: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        """A row for the STT lab or a batch replay: record or synthesize ``text``, then fill ``audio_path``."""
+        return {"id": self.id, "category": self.category, "language": self.language, "difficulty": self.difficulty,
+                "text": self.reference, "reference": self.reference, "audio_path": None,
+                "expected_challenges": list(self.expected_challenges), "metadata": dict(self.metadata)}
+
+
+def generate_stt_suite(categories: list[str] | None = None, count: int = 10, language: str = "id",
+                       seed: int = 0) -> list[STTTestCase]:
+    """Reference transcripts with dense numbers, technical jargon and code-switching (deterministic)."""
+    import random
+
+    from noelle.evaluation.generators.tts_generator import _INDONESIAN_TEMPLATES
+
+    selected = list(categories or STT_CATEGORIES)
+    unknown = [c for c in selected if c not in _STT_SOURCES]
+    if unknown:
+        raise ValueError(f"unknown STT test categories: {', '.join(unknown)} (use: {', '.join(STT_CATEGORIES)})")
+    pool: list[tuple[str, dict[str, Any]]] = []
+    for category in selected:
+        for family in _STT_SOURCES[category]:
+            pool.extend((category, item) for item in _INDONESIAN_TEMPLATES.get(family, []))
+    if not pool:
+        return []
+    rng = random.Random(seed)
+    order = list(range(len(pool)))
+    rng.shuffle(order)
+    cases = []
+    for index in range(max(0, int(count))):
+        category, item = pool[order[index % len(order)]]
+        cases.append(STTTestCase(id=f"stt-test-{index + 1:03d}", category=category, language=language,
+                                 difficulty=item.get("difficulty", "medium"), reference=item["text"],
+                                 expected_challenges=list(item.get("challenges", [])),
+                                 metadata={"seed": seed, "cycle": index // len(order)}))
+    return cases

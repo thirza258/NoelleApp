@@ -12,6 +12,8 @@ Event (worker -> client)::
     {"v": 1, "id": "<request id or null>", "event": "TOKEN_STREAM", "payload": {...}}
 
 A request is finished when it receives one of :data:`TERMINAL_EVENTS`.
+Clients ignore non-terminal events they do not know, so a newer worker can add
+event types (``TOOL_CALL``, ``TOOL_RESULT``) without breaking older consumers.
 Events with ``id == null`` are broadcasts (heartbeats, model load/unload
 notices) delivered to every client that sent ``HELLO``.
 
@@ -46,7 +48,7 @@ class Command(StrEnum):
     CLASSIFY_IMAGE = "CLASSIFY_IMAGE"
     TRANSCRIBE = "TRANSCRIBE"
     SYNTHESIZE_SPEECH = "SYNTHESIZE_SPEECH"
-    VOICE_TURN = "VOICE_TURN"  # transcribe -> generate -> sentence-level TTS in one GPU-lane job
+    VOICE_TURN = "VOICE_TURN"  # transcribe -> generate with progressive sentence-level TTS in one GPU-lane job
     GENERATE_IMAGE = "GENERATE_IMAGE"
     EMBED = "EMBED"
     RAG_INGEST = "RAG_INGEST"
@@ -73,8 +75,16 @@ class Event(StrEnum):
     PROGRESS = "PROGRESS"  # numeric progress, e.g. {"current": 3, "total": 20}
     CONTEXT = "CONTEXT"  # grounding sources, e.g. {"sources": [...]}
     TRANSCRIPT = "TRANSCRIPT"  # voice turn: {"text": "..."}
-    AUDIO_CHUNK = "AUDIO_CHUNK"  # voice turn: {"seq": 0, "text": "...", "audio_path": "...", "sampling_rate": 24000}
+    # Voice turn, streamed while the answer is still generating; play in "seq" order:
+    # {"seq": 0, "text": "...", "audio_path": "...", "sampling_rate": 24000}
+    AUDIO_CHUNK = "AUDIO_CHUNK"
     TOKEN_STREAM = "TOKEN_STREAM"  # {"text": "...", "view": optional int}
+    # GENERATE_STREAM with "tools": the model asked for a tool (native or parsed from its text);
+    # {"id": "...", "name": "...", "arguments": {...}}. Sent before GENERATION_COMPLETE; the client runs the tool.
+    TOOL_CALL = "TOOL_CALL"
+    # RUN_TOOL with a "tool_call_id": {"id": "...", "name": "...", "ok": bool, "summary": "...", "error": ...};
+    # sent before the RESULT that carries the full tool output.
+    TOOL_RESULT = "TOOL_RESULT"
     QUEUE_PLAN = "QUEUE_PLAN"  # benchmark scheduling decision
     VIEW_STARTED = "VIEW_STARTED"
     VIEW_COMPLETE = "VIEW_COMPLETE"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -51,16 +52,23 @@ from noelle.app.ui.widgets.common import (
     time_ago,
 )
 from noelle.runtime import environment_manager, tasks
+from noelle.training.autotune import AutotuneError, AutotuneSpec, parse_floats, parse_ints
 from noelle.training.config import (
+    DPO_LOSS_TYPES,
+    KTO_LOSS_TYPES,
     ConfigError,
     DatasetConfig,
     HardwareInfo,
     LoRAConfig,
+    MLXConfig,
     ModelConfig,
+    PreferenceConfig,
     TrainingConfig,
     TrainingParams,
     estimate_plan,
     load_recipe,
+    missing_packages,
+    mlx_supported,
     save_recipe,
 )
 from noelle.training.dataset import DatasetReport, analyze_dataset, prepare_dataset
@@ -72,17 +80,47 @@ STATUS_LABELS = {
 }
 
 MODES = [("LoRA (recommended)", "lora"), ("QLoRA (4-bit, CUDA)", "qlora"),
-         ("Full fine-tuning", "full"), ("Continued pretraining", "continued_pretrain")]
+         ("Full fine-tuning", "full"), ("Continued pretraining", "continued_pretrain"),
+         ("DPO (preference pairs)", "dpo"), ("KTO (good/bad feedback)", "kto")]
+PREFERENCE_ADAPTERS = [("LoRA adapter", "lora"), ("QLoRA adapter (4-bit, CUDA)", "qlora"), ("Full weights", "full")]
+SYNTH_LANGUAGES = [("Any language", ""), ("English", "en"), ("Indonesian", "id"), ("Spanish", "es"),
+                   ("French", "fr"), ("German", "de"), ("Portuguese", "pt"), ("Italian", "it"), ("Dutch", "nl")]
+FORMAT_HELP = {
+    "sft": "Rows: ChatML <code>messages</code>, ShareGPT <code>conversations</code>, instruction/input/output, "
+           "query/response or <code>text</code>.",
+    "dpo": "DPO rows: <code>prompt</code>, <code>chosen</code>, <code>rejected</code> — strings or chat message "
+           "lists. Without <code>prompt</code>, chat pairs may share their opening turns.",
+    "kto": "KTO rows: <code>prompt</code>, <code>completion</code> and <code>label</code> (true/false, good/bad). "
+           "Chosen/rejected pairs are split into one good and one bad example.",
+}
 
 
 def _dataset_summary(report: DatasetReport) -> str:
     warnings = "".join(f"<br>⚠ {item}" for item in report.warnings[:4])
     errors = "".join(f"<br>✕ {item}" for item in report.errors[:4])
+    stats = report.preference or {}
+    extra = ""
+    if report.mode == "kto":
+        extra = (f"<br>{stats.get('examples', 0):,} examples · {stats.get('desirable', 0):,} good · "
+                 f"{stats.get('undesirable', 0):,} bad")
+    elif report.mode == "dpo":
+        extra = (f"<br>{stats.get('examples', 0):,} pairs · {stats.get('identical_pairs', 0):,} identical · "
+                 f"{stats.get('long_prompts', 0):,} prompts over the prompt limit")
     return (f"<b>{report.valid:,}</b> valid rows · {report.invalid:,} invalid · {report.duplicates:,} duplicates<br>"
             f"~{report.avg_tokens:.0f} tokens average · {report.max_tokens:,} max · "
             f"{report.very_long:,} over the sequence limit<br>"
             f"schema: {report.schema} · split: {report.train:,} train / {report.validation:,} validation"
-            f"{warnings}{errors}")
+            f"{extra}{warnings}{errors}")
+
+
+def _run_traits(run: dict[str, Any]) -> TrainingConfig:
+    """The stored recipe of a run (mode, adapter, backend, trial flag) with safe defaults."""
+    data = dict(run.get("config") or {})
+    data.setdefault("mode", run.get("mode") or "lora")
+    try:
+        return TrainingConfig.from_dict(data)
+    except (TypeError, ValueError):
+        return TrainingConfig(name="run", output_name="run", mode=str(run.get("mode") or "lora"))
 
 
 class LossChart(QWidget):
@@ -183,6 +221,11 @@ class TrainingPage(QWidget):
         self._starting = False
         self._render_pending = False
         self._log_run_id: str | None = None
+        self._autotune: Any = None  # AutotuneSession while trials run (and after, for the confirmation)
+        self._cuda_gpus: list[Any] | None = None  # detected lazily (nvidia-smi) when the page is shown
+        self._synth_cancel: threading.Event | None = None
+        self._synth_generator: Any = None
+        self._inspected_mode = "sft"
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
         self._render_timer.setInterval(300)
@@ -387,6 +430,8 @@ class TrainingPage(QWidget):
         inspect.clicked.connect(self._inspect_dataset)
         row.addWidget(inspect)
         dataset_layout.addLayout(row)
+        self.format_help = label(FORMAT_HELP["sft"], "faint", wrap=True)
+        dataset_layout.addWidget(self.format_help)
         self.dataset_report_label = label("Choose a dataset to see row counts, duplicates and previews.", "faint",
                                           wrap=True)
         dataset_layout.addWidget(self.dataset_report_label)
@@ -455,6 +500,54 @@ class TrainingPage(QWidget):
         self.lora_targets = QLineEdit(", ".join(("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj",
                                                  "down_proj")))
         method_layout.addRow("Target modules", self.lora_targets)
+        # preference optimization (DPO/KTO)
+        self.pref_adapter = QComboBox()
+        for text, value in PREFERENCE_ADAPTERS:
+            self.pref_adapter.addItem(text, value)
+        self.pref_adapter.setToolTip("Adapters use the base model (adapter disabled) as the reference; full weights "
+                                     "keep a frozen copy of the model in memory.")
+        self.pref_adapter.currentIndexChanged.connect(self._update_mode_fields)
+        method_layout.addRow("Preference weights", self.pref_adapter)
+        self.pref_beta = QDoubleSpinBox()
+        self.pref_beta.setDecimals(3)
+        self.pref_beta.setRange(0.001, 10.0)
+        self.pref_beta.setSingleStep(0.05)
+        self.pref_beta.setValue(0.1)
+        self.pref_beta.setToolTip("How far the model may move away from the reference (higher = closer).")
+        method_layout.addRow("Beta", self.pref_beta)
+        self.pref_loss = QComboBox()
+        method_layout.addRow("Loss type", self.pref_loss)
+        self.pref_prompt = QSpinBox()
+        self.pref_prompt.setRange(16, 32768)
+        self.pref_prompt.setSingleStep(64)
+        self.pref_prompt.setValue(512)
+        method_layout.addRow("Max prompt length", self.pref_prompt)
+        self.kto_desirable = QDoubleSpinBox()
+        self.kto_desirable.setRange(0.01, 100.0)
+        self.kto_desirable.setSingleStep(0.1)
+        self.kto_desirable.setValue(1.0)
+        method_layout.addRow("Good example weight", self.kto_desirable)
+        self.kto_undesirable = QDoubleSpinBox()
+        self.kto_undesirable.setRange(0.01, 100.0)
+        self.kto_undesirable.setSingleStep(0.1)
+        self.kto_undesirable.setValue(1.0)
+        method_layout.addRow("Bad example weight", self.kto_undesirable)
+        # backend
+        self.backend_combo = QComboBox()
+        self.backend_combo.addItem("Transformers (PyTorch)", "transformers")
+        if mlx_supported():  # MLX is offered on Apple Silicon only
+            self.backend_combo.addItem("MLX (Apple Silicon)", "mlx")
+        self.backend_combo.setToolTip("MLX trains LoRA adapters natively on Apple Silicon.")
+        self.backend_combo.currentIndexChanged.connect(self._update_mode_fields)
+        method_layout.addRow("Backend", self.backend_combo)
+        self.mlx_layers = QSpinBox()
+        self.mlx_layers.setRange(0, 512)
+        self.mlx_layers.setSpecialValueText("All")
+        self.mlx_layers.setValue(16)
+        self.mlx_layers.setToolTip("Transformer blocks to adapt, counted from the top (All = every block).")
+        method_layout.addRow("MLX layers", self.mlx_layers)
+        self.mlx_fuse = QCheckBox("Fuse the adapter into a full MLX model")
+        method_layout.addRow("", self.mlx_fuse)
         methods.addWidget(method_panel, 1)
 
         params_panel = Panel()
@@ -508,6 +601,12 @@ class TrainingPage(QWidget):
         self.grad_checkpoint = QCheckBox("Gradient checkpointing (saves memory)")
         self.grad_checkpoint.setChecked(True)
         params_layout.addRow("", self.grad_checkpoint)
+        self.num_gpus = QSpinBox()
+        self.num_gpus.setRange(1, 1)
+        self.num_gpus.setToolTip("Several NVIDIA GPUs train with DDP: one full model copy per GPU and a larger "
+                                 "effective batch.")
+        self.num_gpus.valueChanged.connect(lambda _value: self._refresh_plan())
+        params_layout.addRow("GPUs", self.num_gpus)
         methods.addWidget(params_panel, 1)
         layout.addLayout(methods)
 
@@ -547,9 +646,56 @@ class TrainingPage(QWidget):
         self.start_status = label("", "faint", wrap=True)
         plan_layout.addWidget(self.start_status)
         layout.addWidget(plan_panel)
+        layout.addWidget(self._build_autotune_panel())
         layout.addStretch(1)
         self._update_mode_fields()
         return scroll
+
+    def _build_autotune_panel(self) -> QWidget:
+        panel = Panel()
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(16, 12, 16, 12)
+        panel_layout.setSpacing(6)
+        panel_layout.addWidget(label("AUTO-TUNE", "eyebrow"))
+        panel_layout.addWidget(label(
+            "Runs a few short trial runs one after another (learning rate × LoRA rank), compares their validation "
+            "loss and proposes the best settings. It never starts the full run by itself: you confirm it.",
+            "faint", wrap=True))
+        form = QFormLayout()
+        form.setVerticalSpacing(6)
+        self.autotune_rates = QLineEdit("5e-5, 1e-4, 2e-4")
+        form.addRow("Learning rates", self.autotune_rates)
+        self.autotune_ranks = QLineEdit("8, 16")
+        form.addRow("LoRA ranks", self.autotune_ranks)
+        self.autotune_steps = QSpinBox()
+        self.autotune_steps.setRange(1, 10000)
+        self.autotune_steps.setValue(30)
+        form.addRow("Steps per trial", self.autotune_steps)
+        self.autotune_samples = QSpinBox()
+        self.autotune_samples.setRange(1, 100000)
+        self.autotune_samples.setValue(64)
+        form.addRow("Validation samples", self.autotune_samples)
+        panel_layout.addLayout(form)
+        row = QHBoxLayout()
+        self.autotune_btn = button("Run trials", "activity", "ghost")
+        self.autotune_btn.clicked.connect(self._start_autotune)
+        self.autotune_cancel_btn = button("Cancel trials", "stop", "ghost")
+        self.autotune_cancel_btn.clicked.connect(self._cancel_autotune)
+        self.autotune_cancel_btn.setEnabled(False)
+        self.autotune_launch_btn = button("Start full run with the best settings…", "play", "primary")
+        self.autotune_launch_btn.clicked.connect(self._launch_autotune_best)
+        self.autotune_launch_btn.setEnabled(False)
+        row.addWidget(self.autotune_btn)
+        row.addWidget(self.autotune_cancel_btn)
+        row.addStretch(1)
+        row.addWidget(self.autotune_launch_btn)
+        panel_layout.addLayout(row)
+        self.autotune_table = _table(["Rank", "Learning rate", "LoRA rank", "Status", "Validation loss", "Run"], 5)
+        self.autotune_table.setMinimumHeight(150)
+        panel_layout.addWidget(self.autotune_table)
+        self.autotune_status = label("", "faint", wrap=True)
+        panel_layout.addWidget(self.autotune_status)
+        return panel
 
     def _build_dataset_tab(self) -> QWidget:
         page = QWidget()
@@ -587,7 +733,94 @@ class TrainingPage(QWidget):
         self.studio_preview.setReadOnly(True)
         panel_layout.addWidget(self.studio_preview, 1)
         layout.addWidget(panel, 1)
+        layout.addWidget(self._build_synth_panel())
         return page
+
+    def _build_synth_panel(self) -> QWidget:
+        panel = Panel()
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(16, 12, 16, 12)
+        panel_layout.setSpacing(6)
+        panel_layout.addWidget(label("SYNTHETIC DATA", "eyebrow"))
+        panel_layout.addWidget(label(
+            "Generate question/answer pairs from your documents with a local model. The result is ChatML JSONL "
+            "for Prepare split; samples are never written to logs.", "faint", wrap=True))
+        columns = QHBoxLayout()
+        columns.setSpacing(10)
+        documents = QVBoxLayout()
+        self.synth_docs = QListWidget()
+        self.synth_docs.setMaximumHeight(110)
+        documents.addWidget(self.synth_docs)
+        doc_buttons = QHBoxLayout()
+        add_docs = button("Add documents…", "upload", "ghost")
+        add_docs.clicked.connect(self._add_synth_documents)
+        clear_docs = button("Clear", "trash", "ghost")
+        clear_docs.clicked.connect(self.synth_docs.clear)
+        doc_buttons.addWidget(add_docs)
+        doc_buttons.addWidget(clear_docs)
+        doc_buttons.addStretch(1)
+        documents.addLayout(doc_buttons)
+        columns.addLayout(documents, 1)
+        form = QFormLayout()
+        form.setVerticalSpacing(6)
+        self.synth_model = QComboBox()
+        self.synth_model.setMinimumWidth(220)
+        form.addRow("Local model", self.synth_model)
+        self.synth_pairs_per_chunk = QSpinBox()
+        self.synth_pairs_per_chunk.setRange(1, 20)
+        self.synth_pairs_per_chunk.setValue(3)
+        form.addRow("Pairs per chunk", self.synth_pairs_per_chunk)
+        self.synth_max_chunks = QSpinBox()
+        self.synth_max_chunks.setRange(0, 100000)
+        self.synth_max_chunks.setSpecialValueText("All")
+        form.addRow("Chunks", self.synth_max_chunks)
+        self.synth_language = QComboBox()
+        for text, value in SYNTH_LANGUAGES:
+            self.synth_language.addItem(text, value)
+        form.addRow("Language check", self.synth_language)
+        self.synth_dpo = QCheckBox("Also write DPO preference pairs")
+        form.addRow("", self.synth_dpo)
+        self.synth_cloud = QCheckBox("Use a cloud provider instead (sends document excerpts)")
+        self.synth_cloud.setChecked(False)
+        self.synth_cloud.toggled.connect(self._on_synth_cloud_toggled)
+        form.addRow("", self.synth_cloud)
+        cloud_row = QHBoxLayout()
+        self.synth_provider = QComboBox()
+        self.synth_provider.addItem("OpenAI", "openai")
+        self.synth_provider.addItem("OpenRouter", "openrouter")
+        self.synth_cloud_model = QLineEdit()
+        self.synth_cloud_model.setPlaceholderText("provider model (optional)")
+        cloud_row.addWidget(self.synth_provider)
+        cloud_row.addWidget(self.synth_cloud_model, 1)
+        form.addRow("Cloud", cloud_row)
+        columns.addLayout(form, 1)
+        panel_layout.addLayout(columns)
+        row = QHBoxLayout()
+        self.synth_output = QLineEdit()
+        self.synth_output.setPlaceholderText("Output JSONL")
+        row.addWidget(self.synth_output, 1)
+        browse = button("", "folder", "ghost", tooltip="Choose where to save the dataset")
+        browse.clicked.connect(self._browse_synth_output)
+        row.addWidget(browse)
+        self.synth_btn = button("Generate", "wand", "primary")
+        self.synth_btn.clicked.connect(self._start_synth)
+        self.synth_cancel_btn = button("Cancel", "stop", "ghost")
+        self.synth_cancel_btn.clicked.connect(self._cancel_synth)
+        self.synth_cancel_btn.setEnabled(False)
+        self.synth_use_btn = button("Inspect result", "eye", "ghost")
+        self.synth_use_btn.clicked.connect(self._use_synth_output)
+        self.synth_use_btn.setEnabled(False)
+        for widget in (self.synth_btn, self.synth_cancel_btn, self.synth_use_btn):
+            row.addWidget(widget)
+        panel_layout.addLayout(row)
+        self.synth_progress = QProgressBar()
+        self.synth_progress.setRange(0, 1)
+        self.synth_progress.setValue(0)
+        panel_layout.addWidget(self.synth_progress)
+        self.synth_status = label("", "faint", wrap=True)
+        panel_layout.addWidget(self.synth_status)
+        self._on_synth_cloud_toggled(False)
+        return panel
 
     # ----------------------------------------------------------- lifecycle
     def start(self) -> None:
@@ -596,6 +829,20 @@ class TrainingPage(QWidget):
         self.refresh_models()
         if not self._selected_run_id and self.run_list.count():
             self.run_list.setCurrentRow(0)
+        if self._cuda_gpus is None:
+            self._cuda_gpus = []
+            from noelle.training.distributed import list_cuda_gpus
+
+            runner().submit(list_cuda_gpus, on_result=self._gpus_detected)
+
+    def _gpus_detected(self, gpus: list[Any]) -> None:
+        self._cuda_gpus = list(gpus or [])
+        count = max(len(self._cuda_gpus), 1)
+        self.num_gpus.setRange(1, count)
+        self.num_gpus.setToolTip(f"{len(self._cuda_gpus)} CUDA GPU(s) detected. Several GPUs train with DDP: one "
+                                 "full model copy per GPU and a larger effective batch."
+                                 if len(self._cuda_gpus) > 1 else "Multi-GPU training needs two or more NVIDIA GPUs.")
+        self._update_mode_fields()
 
     def on_activated(self) -> None:
         self.start()
@@ -604,6 +851,10 @@ class TrainingPage(QWidget):
         self.refresh_models()
 
     def shutdown(self) -> None:
+        if self._synth_cancel is not None:
+            self._cancel_synth()
+        if self._autotune is not None:
+            self._autotune.dispose()
         if self.manager is not None:
             self.manager.shutdown()
 
@@ -643,7 +894,10 @@ class TrainingPage(QWidget):
     def _run_item_text(run: dict[str, Any]) -> str:
         status = STATUS_LABELS.get(str(run.get("status")), str(run.get("status") or "unknown"))
         name = run.get("name") or run.get("output_name") or run["id"]
-        return f"{name}\n{status} · {run.get('mode') or ''} · {time_ago(run.get('created_at'))}"
+        traits = _run_traits(run)
+        kind = (run.get("mode") or "") + (" · MLX" if traits.backend == "mlx" else "")
+        kind += " · trial" if traits.trial else ""
+        return f"{name}\n{status} · {kind} · {time_ago(run.get('created_at'))}"
 
     def _update_run_item(self, run_id: str) -> None:
         run = self.manager.get(run_id) if self.manager is not None else None
@@ -658,10 +912,17 @@ class TrainingPage(QWidget):
     def _update_start_state(self) -> None:
         if not hasattr(self, "start_btn") or self.manager is None:
             return
-        busy = self._starting or self.manager.has_active_run()
+        tuning = self._autotune is not None and self._autotune.running
+        busy = self._starting or tuning or self.manager.has_active_run()
         self.start_btn.setEnabled(not busy)
-        self.start_btn.setToolTip("Another training run is active. Stop it before starting a new one."
+        self.start_btn.setToolTip("Auto-tune trials are running." if tuning else
+                                  "Another training run is active. Stop it before starting a new one."
                                   if busy and not self._starting else "Start training in a dedicated worker process.")
+        if hasattr(self, "autotune_btn"):
+            self.autotune_btn.setEnabled(not busy)
+            self.autotune_cancel_btn.setEnabled(tuning)
+            best = self._autotune.best() if self._autotune is not None and not tuning else None
+            self.autotune_launch_btn.setEnabled(best is not None and not busy)
 
     def _on_job_added(self, run_id: str) -> None:
         self.refresh_runs(select=run_id)
@@ -776,9 +1037,15 @@ class TrainingPage(QWidget):
         self.resume_btn.setEnabled(not active and bool(checkpoints)
                                    and status in ("stopped", "interrupted", "failed", "oom"))
         output = str(run.get("output_path") or "")
-        self.open_btn.setEnabled(bool(output) and Path(output).exists())
-        self.merge_btn.setEnabled(bool(output) and mode in ("lora", "qlora") and Path(output).exists())
-        self.eval_btn.setEnabled(bool(output) and Path(output).exists() and mode not in ("lora", "qlora"))
+        traits = _run_traits(run)
+        exists = bool(output) and Path(output).exists()
+        fused = str(manifest.get("fused_path") or "")
+        self.open_btn.setEnabled(exists)
+        self.merge_btn.setEnabled(exists and (traits.uses_lora or traits.backend == "mlx"))
+        self.merge_btn.setToolTip("Fuse the MLX adapter into a full MLX model" if traits.backend == "mlx"
+                                  else "Merge the LoRA adapter into a full checkpoint for inference")
+        self.eval_btn.setEnabled((exists and not traits.uses_lora and traits.backend != "mlx")
+                                 or (bool(fused) and Path(fused).exists()))
         self.delete_btn.setEnabled(not active)
 
     def _render_checkpoints(self, run: dict[str, Any]) -> None:
@@ -858,16 +1125,25 @@ class TrainingPage(QWidget):
                                   "Download it on Discover first so the merge stays offline.")
             return
         output = str(run.get("output_path") or "")
+        traits = _run_traits(run)
+        mlx = traits.backend == "mlx"
         target = Path(self.manager.store.run_dir(run["id"])) / "exports" / f"{run.get('output_name')}-merged"
         self.merge_btn.setEnabled(False)
-        self.ctx.toast("Merging the adapter into a full checkpoint…", "info")
+        self.ctx.toast("Fusing the MLX adapter into a full model…" if mlx
+                       else "Merging the adapter into a full checkpoint…", "info")
 
         def work() -> str:
-            return self.manager.merge(base, output, str(target))
+            return self.manager.merge(base, output, str(target), backend="mlx" if mlx else "transformers")
 
         def done(path: str) -> None:
             from noelle.app.services.model_registry import ModelRecord
 
+            if mlx:
+                repo = self.manager.register_mlx_model(run["id"], path, traits.output_name, str(model.get("id") or ""))
+                if repo:
+                    self.ctx.toast(f"Fused MLX model added to the library as {repo}", "success")
+                self._render_run()
+                return
             repo_id = f"trained/{Path(path).name}"
             size = sum(item.stat().st_size for item in Path(path).rglob("*") if item.is_file())
             self.ctx.registry.upsert_model(ModelRecord(
@@ -886,6 +1162,8 @@ class TrainingPage(QWidget):
             return
         run = self.manager.get(self._selected_run_id) or {}
         name = f"trained/{run.get('output_name') or run['id']}"
+        if _run_traits(run).backend == "mlx":
+            name += "-mlx"
         self.ctx.navigate("evaluate")
         page = self.ctx.extras.get("evaluate_page")
         if page is None:
@@ -941,6 +1219,14 @@ class TrainingPage(QWidget):
             payload = {"id": record.repo_id, "local_path": record.local_path, "param_count": record.param_count}
             self.model_combo.addItem(f"{record.display_name}  ·  {record.precision}", payload)
         self.model_combo.blockSignals(False)
+        if hasattr(self, "synth_model"):
+            current = self.synth_model.currentData()
+            self.synth_model.clear()
+            self.synth_model.addItem("Choose a downloaded text model…", None)
+            for record in records:
+                self.synth_model.addItem(record.display_name, record.repo_id)
+            index = self.synth_model.findData(current)
+            self.synth_model.setCurrentIndex(index if index >= 0 else 0)
 
     def _on_model_combo(self, index: int) -> None:
         payload = self.model_combo.itemData(index)
@@ -979,9 +1265,11 @@ class TrainingPage(QWidget):
             return
         self.dataset_report_label.setText("Inspecting dataset locally…")
         self.form_error.clear()
+        mode = self._dataset_mode()
+        self._inspected_mode = mode
 
         def done(report: DatasetReport) -> None:
-            if self.dataset_path.text().strip() != path:
+            if self.dataset_path.text().strip() != path or self._dataset_mode() != mode:
                 return
             self._dataset_report = report
             self.dataset_report_label.setText(_dataset_summary(report))
@@ -992,8 +1280,13 @@ class TrainingPage(QWidget):
             self._refresh_plan()
 
         runner().submit(analyze_dataset, path, max_seq_length=self.max_seq.value(),
-                        validation_ratio=self.validation_ratio.value(), on_result=done,
+                        validation_ratio=self.validation_ratio.value(), mode=mode,
+                        max_prompt_length=self.pref_prompt.value(), on_result=done,
                         on_error=lambda message: self.dataset_report_label.setText(f"Could not read the dataset: {message}"))
+
+    def _dataset_mode(self) -> str:
+        mode = str(self.mode_combo.currentData() or "lora")
+        return mode if mode in ("dpo", "kto") else "sft"
 
     def _inspect_studio_dataset(self) -> None:
         path = self.studio_path.text().strip()
@@ -1052,11 +1345,47 @@ class TrainingPage(QWidget):
                             f"Could not prepare the dataset: {message}"))
 
     def _update_mode_fields(self) -> None:
-        lora = self.mode_combo.currentData() in ("lora", "qlora")
+        mode = str(self.mode_combo.currentData() or "lora")
+        preference = mode in ("dpo", "kto")
+        adapter = str(self.pref_adapter.currentData() or "lora") if preference else mode
+        lora = adapter in ("lora", "qlora")
         for widget in (self.lora_rank, self.lora_alpha, self.lora_dropout, self.lora_targets):
             widget.setEnabled(lora)
-        if self.mode_combo.currentData() == "qlora":
+        if adapter == "qlora":
             self.precision.setCurrentIndex(0)
+        for widget in (self.pref_adapter, self.pref_beta, self.pref_loss, self.pref_prompt):
+            widget.setEnabled(preference)
+        for widget in (self.kto_desirable, self.kto_undesirable):
+            widget.setEnabled(mode == "kto")
+        losses = DPO_LOSS_TYPES if mode == "dpo" else KTO_LOSS_TYPES if mode == "kto" else ()
+        if [self.pref_loss.itemData(i) for i in range(self.pref_loss.count())] != list(losses):
+            current = self.pref_loss.currentData()
+            self.pref_loss.blockSignals(True)
+            self.pref_loss.clear()
+            for loss in losses:
+                self.pref_loss.addItem(loss, loss)
+            index = self.pref_loss.findData(current)
+            self.pref_loss.setCurrentIndex(index if index >= 0 else 0)
+            self.pref_loss.blockSignals(False)
+        if mode == "kto" and self.batch_size.value() < 2:
+            self.batch_size.setValue(2)  # KTO's KL estimate needs other samples in the batch
+        self.format_help.setText(FORMAT_HELP["dpo" if mode == "dpo" else "kto" if mode == "kto" else "sft"])
+        # MLX trains LoRA adapters only and on one Apple GPU.
+        if mode != "lora" and self.backend_combo.currentData() == "mlx":
+            self.backend_combo.blockSignals(True)
+            self.backend_combo.setCurrentIndex(0)
+            self.backend_combo.blockSignals(False)
+        self.backend_combo.setEnabled(mode == "lora" and self.backend_combo.count() > 1)
+        mlx = self.backend_combo.currentData() == "mlx"
+        for widget in (self.mlx_layers, self.mlx_fuse):
+            widget.setEnabled(mlx)
+        self.precision.setEnabled(not mlx)
+        self.num_gpus.setEnabled(not mlx and self.num_gpus.maximum() > 1)
+        if mlx and self.num_gpus.value() != 1:
+            self.num_gpus.setValue(1)
+        path = self.dataset_path.text().strip() if hasattr(self, "dataset_report_label") else ""
+        if path and self._dataset_mode() != self._inspected_mode and Path(path).expanduser().is_file():
+            self._inspect_dataset()  # DPO/KTO rows are normalized differently: inspect again
 
     # -------------------------------------------------------------- planning
     def _hardware(self) -> HardwareInfo:
@@ -1066,10 +1395,12 @@ class TrainingPage(QWidget):
             disk = int(shutil.disk_usage(paths.home()).free)
         except OSError:
             disk = 0
+        cuda = list(self._cuda_gpus or [])
         return HardwareInfo(device=budget.device, gpu_name=getattr(gpu, "name", "") or "",
                             vram_total_bytes=int(getattr(gpu, "total_memory", 0) or 0),
                             vram_usable_bytes=int(budget.usable_bytes) if budget.device != "cpu" else 0,
-                            ram_total_bytes=int(budget.system_ram_bytes or 0), disk_free_bytes=disk)
+                            ram_total_bytes=int(budget.system_ram_bytes or 0), disk_free_bytes=disk,
+                            gpu_count=len(cuda), gpu_memory=tuple(int(item.total_memory) for item in cuda))
 
     def _config(self) -> TrainingConfig:
         model_text = self.model_id.text().strip()
@@ -1106,7 +1437,14 @@ class TrainingPage(QWidget):
                                   gradient_accumulation_steps=self.grad_accum.value(),
                                   precision=str(self.precision.currentData()),
                                   gradient_checkpointing=self.grad_checkpoint.isChecked(),
-                                  save_steps=self.save_steps.value()),
+                                  save_steps=self.save_steps.value(), num_gpus=self.num_gpus.value()),
+            backend=str(self.backend_combo.currentData() or "transformers"),
+            preference=PreferenceConfig(adapter=str(self.pref_adapter.currentData() or "lora"),
+                                        beta=self.pref_beta.value(), loss_type=str(self.pref_loss.currentData() or ""),
+                                        max_prompt_length=self.pref_prompt.value(),
+                                        desirable_weight=self.kto_desirable.value(),
+                                        undesirable_weight=self.kto_undesirable.value()),
+            mlx=MLXConfig(num_layers=self.mlx_layers.value() or -1, fuse=self.mlx_fuse.isChecked()),
         )
         return config
 
@@ -1133,17 +1471,22 @@ class TrainingPage(QWidget):
             param_count = payload.get("param_count")
         report = self._dataset_report
         plan = estimate_plan(config, self._hardware(), param_count=param_count,
-                             dataset_samples=report.valid if report else 0,
+                             dataset_samples=report.training_examples if report else 0,
                              dataset_avg_tokens=int(report.avg_tokens) if report else 0)
         self._plan = plan
         self.recommend_btn.setEnabled(bool(plan.recommended))
         color = {"SAFE": theme.SUCCESS, "WARNING": theme.WARNING, "HIGH RISK": theme.DANGER,
                  "UNSUPPORTED": theme.DANGER}.get(plan.risk, theme.TEXT_MUTED)
         vram = f"{plan.estimated_vram_bytes / 1e9:.1f} GB VRAM" if plan.estimated_vram_bytes else "CPU only"
+        if plan.num_gpus > 1 and plan.estimated_vram_bytes:
+            vram = f"{plan.estimated_vram_bytes / 1e9:.1f} GB VRAM per GPU × {plan.num_gpus}"
+        method = plan.mode.upper() + (f" ({plan.adapter})" if plan.adapter and plan.adapter != plan.mode else "")
+        method += " · MLX" if plan.backend == "mlx" else ""
         self.plan_risk.setText(
-            f"<span style='color:{color}'><b>{plan.risk}</b></span> · {plan.mode.upper()} · {plan.precision} · "
+            f"<span style='color:{color}'><b>{plan.risk}</b></span> · {method} · {plan.precision} · "
             f"{vram} · {plan.estimated_ram_bytes / 1e9:.1f} GB RAM · {plan.disk_bytes / 1e9:.1f} GB disk · "
-            f"~{human_duration(plan.estimated_seconds)} · {plan.expected_steps:,} steps")
+            f"~{human_duration(plan.estimated_seconds)} · {plan.expected_steps:,} steps · "
+            f"effective batch {plan.effective_batch}")
         notes = list(plan.notes)
         recommendation = plan.recommended or {}
         if recommendation.get("note"):
@@ -1158,6 +1501,12 @@ class TrainingPage(QWidget):
         index = self.mode_combo.findData(recommendation.get("mode"))
         if index >= 0:
             self.mode_combo.setCurrentIndex(index)
+        adapter_index = self.pref_adapter.findData(recommendation.get("adapter"))
+        if adapter_index >= 0:
+            self.pref_adapter.setCurrentIndex(adapter_index)
+        backend_index = self.backend_combo.findData(recommendation.get("backend"))
+        if backend_index >= 0:
+            self.backend_combo.setCurrentIndex(backend_index)
         self.max_seq.setValue(int(recommendation.get("max_seq_length") or self.max_seq.value()))
         self.batch_size.setValue(int(recommendation.get("batch_size") or self.batch_size.value()))
         self.grad_accum.setValue(int(recommendation.get("gradient_accumulation_steps") or self.grad_accum.value()))
@@ -1175,10 +1524,16 @@ class TrainingPage(QWidget):
         runner().submit(self.manager.dependencies, on_result=self._dependencies_done,
                         on_error=lambda message: self.env_status.setText(f"Could not check packages: {message}"))
 
+    def _form_traits(self) -> TrainingConfig:
+        """Mode/adapter/backend of the form, for dependency checks (no validation of other fields)."""
+        mode = str(self.mode_combo.currentData() or "lora")
+        return TrainingConfig(name="check", output_name="check", mode=mode,
+                              backend=str(self.backend_combo.currentData() or "transformers"),
+                              preference=PreferenceConfig(adapter=str(self.pref_adapter.currentData() or "lora")),
+                              params=TrainingParams(num_gpus=self.num_gpus.value()))
+
     def _dependencies_done(self, report: dict[str, Any]) -> None:
-        missing = report.get("missing") or []
-        if self.mode_combo.currentData() == "qlora" and not report.get("bitsandbytes"):
-            missing = [*missing, "bitsandbytes"]
+        missing = missing_packages(report, self._form_traits())
         if report.get("error"):
             self.env_status.setText(f"Training environment error: {report['error']}")
             return
@@ -1227,14 +1582,17 @@ class TrainingPage(QWidget):
             self.refresh_runs(select=run_id)
 
         def checked(report: dict[str, Any]) -> None:
-            missing = list(report.get("missing") or [])
-            if self.mode_combo.currentData() == "qlora" and not report.get("bitsandbytes"):
-                missing.append("bitsandbytes")
+            missing = missing_packages(report, config)
+            gpus = report.get("cuda_gpus")
             if report.get("error"):
                 self.form_error.set_error(f"Training environment error: {report['error']}")
             elif missing:
+                profile = "mlx" if config.backend == "mlx" else "training"
                 self.form_error.set_error("Install the training packages first: " + ", ".join(missing),
-                                          "Settings › Runtime environments › Create with the training profile.")
+                                          f"Settings › Runtime environments › Create with the {profile} profile.")
+            elif config.world_size > 1 and isinstance(gpus, int) and gpus < config.world_size:
+                self.form_error.set_error(f"The run asks for {config.world_size} GPUs but {gpus} CUDA GPU(s) "
+                                          "are available.", "Lower the GPU count.")
             else:
                 proceed()
                 return
@@ -1242,7 +1600,7 @@ class TrainingPage(QWidget):
             self._update_start_state()
             self.start_status.setText("")
 
-        if config.mode == "qlora" and self._hardware().device != "cuda":
+        if config.uses_qlora and self._hardware().device != "cuda":
             self.form_error.set_error("QLoRA needs an NVIDIA CUDA GPU (bitsandbytes NF4).",
                                       "Choose LoRA or full fine-tuning on this machine.")
             self._starting = False
@@ -1319,7 +1677,268 @@ class TrainingPage(QWidget):
         self.dedupe.setChecked(config.dataset.dedupe)
         self.trim_long.setChecked(config.dataset.trim_long)
         self.grad_checkpoint.setChecked(config.params.gradient_checkpointing)
+        adapter_index = self.pref_adapter.findData(config.preference.adapter)
+        self.pref_adapter.setCurrentIndex(adapter_index if adapter_index >= 0 else 0)
+        self.pref_beta.setValue(config.preference.beta)
+        self.pref_prompt.setValue(config.preference.max_prompt_length)
+        self.kto_desirable.setValue(config.preference.desirable_weight)
+        self.kto_undesirable.setValue(config.preference.undesirable_weight)
+        backend_index = self.backend_combo.findData(config.backend)
+        if config.backend == "mlx" and backend_index < 0:
+            self.form_error.set_error("This recipe uses the MLX backend, which needs an Apple Silicon Mac; "
+                                      "the Transformers backend is selected instead.")
+        self.backend_combo.setCurrentIndex(backend_index if backend_index >= 0 else 0)
+        self.mlx_layers.setValue(0 if config.mlx.num_layers < 0 else config.mlx.num_layers)
+        self.mlx_fuse.setChecked(config.mlx.fuse)
+        if self.num_gpus.maximum() < config.params.num_gpus:
+            self.num_gpus.setMaximum(config.params.num_gpus)  # the plan flags missing GPUs
+        self.num_gpus.setValue(config.params.num_gpus)
         self._update_mode_fields()
+        loss_index = self.pref_loss.findData(config.preference.resolved_loss(config.mode))
+        if loss_index >= 0:
+            self.pref_loss.setCurrentIndex(loss_index)
 
     def _on_dataset_path_changed(self) -> None:
         self._dataset_report = None
+
+    # -------------------------------------------------------------- auto-tune
+    def _start_autotune(self) -> None:
+        if self.manager is None or (self._autotune is not None and self._autotune.running):
+            return
+        try:
+            config = self._config()
+            config.validate()
+            if config.world_size > 1:
+                raise ConfigError(["Auto-tune trials run on one GPU; set GPUs to 1."])
+            spec = AutotuneSpec(learning_rates=parse_floats(self.autotune_rates.text()),
+                                lora_ranks=parse_ints(self.autotune_ranks.text()) if config.uses_lora else [],
+                                max_steps=self.autotune_steps.value(), eval_samples=self.autotune_samples.value())
+            from noelle.training.manager import AutotuneSession
+
+            session = AutotuneSession(self.manager, config, spec, self)
+        except ValueError as exc:  # ConfigError/AutotuneError are ValueErrors; so are unparsable numbers
+            problems = getattr(exc, "problems", None) or [f"Check the learning rates and ranks: {exc}"]
+            self.autotune_status.setText("; ".join(problems))
+            return
+        if self._autotune is not None:
+            self._autotune.dispose()
+        self._autotune = session
+        session.trial_started.connect(lambda _index: self._render_autotune())
+        session.trial_finished.connect(lambda _index: self._render_autotune())
+        session.finished.connect(self._autotune_finished)
+        session.failed.connect(lambda message: self.autotune_status.setText(f"Auto-tune stopped: {message}"))
+        try:
+            session.start()
+        except AutotuneError as exc:
+            self.autotune_status.setText("; ".join(exc.problems))
+            return
+        self._render_autotune()
+        self._update_start_state()
+        self.autotune_status.setText(f"Running {len(session.trials)} trial(s) one after another…")
+
+    def _cancel_autotune(self) -> None:
+        if self._autotune is not None and self._autotune.running:
+            self._autotune.cancel()
+            self.autotune_status.setText("Stopping the current trial; no further trials will start.")
+        self._update_start_state()
+
+    def _autotune_finished(self, complete: bool) -> None:
+        self._render_autotune()
+        self._update_start_state()
+        best = self._autotune.best() if self._autotune is not None else None
+        if best is None:
+            self.autotune_status.setText("No trial finished with a usable loss. Check the runs' logs.")
+        else:
+            prefix = "Auto-tune finished." if complete else "Auto-tune was cancelled."
+            self.autotune_status.setText(f"{prefix} Best: {best.label}. Review the ranking, then start the full run.")
+
+    def _render_autotune(self) -> None:
+        session = self._autotune
+        trials = session.ranking() if session is not None and not session.running else (
+            session.trials if session is not None else [])
+        self.autotune_table.setRowCount(len(trials))
+        for row, trial in enumerate(trials):
+            loss = trial.eval_loss if trial.eval_loss is not None else trial.train_loss
+            loss_text = f"{loss:.4f}" + ("" if trial.eval_loss is not None else " (train)") if loss is not None else "—"
+            values = [str(row + 1) if session is not None and not session.running else str(trial.index),
+                      f"{trial.learning_rate:.1e}", str(trial.lora_rank or "—"), trial.status, loss_text,
+                      trial.run_id or ""]
+            for column, value in enumerate(values):
+                self.autotune_table.setItem(row, column, QTableWidgetItem(value))
+        self.refresh_runs(select=self._selected_run_id)
+
+    def _launch_autotune_best(self) -> None:
+        session = self._autotune
+        if session is None or session.running:
+            return
+        best = session.best()
+        if best is None:
+            return
+        loss = best.eval_loss if best.eval_loss is not None else best.train_loss
+        answer = QMessageBox.question(
+            self, "Start the full training run?",
+            f"Auto-tune ranked {best.label} best (loss {loss:.4f}).\n\nStart the full run with these settings "
+            f"and the recipe's epochs and checkpoints?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            run_id = session.launch_best(confirmed=True)
+        except (ConfigError, RuntimeError) as exc:
+            self.autotune_status.setText(f"Could not start the full run: {exc}")
+            return
+        self.autotune_status.setText(f"Full run {run_id} started with {best.label}.")
+        self.tabs.setCurrentIndex(0)
+        self.refresh_runs(select=run_id)
+
+    # --------------------------------------------------------- synthetic data
+    def _add_synth_documents(self) -> None:
+        paths, _ = QFileDialog.getOpenFileNames(self, "Choose documents", str(Path.home()),
+                                                "Documents (*.txt *.md *.markdown *.pdf *.docx);;All files (*)")
+        existing = {self.synth_docs.item(i).text() for i in range(self.synth_docs.count())}
+        for path in paths:
+            if path not in existing:
+                self.synth_docs.addItem(path)
+        if paths and not self.synth_output.text().strip():
+            self.synth_output.setText(str(Path(paths[0]).with_name("synthetic.jsonl")))
+
+    def _browse_synth_output(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Save the synthetic dataset",
+                                              self.synth_output.text().strip() or str(Path.home() / "synthetic.jsonl"),
+                                              "JSON Lines (*.jsonl)")
+        if path:
+            self.synth_output.setText(path)
+
+    def _local_only(self) -> bool:
+        try:
+            return bool(self.ctx.settings.get("privacy.local_only"))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _on_synth_cloud_toggled(self, checked: bool) -> None:
+        if checked:
+            if self._local_only():
+                self.synth_cloud.blockSignals(True)
+                self.synth_cloud.setChecked(False)
+                self.synth_cloud.blockSignals(False)
+                self.synth_status.setText("Cloud generation is off because Local only is enabled in Settings › "
+                                          "Privacy.")
+                checked = False
+            else:
+                answer = QMessageBox.question(
+                    self, "Send document excerpts to a cloud provider?",
+                    "Cloud generation sends excerpts of the selected documents to the provider you choose. "
+                    "Local generation keeps everything on this machine.\n\nUse the cloud provider for this dataset?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+                if answer != QMessageBox.StandardButton.Yes:
+                    self.synth_cloud.blockSignals(True)
+                    self.synth_cloud.setChecked(False)
+                    self.synth_cloud.blockSignals(False)
+                    checked = False
+        self.synth_provider.setEnabled(checked)
+        self.synth_cloud_model.setEnabled(checked)
+        self.synth_model.setEnabled(not checked)
+
+    def _start_synth(self) -> None:
+        if self._synth_cancel is not None:
+            return
+        documents = [self.synth_docs.item(i).text() for i in range(self.synth_docs.count())]
+        output = self.synth_output.text().strip()
+        if not documents or not output:
+            self.synth_status.setText("Add at least one document and choose where to save the dataset.")
+            return
+        from noelle.training.synth import (
+            CloudGenerator,
+            SynthOptions,
+            WorkerGenerator,
+            generate_dataset,
+        )
+
+        options = SynthOptions(pairs_per_chunk=self.synth_pairs_per_chunk.value(),
+                               max_chunks=self.synth_max_chunks.value(), preference_pairs=self.synth_dpo.isChecked(),
+                               language=str(self.synth_language.currentData() or "") or None)
+        use_cloud = self.synth_cloud.isChecked()
+        provider_id = str(self.synth_provider.currentData() or "openai")
+        cloud_model = self.synth_cloud_model.text().strip() or None
+        payload: dict[str, Any] | None = None
+        runtime = getattr(self.ctx, "runtime", None)
+        if not use_cloud:
+            repo_id = self.synth_model.currentData()
+            record = None
+            if repo_id:
+                try:
+                    record = self.ctx.registry.get_model(repo_id)
+                except Exception:  # noqa: BLE001
+                    record = None
+            if record is None:
+                self.synth_status.setText("Choose a downloaded local text model, or opt in to a cloud provider.")
+                return
+            payload = record.worker_payload(self.ctx.settings)
+            if runtime is None or not getattr(runtime, "endpoint", None):
+                self.synth_status.setText("The local model runtime is not running. Start it, then try again.")
+                return
+        endpoint = getattr(runtime, "endpoint", None)
+        token = getattr(runtime, "token", None)
+        local_only = self._local_only()
+        cancel = threading.Event()
+        self._synth_cancel = cancel
+
+        def work(progress: Any) -> Any:
+            if use_cloud:
+                generator: Any = CloudGenerator(provider_id, cloud_model, allow_cloud=True, local_only=local_only)
+            else:
+                generator = WorkerGenerator(payload or {}, endpoint=endpoint, token=token)
+            self._synth_generator = generator
+            return generate_dataset(documents, output, generator, options, on_progress=progress, cancel_event=cancel)
+
+        self.synth_btn.setEnabled(False)
+        self.synth_cancel_btn.setEnabled(True)
+        self.synth_use_btn.setEnabled(False)
+        self.synth_progress.setRange(0, 0)
+        self.synth_status.setText("Reading and chunking documents…")
+        runner().submit(work, on_progress=self._synth_progress, on_result=self._synth_done,
+                        on_error=lambda message: self.synth_status.setText(f"Generation failed: {message}"),
+                        on_finished=self._synth_finished)
+
+    def _synth_progress(self, update: Any) -> None:
+        if not isinstance(update, dict):
+            return
+        self.synth_progress.setRange(0, max(int(update.get("chunks") or 1), 1))
+        self.synth_progress.setValue(int(update.get("chunk") or 0))
+        self.synth_status.setText(f"Chunk {update.get('chunk')}/{update.get('chunks')} · {update.get('accepted')} "
+                                  f"accepted · {update.get('pairs')} pairs · {update.get('rejected')} filtered")
+
+    def _synth_done(self, report: Any) -> None:
+        rejected = ", ".join(f"{reason} {count}" for reason, count in sorted(report.rejected.items()))
+        state = "Cancelled: kept" if report.cancelled else "Done:"
+        text = f"{state} {report.accepted} sample(s) from {report.processed_chunks}/{report.chunks} chunk(s)"
+        if report.pairs:
+            text += f", {report.pairs} DPO pair(s)"
+        if rejected:
+            text += f" · filtered: {rejected}"
+        if report.output_path:
+            text += f"<br>Saved to {report.output_path}"
+        self.synth_status.setText(text)
+        self.synth_use_btn.setEnabled(bool(report.output_path))
+
+    def _synth_finished(self) -> None:
+        self._synth_cancel = None
+        self._synth_generator = None
+        self.synth_btn.setEnabled(True)
+        self.synth_cancel_btn.setEnabled(False)
+        self.synth_progress.setRange(0, 1)
+        self.synth_progress.setValue(1 if self.synth_use_btn.isEnabled() else 0)
+
+    def _cancel_synth(self) -> None:
+        if self._synth_cancel is not None:
+            self._synth_cancel.set()
+        generator = self._synth_generator
+        if generator is not None:
+            generator.cancel()  # aborts the in-flight local generation (STOP_GENERATION)
+        self.synth_status.setText("Cancelling after the current generation…")
+
+    def _use_synth_output(self) -> None:
+        path = self.synth_output.text().strip()
+        if path and Path(path).is_file():
+            self.studio_path.setText(path)
+            self._inspect_studio_dataset()

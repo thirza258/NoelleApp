@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import statistics
 import time
 from pathlib import Path
 from typing import Any
@@ -39,11 +40,20 @@ from noelle.runtime import evaluation, tasks
 from noelle.runtime.preflight import format_bytes
 from noelle.runtime.protocol import Command, Event
 
-LEADERBOARD = ["Model", "Precision", "Engine", "Accuracy", "Mean score", "TTFT p50", "tok/s", "Peak memory", "Load",
-               "Status"]
-CASES = ["Case", "Result", "Score", "TTFT", "tok/s", "Output", "Detail"]
+LEADERBOARD = ["Model", "Precision", "Engine", "Accuracy", "Mean score", "Perplexity", "Hallucination (heuristic)",
+               "TTFT p50", "tok/s", "Peak memory", "Load", "Status"]
+LB_RIGHT = (3, 4, 5, 6, 7, 8, 9, 10)  # numeric leaderboard columns
+LB_STATUS = LEADERBOARD.index("Status")
+CASES = ["Case", "Result", "Score", "TTFT", "tok/s", "Perplexity", "Output", "Detail", "Unsupported (heuristic)"]
+CASES_OUTPUT = CASES.index("Output")
 HISTORY = ["Date", "Name", "Kind", "Dataset", "Models", "Best", "Status"]
-MATRIX = ["Model", "Precision", "Engine", "Device", "Runs", "tok/s", "TTFT", "Peak memory", "Accuracy by dataset"]
+MATRIX = ["Model", "Precision", "Engine", "Device", "Runs", "tok/s", "TTFT", "Peak memory", "Perplexity",
+          "Hallucination (heuristic)", "Accuracy by dataset"]
+NOT_MEASURED = "not measured"
+HALLUCINATION_TIP = ("Heuristic: the share of checked cases whose answer contains numbers, dates, quantities or "
+                     "capitalised multi-word names that appear nowhere in the case's prompt, context or reference.")
+PERPLEXITY_TIP = ("Mean perplexity on each case's reference text (lower is better). Measured for transformers "
+                  "models only; llama.cpp and MLX runs show 'not measured'.")
 
 
 def _table(headers: list[str], stretch: int | None = None) -> QTableWidget:
@@ -82,6 +92,32 @@ def _ms(value: float | None) -> str:
 
 def _tps(value: float | None) -> str:
     return "—" if not value else f"{value:.1f}"
+
+
+def _ppl(value: float | None, pending: bool = False) -> str:
+    if value is None:
+        return "—" if pending else NOT_MEASURED
+    return evaluation.format_perplexity(value)
+
+
+def _halluc(summary: dict[str, Any], pending: bool = False) -> str:
+    rate = summary.get("hallucination_rate")
+    if rate is None:
+        return "—" if pending else NOT_MEASURED
+    return f"{rate * 100:.1f}% ({summary.get('hallucination_flagged') or 0}/{summary.get('hallucination_checked') or 0})"
+
+
+def _unsupported(items: Any) -> str:
+    if not isinstance(items, list):
+        return ""
+    return ", ".join(f"{item.get('text')} ({item.get('kind')})" for item in items if isinstance(item, dict))
+
+
+def _header_tips(table: QTableWidget, tips: dict[str, str]) -> None:
+    for column in range(table.columnCount()):
+        header = table.horizontalHeaderItem(column)
+        if header is not None and header.text() in tips:
+            header.setToolTip(tips[header.text()])
 
 
 class EvaluatePage(QWidget):
@@ -193,10 +229,13 @@ class EvaluatePage(QWidget):
         self.result_meta = label("", "faint", wrap=True)
         res.addWidget(self.result_meta)
         self.leaderboard = _table(LEADERBOARD, 0)
+        _header_tips(self.leaderboard, {"Perplexity": PERPLEXITY_TIP, "Hallucination (heuristic)": HALLUCINATION_TIP})
         self.leaderboard.itemSelectionChanged.connect(self._render_cases)
         res.addWidget(self.leaderboard, 2)
         res.addWidget(label("CASES", "eyebrow"))
-        self.cases = _table(CASES, 5)
+        self.cases = _table(CASES, CASES_OUTPUT)
+        _header_tips(self.cases, {"Perplexity": "Perplexity of the model on this case's reference text.",
+                                  "Unsupported (heuristic)": HALLUCINATION_TIP})
         self.cases.setWordWrap(False)
         res.addWidget(self.cases, 3)
         self.tabs.addTab(results, "Results")
@@ -224,8 +263,10 @@ class EvaluatePage(QWidget):
         mat = QVBoxLayout(matrix)
         mat.setContentsMargins(0, 10, 0, 0)
         mat.addWidget(label("Measured on this machine — medians over every finished run. The Workspace analysis "
-                            "uses these numbers instead of estimates.", "muted", wrap=True))
-        self.matrix = _table(MATRIX, 8)
+                            "uses these numbers instead of estimates. Perplexity and the hallucination rate (a "
+                            "heuristic) are medians of the saved runs that measured them.", "muted", wrap=True))
+        self.matrix = _table(MATRIX, len(MATRIX) - 1)
+        _header_tips(self.matrix, {"Perplexity": PERPLEXITY_TIP, "Hallucination (heuristic)": HALLUCINATION_TIP})
         mat.addWidget(self.matrix)
         self.tabs.addTab(matrix, "Performance matrix")
         self.tabs.currentChanged.connect(self._on_tab)
@@ -439,10 +480,11 @@ class EvaluatePage(QWidget):
             self.leaderboard.insertRow(row)
             values = [record.api_name, record.precision, "", _pct(summary["accuracy"]),
                       "—" if summary["mean_score"] is None else f"{summary['mean_score']:.2f}",
+                      _ppl(summary.get("perplexity"), pending=True), _halluc(summary, pending=True),
                       _ms(summary["ttft_ms_p50"]), _tps(summary["tokens_per_second"]), "", "",
                       f"{len(rows)}/{len(run['dataset'].cases)}"]
             for col, value in enumerate(values):
-                self.leaderboard.setItem(row, col, _item(value, align_right=col in (3, 4, 5, 6), data=view))
+                self.leaderboard.setItem(row, col, _item(value, align_right=col in LB_RIGHT[:6], data=view))
         self._render_cases()
 
     def show_experiment(self, experiment: dict[str, Any] | None) -> None:
@@ -470,13 +512,14 @@ class EvaluatePage(QWidget):
             values = [run.get("api_name") or run.get("model_id"), run.get("precision"), metrics.get("engine"),
                       _pct(summary.get("accuracy")),
                       "—" if summary.get("mean_score") is None else f"{summary['mean_score']:.2f}",
+                      _ppl(summary.get("perplexity")), _halluc(summary),
                       _ms(summary.get("ttft_ms_p50")), _tps(summary.get("tokens_per_second")),
                       format_bytes(metrics.get("peak_bytes")) if metrics.get("peak_bytes") else "—",
                       _ms(metrics.get("load_ms")), status]
             for col, value in enumerate(values):
-                item = _item(value, align_right=col in (3, 4, 5, 6, 7, 8), data=run.get("id"),
-                             color=color if col == 9 else None)
-                if col == 9 and run.get("error"):
+                item = _item(value, align_right=col in LB_RIGHT, data=run.get("id"),
+                             color=color if col == LB_STATUS else None)
+                if col == LB_STATUS and run.get("error"):
                     item.setToolTip((run["error"] or {}).get("message", ""))
                 self.leaderboard.setItem(row, col, item)
         if self.leaderboard.rowCount():
@@ -491,9 +534,12 @@ class EvaluatePage(QWidget):
         if not rows:
             return
         key = self.leaderboard.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        flagged: dict[str, Any] = {}
         if self.experiment is not None:
             run = next((r for r in self.experiment.get("runs") or [] if r.get("id") == key), None)
             cases = (run or {}).get("cases") or []
+            # stored case rows have no quality columns; the run summary keeps the flagged cases
+            flagged = ((run or {}).get("summary") or {}).get("hallucination_cases") or {}
         else:
             cases = self._live.get(int(key or 0), [])
         for case in cases:
@@ -503,12 +549,18 @@ class EvaluatePage(QWidget):
             verdict = "error" if error else "—" if passed is None else ("pass" if passed else "fail")
             color = theme.DANGER if error or passed is False else theme.SUCCESS if passed else theme.TEXT_MUTED
             output = (case.get("output") or "").replace("\n", " ⏎ ")
+            check = case.get("hallucination")
+            items = check.get("unsupported") if isinstance(check, dict) else flagged.get(str(case.get("case_id")))
+            ppl = case.get("perplexity")
             values = [case.get("case_id"), verdict, "—" if case.get("score") is None else f"{case['score']:.2f}",
-                      _ms(case.get("ttft_ms")), _tps(case.get("tokens_per_second")), output[:200],
-                      error or case.get("detail")]
+                      _ms(case.get("ttft_ms")), _tps(case.get("tokens_per_second")),
+                      "—" if ppl is None else evaluation.format_perplexity(ppl), output[:200],
+                      error or case.get("detail"), _unsupported(items)]
             for col, value in enumerate(values):
-                item = _item(value, align_right=col in (2, 3, 4), color=color if col == 1 else None)
-                if col == 5:
+                warn = col == len(values) - 1 and bool(items)
+                item = _item(value, align_right=col in (2, 3, 4, 5),
+                             color=color if col == 1 else theme.WARNING if warn else None)
+                if col == CASES_OUTPUT:
                     item.setToolTip((case.get("output") or "")[:2000])
                 if col == 0 and case.get("prompt"):
                     item.setToolTip(case["prompt"])
@@ -557,15 +609,39 @@ class EvaluatePage(QWidget):
     # --------------------------------------------------------------- matrix
     def refresh_matrix(self) -> None:
         self.matrix.setRowCount(0)
+        quality = self._quality_matrix()
         for entry in self.ctx.registry.performance_matrix():
             row = self.matrix.rowCount()
             self.matrix.insertRow(row)
             accuracy = ", ".join(f"{name} {_pct(value)}" for name, value in sorted(entry["accuracy"].items()))
+            measured = quality.get((entry["model_id"], entry["precision"], entry["engine"], entry["device"]), {})
             values = [entry["model_id"], entry["precision"], entry["engine"], entry["device"], entry["runs"],
                       _tps(entry["tokens_per_second"]), _ms(entry["ttft_ms"]),
-                      format_bytes(entry["peak_memory_bytes"]) if entry["peak_memory_bytes"] else "—", accuracy]
+                      format_bytes(entry["peak_memory_bytes"]) if entry["peak_memory_bytes"] else "—",
+                      _ppl(measured.get("perplexity")), evaluation.format_rate(measured.get("hallucination_rate")),
+                      accuracy]
             for col, value in enumerate(values):
-                self.matrix.setItem(row, col, _item(value, align_right=col in (4, 5, 6, 7)))
+                self.matrix.setItem(row, col, _item(value, align_right=col in (4, 5, 6, 7, 8, 9)))
+
+    def _quality_matrix(self) -> dict[tuple[Any, ...], dict[str, float | None]]:
+        """Median perplexity and hallucination rate per model x precision x engine x device (saved runs)."""
+        groups: dict[tuple[Any, ...], dict[str, list[float]]] = {}
+        try:
+            experiments_list = self.ctx.registry.list_experiments()
+        except Exception:  # the matrix must still render the speed columns
+            return {}
+        for experiment in experiments_list:
+            for run in experiment.get("runs") or []:
+                if run.get("status") != "finished":
+                    continue
+                key = (run.get("model_id"), run.get("precision"), run.get("engine"), run.get("device"))
+                summary = run.get("summary") or {}
+                group = groups.setdefault(key, {"perplexity": [], "hallucination_rate": []})
+                for metric in ("perplexity", "hallucination_rate"):
+                    if isinstance(summary.get(metric), (int, float)):
+                        group[metric].append(float(summary[metric]))
+        return {key: {metric: statistics.median(values) if values else None for metric, values in group.items()}
+                for key, group in groups.items()}
 
     # --------------------------------------------------------------- export
     def _export(self, kind: str) -> None:
@@ -579,7 +655,16 @@ class EvaluatePage(QWidget):
                                               "JSON (*.json)" if kind == "json" else "Markdown (*.md)")
         if not path:
             return
-        text = experiments.export_json(self.experiment) if kind == "json" else experiments.export_markdown(
-            self.experiment)
-        Path(path).write_text(text, encoding="utf-8")
+        Path(path).write_text(self.report_text(kind), encoding="utf-8")
         self.ctx.toast(f"Saved {Path(path).name}", "success")
+
+    def report_text(self, kind: str) -> str:
+        """The JSON or Markdown report of the shown experiment (Markdown gains the quality-metrics section)."""
+        if self.experiment is None:
+            return ""
+        if kind == "json":
+            return experiments.export_json(self.experiment)
+        text = experiments.export_markdown(self.experiment)
+        if evaluation.QUALITY_HEADING not in text:
+            text = text.rstrip("\n") + "\n\n" + evaluation.quality_markdown(self.experiment)
+        return text

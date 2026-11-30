@@ -9,6 +9,7 @@ when ``NOELLE_SERVER_API_KEY`` is set):
 * ``POST /v1/chat/completions``      GENERATE_STREAM, streamed as server-sent events or not
 * ``POST /v1/embeddings``            EMBED
 * ``POST /v1/audio/transcriptions``  TRANSCRIBE (multipart upload)
+* ``POST /v1/audio/speech``          SYNTHESIZE_SPEECH, returned as ``audio/wav`` bytes (``response_format: wav``)
 * ``POST /v1/images/generations``    GENERATE_IMAGE, returned inline as ``b64_json``
 * ``GET  /v1/knowledge``             RAG collections (not OpenAI)
 * ``POST /v1/knowledge/query``       RAG_QUERY: the best passages of one collection (not OpenAI)
@@ -18,8 +19,8 @@ setting (re-read whenever settings.json changes, so edits in the desktop app
 apply at once), a registry fallback (repo id, ``repo:precision``) or ``auto``,
 which picks a model per request (:func:`route_auto`). Responses carry
 ``x-noelle-model`` (the model that served the request); ``auto`` adds
-``x-noelle-routed-model`` and ``x-noelle-route-reason``. Generated images are
-deleted from disk once encoded into the response.
+``x-noelle-routed-model`` and ``x-noelle-route-reason``. Generated images and
+synthesized speech are deleted from disk once copied into the response.
 
 The server never loads a model itself: each request becomes one worker command
 over ZeroMQ (:class:`noelle.runtime.client.AsyncWorkerClient`), so API traffic
@@ -88,6 +89,10 @@ LIST_LOADED_TIMEOUT_S = 2.0  # routing only; a slow or missing worker just skips
 AUTO_MODEL = "auto"
 ALIAS_PATTERN = r"[a-z0-9][a-z0-9._-]{0,63}"  # full match; the Server page validates names with the same rule
 CODE_ALIAS, CHAT_ALIAS, EMBED_ALIAS, IMAGE_ALIAS = "noelle-code", "noelle-chat", "noelle-embed", "noelle-image"
+SPEECH_ALIAS = "noelle-speech"
+SPEECH_FORMATS = ("wav",)
+SPEECH_MAX_INPUT_CHARS = 4096  # OpenAI's limit for /v1/audio/speech
+SPEECH_SPEED_MIN, SPEECH_SPEED_MAX = 0.25, 4.0
 IMAGE_SIDE_MIN, IMAGE_SIDE_MAX = 256, 2048
 IMAGE_MAX_STEPS = 150
 IMAGE_MAX_SEED = 2**32 - 1
@@ -472,6 +477,41 @@ def _take_image(path: Any) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
+def _take_audio(path: Any) -> bytes:
+    """The WAV file the worker wrote. The file is deleted: API audio is returned inline, never kept."""
+    if not isinstance(path, str) or not path:
+        raise ApiError(502, "The model worker did not return audio.", type="server_error", code="worker_error")
+    audio = Path(path)
+    try:
+        data = audio.read_bytes()
+    except OSError as exc:
+        raise ApiError(502, f"Cannot read the synthesized audio: {exc.strerror or exc}", type="server_error",
+                       code="worker_error") from None
+    if audio.resolve().parent == paths.outputs_dir().resolve():  # only ever delete in the worker's output folder
+        try:
+            audio.unlink()
+        except OSError:
+            log.debug("could not delete %s", audio, exc_info=True)
+    if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        raise ApiError(502, "The speech model did not produce WAV audio.", type="server_error", code="worker_error")
+    return data
+
+
+def tts_runnable(record: ModelRecord) -> bool:
+    """False for a downloaded TTS model Noelle has no engine for (``auto`` skips it); unknown counts as runnable."""
+    from noelle.runtime import runnability
+    from noelle.runtime.hub_cache import cached_snapshot_path
+
+    try:
+        folder = record.local_path or cached_snapshot_path(record.repo_id, record.revision)
+        if not folder:
+            return True
+        verdict = runnability.assess_local(folder, family=tasks.TTS, library=record.library_name)
+    except Exception:  # an unreadable folder is the worker's to report
+        return True
+    return verdict.verdict not in runnability.BLOCKED_VERDICTS
+
+
 def _encode_vector(vector: list[float], encoding: str) -> list[float] | str:
     if encoding == "base64":  # little-endian float32, what the official clients decode
         return base64.b64encode(struct.pack(f"<{len(vector)}f", *vector)).decode("ascii")
@@ -649,12 +689,13 @@ _CODE_RE = re.compile(
     r"(?:function|script|program)s?\b)",
     re.MULTILINE,
 )
-ROUTE_KINDS = {"chat": tasks.TEXT, "embeddings": tasks.EMBEDDING, "images": tasks.DIFFUSION}
+ROUTE_KINDS = {"chat": tasks.TEXT, "embeddings": tasks.EMBEDDING, "images": tasks.DIFFUSION, "speech": tasks.TTS}
 _ROUTED_AFTER_LOADED = ("rag-embedding-model", "recent-model")  # rules a loaded model takes precedence over
 _NO_ROUTE = {
     "chat": "'auto' found no downloaded text model. Download a text-generation model first.",
     "embeddings": "'auto' found no downloaded embedding model. Download a sentence-similarity model first.",
     "images": "'auto' found no downloaded diffusion model. Download a text-to-image model first.",
+    "speech": "'auto' found no downloaded speech model Noelle can run. Download a text-to-speech model first.",
 }
 
 
@@ -697,6 +738,8 @@ def route_auto(kind: str, text: str, aliases: Mapping[str, str], records: Sequen
     * embeddings: ``embed-alias`` (``noelle-embed``), ``loaded-model``, ``rag-embedding-model``
       (``rag.embedding_model``), ``recent-model``
     * images: ``image-alias`` (``noelle-image``), ``recent-model``
+    * speech: ``speech-alias`` (``noelle-speech``), ``voice-tts-model`` (``voice.tts_model``, the desktop's voice
+      output), ``loaded-model``, ``recent-model``
 
     An alias, setting or loaded model only counts when it names a downloaded model of the right family.
     """
@@ -737,6 +780,9 @@ def route_auto(kind: str, text: str, aliases: Mapping[str, str], records: Sequen
     elif kind == "embeddings":
         rules = {"embed-alias": lambda: alias(EMBED_ALIAS), "loaded-model": loaded_model,
                  "rag-embedding-model": lambda: setting("rag.embedding_model"), "recent-model": recent}
+    elif kind == "speech":
+        rules = {"speech-alias": lambda: alias(SPEECH_ALIAS), "voice-tts-model": lambda: setting("voice.tts_model"),
+                 "loaded-model": loaded_model, "recent-model": recent}
     else:
         rules = {"image-alias": lambda: alias(IMAGE_ALIAS), "recent-model": recent}
     for reason, rule in rules.items():
@@ -879,13 +925,17 @@ class _ServerState:
         models = payload.get("models")
         return [m for m in models if isinstance(m, dict)] if isinstance(models, list) else []
 
-    def _route_inputs(self) -> tuple[list[ModelRecord], dict[str, str], dict[str, Any]]:
+    def _route_inputs(self, kind: str = "chat") -> tuple[list[ModelRecord], dict[str, str], dict[str, Any]]:
         settings = self.settings()
-        values = {key: settings.get(key) for key in ("server.default_model", "rag.embedding_model")}
-        return self.listable(), clean_aliases(settings.get("server.aliases")), values
+        values = {key: settings.get(key) for key in ("server.default_model", "rag.embedding_model",
+                                                     "voice.tts_model")}
+        records = self.listable()
+        if kind == "speech":  # TTS layouts vary a lot: skip downloads no engine can run
+            records = [r for r in records if model_family(r) != tasks.TTS or tts_runnable(r)]
+        return records, clean_aliases(settings.get("server.aliases")), values
 
     async def route(self, kind: str, text: str) -> Resolved:
-        records, aliases, values = await run_in_threadpool(self._route_inputs)
+        records, aliases, values = await run_in_threadpool(self._route_inputs, kind)
         routed = route_auto(kind, text, aliases, records, [], values)
         if kind != "images" and routed is not None and routed[1] in _ROUTED_AFTER_LOADED:
             loaded = await self.loaded_models()  # only asked when a loaded model could change the answer
@@ -1081,6 +1131,37 @@ def create_app(worker_endpoint: str | None, token: str | None, *, registry: Mode
         return JSONResponse({"task": "transcribe", "language": language or "", "text": text,
                              "duration": float(result.get("duration_s") or 0.0), "segments": segments},
                             headers=resolved.headers())
+
+    @v1.post("/audio/speech")
+    async def speech(request: Request) -> Response:
+        body = await _json_body(request)
+        text = body.get("input")
+        if not isinstance(text, str) or not text.strip():
+            raise ApiError(400, "'input' must be a non-empty string.", param="input")
+        if len(text) > SPEECH_MAX_INPUT_CHARS:
+            raise ApiError(400, f"'input' must be at most {SPEECH_MAX_INPUT_CHARS} characters.", param="input")
+        response_format = body.get("response_format")
+        if response_format is not None and response_format not in SPEECH_FORMATS:
+            shown = str(response_format)[:40]
+            raise ApiError(400, f"response_format '{shown}' is not supported: this server returns WAV audio only. "
+                                "Send 'response_format': 'wav' (or omit it).", param="response_format")
+        if body.get("stream_format") not in (None, "audio"):
+            raise ApiError(400, "Only 'stream_format': 'audio' is supported.", param="stream_format")
+        speed = _number(body, "speed", SPEECH_SPEED_MIN, SPEECH_SPEED_MAX)
+        voice = body.get("voice")
+        if voice is not None and (isinstance(voice, bool) or not isinstance(voice, (str, int))
+                                  or (isinstance(voice, str) and len(voice) > 64)):
+            raise ApiError(400, "'voice' must be a voice name or a speaker index.", param="voice")
+        resolved = await state.resolve(body.get("model"), (tasks.TTS,), "speech synthesis", route="speech",
+                                       text=text)
+        payload: dict[str, Any] = {**resolved.record.worker_payload(state.settings()), "text": text}
+        if speed is not None:
+            payload["speed"] = speed
+        if voice is not None:
+            payload["voice"] = voice  # the worker maps unknown names (e.g. OpenAI's "alloy") to the default voice
+        result = await _result(request, state.call(Command.SYNTHESIZE_SPEECH, payload))
+        audio = await run_in_threadpool(_take_audio, result.get("audio_path"))
+        return Response(content=audio, media_type="audio/wav", headers=resolved.headers())
 
     @v1.post("/images/generations")
     async def image_generations(request: Request) -> Response:

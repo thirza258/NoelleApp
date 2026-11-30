@@ -1,9 +1,15 @@
 """Hardware telemetry for the status bar and compatibility badges.
 
 The desktop process must not import torch, so it probes hardware with psutil
-plus platform tools (``ioreg`` on macOS, ``nvidia-smi`` on NVIDIA systems) and
-merges in the torch-level numbers (allocated/peak memory, Metal working-set
-budget) that the worker reports in its heartbeat.
+plus platform tools (``ioreg`` on macOS, ``nvidia-smi`` on NVIDIA systems,
+``vulkaninfo`` for AMD/Intel GPUs on Windows and Linux) and merges in the
+torch-level numbers (allocated/peak memory, Metal working-set budget) that the
+worker reports in its heartbeat.
+
+Vulkan GPUs are reported next to the CPU profile, never instead of it: PyTorch
+cannot use them, so the memory budget and the device stay "cpu", while
+:attr:`GpuInfo.vulkan` and :attr:`GpuInfo.llama_backend` tell the display, the
+advisor and llama.cpp that a Vulkan GPU can take GGUF layers.
 """
 
 from __future__ import annotations
@@ -20,19 +26,37 @@ from typing import Any
 import psutil
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from noelle.runtime import vulkan
 from noelle.runtime.preflight import DEFAULT_HEADROOM, GB, MemoryBudget
 
 _IOREG_UTIL = re.compile(r'"Device Utilization %"=(\d+)')
 _IOREG_INUSE = re.compile(r'"In use system memory"=(\d+)')
 _IOREG_MODEL = re.compile(r'"model" = "([^"]+)"')
+VULKAN_SYSTEMS = ("Linux", "Windows")  # where llama.cpp's Vulkan build is the GPU path for AMD and Intel
 
 
 @dataclass
 class GpuInfo:
-    kind: str  # cuda | mps | cpu
+    kind: str  # cuda | mps | cpu (what PyTorch can use)
     name: str
     total_memory: int | None = None  # dedicated VRAM, or recommended Metal working set
     cores: int | None = None
+    vulkan: list[vulkan.VulkanDevice] = field(default_factory=list)  # GPUs llama.cpp can offload to (kind "cpu")
+
+    @property
+    def llama_backend(self) -> str:
+        """The llama.cpp build that can use this machine's GPU: cuda, metal, vulkan or cpu."""
+        if self.kind == "cuda":
+            return "cuda"
+        if self.kind == "mps":
+            return "metal"
+        return "vulkan" if self.vulkan else "cpu"
+
+    def describe(self) -> str:
+        """Display text: the accelerator name, plus the best Vulkan GPU on a CPU-only PyTorch machine."""
+        if self.kind == "cpu" and self.vulkan:
+            return f"{self.name} · Vulkan GPU: {self.vulkan[0].describe()}"
+        return self.name
 
 
 @dataclass
@@ -83,7 +107,22 @@ def detect_gpu() -> GpuInfo:
         # Metal's recommendedMaxWorkingSetSize is ~75% of unified memory on 16-32 GB machines;
         # the worker replaces this estimate with the real value once it is up.
         return GpuInfo("mps", f"{name} GPU", int(ram * 0.75), int(cores.group(1)) if cores else None)
-    return GpuInfo("cpu", platform.processor() or platform.machine() or "CPU", None)
+    gpu = GpuInfo("cpu", platform.processor() or platform.machine() or "CPU", None)
+    if platform.system() in VULKAN_SYSTEMS:
+        gpu.vulkan = detect_vulkan()
+    return gpu
+
+
+def detect_vulkan() -> list[vulkan.VulkanDevice]:
+    """Vulkan GPUs (AMD/Intel on Windows and Linux) via ``vulkaninfo --summary``; [] when it is not installed."""
+    try:
+        return vulkan.detect(runner=_run_tool, which=shutil.which)
+    except Exception:  # a broken driver stack must never block startup
+        return []
+
+
+def _run_tool(args: list[str], timeout: float) -> str:
+    return vulkan.run_tool(args, timeout)
 
 
 def sample_gpu(gpu: GpuInfo) -> tuple[float | None, int | None]:
@@ -216,8 +255,10 @@ def probe_profile(headroom: float = DEFAULT_HEADROOM, backends: dict[str, bool] 
         budget = MemoryBudget(int(gpu.total_memory), headroom, ram, gpu.kind)
     else:
         budget = MemoryBudget(int(ram * 0.7), headroom, ram, "cpu")
-    return advisor.HardwareProfile(budget.device, gpu.name, budget,
-                                   dict(backends if backends is not None else capabilities.detect_backends_cached()),
+    found = dict(backends if backends is not None else capabilities.detect_backends_cached())
+    if backends is None and gpu.vulkan:
+        found["vulkan"] = True  # a Vulkan GPU llama.cpp can offload GGUF layers to
+    return advisor.HardwareProfile(budget.device, gpu.name, budget, found,
                                    advisor.memory_bandwidth(gpu.name, budget.device))
 
 

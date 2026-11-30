@@ -1,10 +1,15 @@
-"""Run a blocking provider stream off the GUI thread and deliver tokens as Qt signals."""
+"""Run a blocking provider stream off the GUI thread and deliver tokens as Qt signals.
+
+A provider asked for ``tools`` may yield ``{"type": "tool_call", ...}`` dicts between the text pieces
+(see :meth:`noelle.providers.local_provider.LocalProvider.stream_chat`); they arrive as ``tool_call``,
+before ``finished``.
+"""
 
 from __future__ import annotations
 
 import logging
 import threading
-from typing import Any
+from typing import Any, Mapping
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from shiboken6 import isValid as _qt_is_valid
@@ -16,6 +21,7 @@ log = logging.getLogger("noelle.providers.stream")
 
 class _Signals(QObject):
     token = Signal(str)
+    tool_call = Signal(dict)
     finished = Signal(str, dict)
     failed = Signal(dict)
 
@@ -36,6 +42,10 @@ class _Task(QRunnable):
             for token in self.provider.stream_chat(self.messages, **self.kwargs):
                 if self.cancelled:
                     break
+                if isinstance(token, Mapping):
+                    if token.get("type") == "tool_call":
+                        self.signals.tool_call.emit(dict(token))
+                    continue
                 parts.append(token)
                 self.signals.token.emit(token)
             if self.cancelled:
@@ -91,9 +101,10 @@ class ConsentGate(QObject):
 
 
 class ProviderStream(QObject):
-    """Handle for one provider request; token/finished/failed are re-emitted on the GUI thread."""
+    """Handle for one provider request; token/tool_call/finished/failed are re-emitted on the GUI thread."""
 
     token = Signal(str)
+    tool_call = Signal(dict)
     finished = Signal(str, dict)
     failed = Signal(dict)
 
@@ -110,6 +121,7 @@ class ProviderStream(QObject):
         # Bind the task into each slot: a cancelled task's late signal must not clear or
         # append to a newer request.
         task.signals.token.connect(lambda text, t=task: self._forward_token(t, text))
+        task.signals.tool_call.connect(lambda call, t=task: self._forward_tool_call(t, call))
         task.signals.finished.connect(lambda text, metrics, t=task: self._forward_finished(t, text, metrics))
         task.signals.failed.connect(lambda payload, t=task: self._forward_failed(t, payload))
         self._task = task
@@ -139,6 +151,10 @@ class ProviderStream(QObject):
     def _forward_token(self, task: _Task, text: str) -> None:
         if self._alive() and self._task is task:
             self.token.emit(text)
+
+    def _forward_tool_call(self, task: _Task, call: dict) -> None:
+        if self._alive() and self._task is task:
+            self.tool_call.emit(call)
 
     def _forward_finished(self, task: _Task, text: str, metrics: dict) -> None:
         if self._alive() and self._task is task:

@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 KEY = "nl-test-key-0123456789abcdefghijkl"
 CANARY = "PROMPT-CANARY-7f3a"
 EXPECTED_TOOLS = {"hardware_info", "list_local_models", "search_models", "inspect_model", "chat", "embed",
-                  "list_knowledge_bases", "query_knowledge_base"}
+                  "list_knowledge_bases", "query_knowledge_base", "run_eval", "list_models", "ask_model"}
 PROFILE = advisor.HardwareProfile("mps", "Apple M2 Pro GPU", MemoryBudget(24 * GB, 0.15, 32 * GB, "mps"),
                                   {"transformers": True, "mlx": True, "llama.cpp": False, "llama.cpp-tools": False},
                                   200.0)

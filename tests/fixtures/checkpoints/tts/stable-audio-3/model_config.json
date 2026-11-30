@@ -1,0 +1,5 @@
+{
+  "model_type": "diffusion_cond",
+  "sample_rate": 44100,
+  "audio_channels": 2
+}

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import signal
 import sys
 import threading
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from noelle.training.config import ConfigError, TrainingConfig
+from noelle.training.distributed import RankStore, distributed_context, parent_alive
 from noelle.training.store import TrainingStore
 from noelle.training.trainer import TrainingDependencyError, run_training
 
@@ -33,8 +35,13 @@ def main(args: Any) -> int:
     # Libraries (transformers, TRL) print to stdout; only our JSON lines may go there.
     events = sys.stdout
     sys.stdout = sys.stderr
+    # Under `accelerate launch` (multi-GPU DDP) every rank runs this entry point: only rank 0
+    # talks to the desktop shell and writes the store, so events are never duplicated.
+    dist = distributed_context()
 
     def emit(event: dict[str, Any]) -> None:
+        if not dist.is_main:
+            return
         try:
             events.write(json.dumps(event, default=str) + "\n")
             events.flush()
@@ -51,17 +58,23 @@ def main(args: Any) -> int:
     signal.signal(signal.SIGINT, request_stop)
 
     run_id = str(args.run_id)
-    store = TrainingStore()
+    store: Any = TrainingStore() if dist.is_main else RankStore(TrainingStore())
+    parent = os.getppid()
 
     def watch_stop_file() -> None:
         marker = store.run_dir(run_id) / "stop.requested"
         while not stop_event.wait(1.0):
+            if dist.distributed and not parent_alive(parent):
+                # Force stop killed the launcher: do not keep holding GPU memory as an orphan.
+                os._exit(3)
             try:
                 if marker.exists():
-                    try:
-                        marker.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    if not dist.distributed:
+                        # DDP ranks keep the marker so every rank sees it (the shell clears it on spawn).
+                        try:
+                            marker.unlink(missing_ok=True)
+                        except OSError:
+                            pass
                     emit({"type": "training.warning",
                           "message": "Stop requested; finishing the current step."})
                     stop_event.set()

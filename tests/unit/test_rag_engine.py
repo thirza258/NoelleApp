@@ -229,7 +229,11 @@ def test_ingest_supported_formats_and_query(engine: RagEngine, embedder: FakeEmb
     assert all(set(event) == {"stage", "file", "current", "total"} for event in events)
 
     hit = engine.query("docs", "neutron stars dense remnants", embedder, top_k=3)[0]
-    assert set(hit) == {"source", "path", "chunk_id", "chunk_index", "page", "text", "score"}
+    base_keys = {"source", "path", "chunk_id", "chunk_index", "page", "text", "score"}
+    assert set(hit) == base_keys | {"retrieval", "dense_rank", "keyword_rank"}  # hybrid is the default
+    assert hit["retrieval"] == "hybrid" and hit["dense_rank"] == 1 and hit["keyword_rank"] == 1
+    assert set(engine.query("docs", "neutron stars dense remnants", embedder, top_k=3,
+                            retrieval_mode="dense")[0]) == base_keys
     assert hit["source"] == "paper.pdf" and hit["page"] == 2 and "Neutron" in hit["text"]
     assert hit["path"] == str((tmp_path / "paper.pdf").resolve())
     assert engine.query("docs", "capybara rodent", embedder)[0]["source"] == "notes.txt"
@@ -306,7 +310,8 @@ def test_sqlite_vec_and_numpy_backends_agree(tmp_path: Path, embedder: FakeEmbed
         def vec_tables() -> set[str]:
             with closing(sqlite3.connect(store / "rag.db")) as raw:
                 return {row[0] for row in raw.execute(
-                    "SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%'")}
+                    "SELECT name FROM sqlite_master WHERE sql LIKE 'CREATE VIRTUAL TABLE%'")
+                    if row[0].startswith("vec_chunks")}
         assert len(vec_tables()) == 2
         reopened = RagEngine(store)
         assert [c["name"] for c in reopened.list_collections()] == ["kb"]

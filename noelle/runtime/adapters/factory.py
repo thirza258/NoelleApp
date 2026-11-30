@@ -53,6 +53,10 @@ _register(tasks.CLASSIFICATION, "transformers", "noelle.runtime.pipelines", "Vis
           "transformers pipeline")
 _register(tasks.ASR, "transformers", "noelle.runtime.pipelines", "AsrEngine", "automatic-speech-recognition")
 _register(tasks.TTS, "transformers", "noelle.runtime.pipelines", "TtsEngine", "text-to-audio")
+_register(tasks.TTS, "omnivoice", "noelle.runtime.native.omnivoice_engine", "OmniVoiceEngine",
+          "OmniVoice zero-shot TTS, run out of process from its own environment")
+_register(tasks.TTS, "stable-audio", "noelle.runtime.native.stable_audio_engine", "StableAudioEngine",
+          "Stable Audio 3 text-to-audio sound effects (stable-audio-3)")
 _register(tasks.DIFFUSION, "diffusers", "noelle.runtime.pipelines", "DiffusionEngine", "DiffusionPipeline")
 _register(tasks.EMBEDDING, "sentence-transformers", "noelle.runtime.pipelines", "EmbeddingEngine",
           "SentenceTransformer")
@@ -79,8 +83,15 @@ def get_adapter_spec(*, family: str | None, library: str | None = None, engine: 
             return _SPECS[(tasks.TEXT, "llama.cpp", None)]
         return _SPECS[(tasks.TEXT, "transformers", None)]
 
-    chosen = engine or ("diffusers" if family == tasks.DIFFUSION else
-                        "sentence-transformers" if family == tasks.EMBEDDING else "transformers")
+    # Native engines registered here, chosen by library_name or (without one) by config model_type —
+    # the same rules runnability applies.
+    from noelle.runtime import runnability
+
+    native = runnability.native_engine(family, lib, model_type)
+    if native is not None and (family, native, None) not in _SPECS:
+        native = None
+    chosen = engine or native or ("diffusers" if family == tasks.DIFFUSION else
+                                  "sentence-transformers" if family == tasks.EMBEDDING else "transformers")
     for key in ((family, chosen, model_type), (family, chosen, None)):
         if key in _SPECS:
             return _SPECS[key]

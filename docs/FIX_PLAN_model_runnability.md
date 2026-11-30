@@ -1,6 +1,6 @@
 # Fix plan: models that fail to run, or fail without a visible error (all model families)
 
-Status: **analysis only — nothing implemented.** Branch base: `main` @ `725b7f0` (v1.1.1).
+Status: **implemented** in v1.3–v1.5 (phases 1–5 incl. OmniVoice and Stable Audio 3 engines, the signal-lifecycle lint test and the nightly runnability canary; phase 6 cloud fallback in v1.3). Original analysis base: `main` @ `725b7f0` (v1.1.1).
 Date: 2026-11-25. Source: user report (Kokoro-82M, OmniVoice, Stable Audio 3) and the user's `app.log` (Windows build).
 Scope: every family Noelle runs — **Text, Vision & multimodal (incl. detection/classification), Audio & speech (ASR + TTS), Diffusion & synthesis, Embeddings** — so the same class of error cannot recur in any of them.
 

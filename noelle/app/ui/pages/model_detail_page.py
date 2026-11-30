@@ -173,6 +173,10 @@ class ModelDetailPage(QWidget):
 
         # download
         download, download_layout = _section("Download")
+        # Licence terms that limit use (OmniVoice: CC-BY-NC weights), shown whatever the verdict.
+        self.license_notice = Banner("info", "")
+        self.license_notice.hide()
+        download_layout.addWidget(self.license_notice)
         self.runnability_notice = Banner("warning", "")
         self.runnability_notice.hide()
         download_layout.addWidget(self.runnability_notice)
@@ -401,6 +405,10 @@ class ModelDetailPage(QWidget):
             return
         verdict = self.ctx.runnability(self.summary, config=self.config or None)
         self._runnability = verdict
+        notice = getattr(verdict, "license_notice", None)
+        if notice:
+            self.license_notice.set_text(f"<b>License notice.</b> {html.escape(notice)}")
+        self.license_notice.setVisible(bool(notice))
         self.runnability_notice.clear_actions()
         if verdict.supported:
             self.runnability_notice.hide()
@@ -693,6 +701,11 @@ class ModelDetailPage(QWidget):
             self.runnability_notice.set_text(f"<b>Building {html.escape(name)}…</b> {html.escape(str(line))}")
 
         def done(info: dict[str, Any]) -> None:
+            if not getattr(plan, "switch_worker", True):
+                # Bridge-only environments (OmniVoice) run beside the worker; never move the worker into them.
+                self.ctx.toast(f"Environment '{name}' is ready.", "success")
+                self._render_runnability()
+                return
             self.ctx.settings.set("runtime.environment", info.get("name") or name)
             self.ctx.toast(f"Runtime environment '{name}' is ready — restarting the model runtime.", "success")
             self.load_status.setText("Runtime environment updated. Press Load model again once it is ready.")

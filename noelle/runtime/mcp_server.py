@@ -3,11 +3,16 @@
 Lets coding agents (Claude Code, Cursor, ...) use Noelle as a set of tools:
 
 * ``hardware_info``         accelerator, memory budget, memory bandwidth and installed engines
-* ``list_local_models``     models downloaded or built in Noelle
+* ``list_local_models``     models downloaded or built in Noelle (alias ``list_models``)
 * ``search_models``         Hugging Face Hub search with a fit score for this machine
 * ``inspect_model``         capabilities of one Hub repository and how to run it here
 * ``chat`` / ``embed``      inference through Noelle's local OpenAI-compatible API server
+                            (``ask_model`` is an alias of ``chat``)
 * ``list_knowledge_bases`` / ``query_knowledge_base``  document search through the same server
+* ``run_eval``              an Evaluation Lab run (accuracy, perplexity, hallucination heuristic,
+                            speed, threshold verdicts) in a private model worker, like ``noelle eval``
+
+``list_models``, ``ask_model`` and ``run_eval`` are the names Noelle's product docs use.
 
 Transport: JSON-RPC 2.0, one message per line on stdin/stdout (MCP stdio). stdout carries
 protocol messages only; logs go to ``logs/mcp.log`` and stderr. Messages are handled one at a
@@ -16,9 +21,11 @@ while a tool runs (server not running, Hub errors, ...) are tool results with ``
 
 Privacy: inference and knowledge-base requests only go to an API server on 127.0.0.1, localhost
 or ::1, so prompts never leave the machine; the Hub tools send only the search text or the
-repository id. Prompts, tool arguments and the API key are never logged, and the key never
-appears in a result or an error. There are deliberately no download, load, delete, file or
-shell tools.
+repository id. ``run_eval`` runs in a private worker started with Hugging Face offline mode and
+only reads its dataset (a built-in one or a local ``.jsonl`` file); nothing is written unless
+``save`` is true, and then only to Noelle's own experiment history. Results are bounded.
+Prompts, tool arguments and the API key are never logged, and the key never appears in a result
+or an error. There are deliberately no download, delete, file-writing or shell tools.
 """
 
 from __future__ import annotations
@@ -33,8 +40,9 @@ import re
 import sys
 import time
 import traceback
-from dataclasses import dataclass
-from typing import Any, Mapping, TextIO
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Callable, Mapping, TextIO
 
 import httpx
 
@@ -62,11 +70,24 @@ REPO_ID_PATTERN = r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$"
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 
+# run_eval bounds: the session answers one message at a time, so a run must end and its result stay small
+EVAL_MAX_MODELS = 8
+EVAL_MAX_CASES = 1000
+EVAL_DEFAULT_CASES = 100
+EVAL_EVENT_TIMEOUT_S = 1800.0  # longest silence from the worker (a model load) before giving up
+EVAL_LISTED_CASES = 10  # failed / flagged cases listed per model
+EVAL_OUTPUT_CHARS = 300
+EVAL_DETAIL_CHARS = 200
+DATASET_SUFFIXES = (".jsonl", ".ndjson", ".json")
+
 INSTRUCTIONS = (
     "Noelle runs open-weight models on this machine. Use hardware_info, search_models and inspect_model to find "
-    "models that fit this hardware, and list_local_models to see what is downloaded. chat, embed and the "
-    "knowledge-base tools run locally through Noelle's API server, which must be running (API Server page in the "
-    "Noelle app); prompts never leave this machine. Downloading, loading and deleting models is done in the app."
+    "models that fit this hardware, and list_local_models (alias list_models) to see what is downloaded. chat "
+    "(alias ask_model), embed and the knowledge-base tools run locally through Noelle's API server, which must be "
+    "running (API Server page in the Noelle app); prompts never leave this machine. run_eval scores local models on "
+    "a built-in or .jsonl dataset in a private model worker (accuracy, perplexity, a hallucination heuristic, speed "
+    "and threshold verdicts); it loads each model in turn and can take minutes. Downloading and deleting models is "
+    "done in the app."
 )
 
 
@@ -177,15 +198,54 @@ TOOLS: tuple[Tool, ...] = (
          "running.",
          _object({}), read_only=True, open_world=False),
     Tool("query_knowledge_base", "Search a knowledge base",
-         "Find the passages of a Noelle knowledge base that best match a query (local vector search) and return "
-         "them with their source and score. Needs Noelle's API server to be running.",
+         "Find the passages of a Noelle knowledge base that best match a query (local hybrid keyword + vector "
+         "search) and return them with their source and score. Needs Noelle's API server to be running.",
          _object({
              "collection": {"type": "string", "minLength": 1, "maxLength": 200,
                             "description": "Knowledge base name from list_knowledge_bases."},
              "query": {"type": "string", "minLength": 1},
              "top_k": {"type": "integer", "minimum": 1, "maximum": 20, "default": 4},
+             "retrieval_mode": {"type": "string", "enum": ["hybrid", "keyword", "dense"],
+                                "description": "hybrid (keyword and vector rankings fused), keyword (exact terms, "
+                                               "BM25) or dense (vector similarity). Default: Noelle's setting."},
          }, "collection", "query"), read_only=False, open_world=False),
+    Tool("run_eval", "Run an evaluation",
+         "Score local models on an Evaluation Lab dataset, the way `noelle eval` does: a private model worker on "
+         "this machine generates every case greedily, scores it locally and measures accuracy, perplexity "
+         "(transformers models; others report null), a hallucination rate (a heuristic: answers with numbers, "
+         "dates or names found nowhere in the case's input or reference), time to first token and tokens per "
+         "second. Thresholds such as accuracy>=0.8, perplexity<=20 or hallucination_rate<=0.1 get a pass/fail "
+         "verdict per model. Loads each model in turn, so it can take minutes; nothing is written unless save is "
+         "true (then the run is kept in Noelle's experiment history).",
+         _object({
+             "models": {"type": "array", "minItems": 1, "maxItems": EVAL_MAX_MODELS,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 300},
+                        "description": "api_name values from list_local_models (text-generation models)."},
+             "dataset": {"type": "string", "minLength": 1, "maxLength": 1024,
+                         "description": "A built-in dataset (builtin:reasoning-math, or just reasoning-math) or the "
+                                        "path of a readable .jsonl dataset file on this machine."},
+             "thresholds": {"type": "array", "maxItems": 20, "items": {"type": "string", "minLength": 1,
+                                                                        "maxLength": 100},
+                            "description": "Checks like accuracy>=0.8, tok_s>=20, ttft_ms<=1000, perplexity<=20, "
+                                           "hallucination_rate<=0.1."},
+             "max_cases": {"type": "integer", "minimum": 1, "maximum": EVAL_MAX_CASES, "default": EVAL_DEFAULT_CASES,
+                           "description": "Run only the first N cases of the dataset."},
+             "max_new_tokens": {"type": "integer", "minimum": 1, "maximum": 4096},
+             "save": {"type": "boolean", "default": False,
+                      "description": "Keep the run in Noelle's experiment history (Evaluation Lab › History)."},
+         }, "models", "dataset"), read_only=False, open_world=False),
 )
+
+
+def _alias(tool: Tool, name: str, title: str) -> Tool:
+    return replace(tool, name=name, title=title,
+                   description=f"{tool.description} Same as {tool.name} (the name Noelle's product docs use).")
+
+
+_BY_NAME = {tool.name: tool for tool in TOOLS}
+ALIASES = {"list_models": "list_local_models", "ask_model": "chat"}
+TOOLS = TOOLS + (_alias(_BY_NAME["list_local_models"], "list_models", "List models"),
+                 _alias(_BY_NAME["chat"], "ask_model", "Ask a local model"))
 
 
 # ---------------------------------------------------------------------------
@@ -341,11 +401,14 @@ def _json_object(text: str | None) -> dict[str, Any] | None:
 
 
 class McpServer:
-    """One MCP session. ``transport`` replaces the HTTP transport to the API server (tests)."""
+    """One MCP session. ``transport`` replaces the HTTP transport to the API server and ``worker_factory``
+    the private model worker of ``run_eval`` (tests)."""
 
-    def __init__(self, *, api_url: str | None = None, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, *, api_url: str | None = None, transport: httpx.BaseTransport | None = None,
+                 worker_factory: Callable[[], Any] | None = None) -> None:
         self._api_url = api_url
         self._transport = transport
+        self._worker_factory = worker_factory or _spawn_eval_worker
         self._tools = {tool.name: tool for tool in TOOLS}
         self._profile: advisor.HardwareProfile | None = None
         self._secrets: set[str] = set()
@@ -538,6 +601,75 @@ class McpServer:
                             "precision": r.precision, "source": r.source, "size_bytes": r.size_bytes,
                             "on_disk": r.exists_on_disk()} for r in get_registry().list_models()]}
 
+    def _tool_list_models(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._tool_list_local_models(args)
+
+    # ------------------------------------------------------------- evaluation
+    def _tool_run_eval(self, args: dict[str, Any]) -> dict[str, Any]:
+        from noelle import lab_cli
+        from noelle.runtime import evaluation
+
+        try:
+            thresholds = [evaluation.parse_threshold(text) for text in args.get("thresholds") or []]
+        except evaluation.DatasetError as exc:
+            raise RpcError(INVALID_PARAMS, f"Invalid arguments for run_eval: {exc}.") from None
+        dataset = _load_eval_dataset(args["dataset"])
+        limit = int(args.get("max_cases", EVAL_DEFAULT_CASES))
+        cases = dataset.cases[:limit]
+        try:  # the same resolution as `noelle eval`: registry api_name / repo id, or a cached snapshot
+            payloads, records = lab_cli._resolve_models([str(name) for name in args["models"]], None)
+        except ValueError as exc:
+            raise ToolError(f"{exc} (list_local_models shows what is downloaded.)") from None
+        params: dict[str, Any] = {"temperature": 0.0}
+        if "max_new_tokens" in args:
+            params["max_new_tokens"] = int(args["max_new_tokens"])
+        request = {"models": payloads, "cases": [case.to_dict() for case in cases], "params": params,
+                   "system_prompt": None}
+        final = self._run_worker_eval(request)
+        meta = {**dataset.meta(), "cases": len(cases)}
+        if len(cases) < len(dataset.cases):
+            meta["max_cases"] = limit  # the first `limit` cases of the dataset with this digest
+        experiment_id = None
+        if args.get("save"):
+            from noelle.app.services import experiments
+
+            experiment_id = experiments.record_evaluation(
+                get_registry(), final, dataset=meta, params=params,
+                hardware=experiments.hardware_snapshot(self._hardware()), models=payloads, records=records,
+                kind="mcp")
+        return _eval_result(final, meta, len(dataset.cases), thresholds, records, params, experiment_id)
+
+    def _run_worker_eval(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Stream ``RUN_EVAL`` through a private worker (like ``noelle eval``); the final result."""
+        from noelle.runtime.protocol import Command, Event
+
+        try:
+            worker = self._worker_factory()
+        except Exception as exc:  # spawn failures: missing runtime extra, startup timeout, ...
+            _log_failure("starting the evaluation worker", exc)
+            raise ToolError(f"Noelle's model runtime could not be started ({type(exc).__name__}). See "
+                            "logs/worker-stderr.log in Noelle's data folder.") from None
+        final: dict[str, Any] | None = None
+        try:
+            for message in worker.client().stream(Command.RUN_EVAL, request, timeout=EVAL_EVENT_TIMEOUT_S):
+                event, data = message.get("event"), message.get("payload") or {}
+                if event == Event.GENERATION_COMPLETE:
+                    final = data
+                elif event == Event.ERROR:
+                    hint = f" {data['hint']}" if data.get("hint") else ""
+                    raise ToolError(f"The evaluation failed: {data.get('message') or 'unknown error'}.{hint}")
+        except TimeoutError:
+            raise ToolError(f"Noelle's model runtime sent nothing for {EVAL_EVENT_TIMEOUT_S / 60:.0f} minutes; the "
+                            "evaluation was stopped.") from None
+        finally:
+            try:
+                worker.stop()
+            except Exception as exc:  # the result is already in hand; a slow shutdown must not lose it
+                _log_failure("stopping the evaluation worker", exc)
+        if final is None:
+            raise ToolError("Noelle's model runtime ended the evaluation without a result.")
+        return final
+
     # ------------------------------------------------------------- Hub tools
     def _tool_search_models(self, args: dict[str, Any]) -> dict[str, Any]:
         settings = self._settings()
@@ -591,9 +723,12 @@ class McpServer:
         return {"capability": cap.to_dict(), "assessment": assessment.to_dict()}
 
     # ------------------------------------------------------------- API server tools
-    def _tool_chat(self, args: dict[str, Any]) -> dict[str, Any]:
+    def _tool_ask_model(self, args: dict[str, Any]) -> dict[str, Any]:
+        return self._tool_chat(args, tool="ask_model")
+
+    def _tool_chat(self, args: dict[str, Any], tool: str = "chat") -> dict[str, Any]:
         if "prompt" not in args and "messages" not in args:
-            raise RpcError(INVALID_PARAMS, "Invalid arguments for chat: pass 'prompt' or 'messages'.")
+            raise RpcError(INVALID_PARAMS, f"Invalid arguments for {tool}: pass 'prompt' or 'messages'.")
         messages = [{"role": "system", "content": args["system"]}] if args.get("system") else []
         messages += [{"role": m["role"], "content": m["content"]} for m in args.get("messages") or []]
         if "prompt" in args:
@@ -628,6 +763,8 @@ class McpServer:
 
     def _tool_query_knowledge_base(self, args: dict[str, Any]) -> dict[str, Any]:
         body = {"collection": args["collection"], "query": args["query"], "top_k": int(args.get("top_k", 4))}
+        if args.get("retrieval_mode"):
+            body["retrieval_mode"] = args["retrieval_mode"]
         data = self._request("POST", "/v1/knowledge/query", body)
         hits = data.get("data")
         if not isinstance(hits, list):
@@ -695,9 +832,116 @@ class McpServer:
 
 
 def serve(stdin: TextIO, stdout: TextIO, *, api_url: str | None = None,
-          transport: httpx.BaseTransport | None = None) -> int:
+          transport: httpx.BaseTransport | None = None, worker_factory: Callable[[], Any] | None = None) -> int:
     """Run one MCP session over text streams until ``stdin`` ends; returns the exit code."""
-    return McpServer(api_url=api_url, transport=transport).serve(stdin, stdout)
+    return McpServer(api_url=api_url, transport=transport, worker_factory=worker_factory).serve(stdin, stdout)
+
+
+# ---------------------------------------------------------------------------
+# run_eval helpers
+# ---------------------------------------------------------------------------
+
+
+def _spawn_eval_worker() -> Any:
+    """A private worker for one evaluation (Hugging Face offline mode, logs to worker-stderr.log)."""
+    from noelle.runtime.client import spawn_worker
+
+    return spawn_worker(parent_pid=os.getpid())
+
+
+def _load_eval_dataset(ref: str) -> Any:
+    """A built-in dataset (``builtin:<name>`` or the bare name) or a readable local ``.jsonl`` file."""
+    from noelle.runtime import evaluation
+
+    text = ref.strip()
+    if not text.startswith("builtin:"):
+        if text in {item["name"] for item in evaluation.builtin_catalog()}:
+            text = f"builtin:{text}"
+        else:
+            path = Path(text).expanduser()
+            if path.suffix.lower() not in DATASET_SUFFIXES:
+                raise ToolError("dataset must be a built-in dataset (e.g. builtin:reasoning-math) or a .jsonl file.")
+            if not path.is_file():
+                raise ToolError(f"Dataset file not found: {path}")
+            if not os.access(path, os.R_OK):
+                raise ToolError(f"Dataset file is not readable: {path}")
+            text = str(path)
+    try:
+        return evaluation.load_dataset(text)
+    except (OSError, UnicodeDecodeError, evaluation.DatasetError) as exc:
+        raise ToolError(f"The dataset could not be loaded: {exc}") from None
+
+
+_EVAL_METRICS = ("accuracy", "mean_score", "perplexity", "hallucination_rate", "hallucination_flagged",
+                 "hallucination_checked", "ttft_ms_p50", "ttft_ms_p95", "tokens_per_second", "latency_ms_p50",
+                 "cases", "scored", "passed", "errors", "completion_tokens")
+
+
+def _eval_result(final: dict[str, Any], dataset: dict[str, Any], dataset_cases: int, thresholds: list[Any],
+                 records: list[Any], params: dict[str, Any], experiment_id: str | None) -> dict[str, Any]:
+    """A bounded summary of a RUN_EVAL result: per-model metrics, threshold verdicts, a few failing cases."""
+    models: list[dict[str, Any]] = []
+    best: tuple[float, str] | None = None
+    verdicts: list[bool] = []
+    for run in final.get("models") or []:
+        index = int(run.get("view") or 1) - 1
+        record = records[index] if 0 <= index < len(records) else None
+        name = record.api_name if record is not None else run.get("model_id")
+        summary, metrics = run.get("summary") or {}, run.get("metrics") or {}
+        finished = run.get("status") == "finished"
+        checks = []
+        for threshold in thresholds:
+            passed, detail = threshold.check(summary) if finished else (False, f"run {run.get('status')}")
+            checks.append({"threshold": f"{threshold.metric}{threshold.op}{threshold.value:g}", "passed": passed,
+                           "detail": detail})
+            verdicts.append(passed)
+        accuracy = summary.get("accuracy")
+        if finished and accuracy is not None and (best is None or accuracy > best[0]):
+            best = (accuracy, str(name))
+        cases = run.get("cases") or []
+        failing = [c for c in cases if c.get("passed") is False or c.get("error")]
+        flagged = [c for c in cases if isinstance(c.get("hallucination"), dict) and c["hallucination"].get("flagged")]
+        error = run.get("error") or None
+        models.append({
+            "model": name,
+            "model_id": run.get("model_id"),
+            "status": run.get("status"),
+            "engine": metrics.get("engine"),
+            "device": metrics.get("device"),
+            "precision": run.get("precision"),
+            "metrics": {**{key: summary.get(key) for key in _EVAL_METRICS},
+                        "peak_memory_bytes": metrics.get("peak_bytes"), "load_ms": metrics.get("load_ms")},
+            "thresholds": checks,
+            "passed": all(check["passed"] for check in checks) if checks else None,
+            "failed_cases": [{"case_id": c.get("case_id"),
+                              "detail": str(c.get("error") or c.get("detail") or "")[:EVAL_DETAIL_CHARS],
+                              "output": str(c.get("output") or "")[:EVAL_OUTPUT_CHARS]}
+                             for c in failing[:EVAL_LISTED_CASES]],
+            "failed_total": len(failing),
+            "hallucinations": [{"case_id": c.get("case_id"),
+                                "unsupported": (c["hallucination"].get("unsupported") or [])[:5]}
+                               for c in flagged[:EVAL_LISTED_CASES]],
+            "error": {"code": error.get("code"), "message": str(error.get("message") or "")[:EVAL_DETAIL_CHARS],
+                      "hint": error.get("hint")} if isinstance(error, dict) else None,
+        })
+    finished_all = bool(models) and all(m["status"] == "finished" for m in models)
+    if thresholds:
+        verdict = "pass" if verdicts and all(verdicts) and finished_all else "fail"
+    else:
+        verdict = "not_checked"
+    return {
+        "dataset": {key: dataset.get(key) for key in ("name", "title", "source", "digest", "cases", "max_cases")
+                    if dataset.get(key) is not None},
+        "summary": {"verdict": verdict, "models": len(models), "finished": sum(m["status"] == "finished"
+                                                                              for m in models),
+                    "cases_run": dataset.get("cases"), "cases_in_dataset": dataset_cases,
+                    "best_model": best[1] if best else None, "best_accuracy": best[0] if best else None,
+                    "total_ms": final.get("total_ms"),
+                    "hallucination_note": "hallucination_rate is a heuristic (unsupported numbers, dates and names)."},
+        "params": params,
+        "models": models,
+        "experiment_id": experiment_id,
+    }
 
 
 # ---------------------------------------------------------------------------

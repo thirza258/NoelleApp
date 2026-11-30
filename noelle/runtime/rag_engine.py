@@ -7,12 +7,24 @@ created on the first ingest:
 * ``documents``        one row per source file (absolute path, sha256 for change detection)
 * ``chunks``           chunk text, 1-based page (PDF) and the float32 embedding as a BLOB
 * ``vec_chunks_<id>``  a sqlite-vec ``vec0`` cosine index per collection
+* ``fts_chunks_<id>``  an SQLite FTS5 keyword index (BM25) of the chunk text per collection
+* ``fts_state``        the collection revision each keyword index reflects
 
 The BLOB column is the source of truth for vectors. The numpy brute-force
 fallback searches it when the sqlite-vec extension cannot be loaded, and it
 lets a ``vec0`` index be rebuilt when it is missing (collection built without
 the extension) or stale (changed by a process without the extension). Both
 search paths return identical hit dictionaries.
+
+Retrieval modes (:data:`RETRIEVAL_MODES`): ``dense`` (cosine similarity, the
+original behaviour), ``keyword`` (FTS5 BM25) and ``hybrid`` (both rankings merged
+with Reciprocal Rank Fusion). ``hybrid`` is the default when this SQLite has FTS5,
+else ``dense``; the ``rag.retrieval_mode`` setting overrides the default and a
+query's ``retrieval_mode`` overrides both. Keyword indexes are kept in sync on
+ingest and delete; a collection built before keyword indexes existed (or changed
+by a process without FTS5) is indexed from its stored chunk text on first use —
+nothing is re-embedded. The chunk text stays the source of truth, as the BLOBs
+are for vectors.
 
 Threading: every thread gets its own connection, so the worker's I/O thread
 can list collections (WAL readers never wait for the writer) while the GPU
@@ -61,9 +73,19 @@ TEXT_SUFFIXES = frozenset({
 })
 HTML_SUFFIXES = frozenset({".html", ".htm", ".xhtml"})
 
+RETRIEVAL_MODES = ("dense", "keyword", "hybrid")
+MODE_ALIASES = {"semantic": "dense", "vector": "dense", "embedding": "dense", "bm25": "keyword", "fts": "keyword",
+                "lexical": "keyword", "fusion": "hybrid", "rrf": "hybrid"}
+RRF_K = 60  # Reciprocal Rank Fusion constant (Cormack et al., 2009)
+MIN_FUSION_DEPTH = 30  # candidates taken from each ranking before fusing
+MAX_QUERY_TERMS = 32
+
 _VEC_NONE, _VEC_SYNCED, _VEC_STALE = 0, 1, 2
 _WORD_RE = re.compile(r"\S+")
 _VEC_TABLE_RE = re.compile(r"vec_chunks_(\d+)")
+_FTS_TABLE_RE = re.compile(r"fts_chunks_(\d+)")
+_TERM_RE = re.compile(r"\w+")
+_FTS_TOKENIZERS = ("unicode61 remove_diacritics 2", "unicode61")
 _SENTENCE_END = frozenset(".!?…。！？")
 _CLOSERS = frozenset("\"')]}»”’")
 
@@ -104,6 +126,8 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS idx_chunks_collection ON chunks(collection_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id);
 """
+# Created on every open (not only on a schema change): databases written before keyword search lack it.
+_FTS_STATE_SCHEMA = "CREATE TABLE IF NOT EXISTS fts_state (collection_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)"
 
 ProgressFn = Callable[[dict[str, Any]], None]
 
@@ -426,11 +450,15 @@ def _looks_like_text(path: Path) -> bool:
 class RagEngine:
     """Collections of embedded document chunks stored under ``store_dir``."""
 
-    def __init__(self, store_dir: Path | str, *, use_sqlite_vec: bool = True) -> None:
+    def __init__(self, store_dir: Path | str, *, use_sqlite_vec: bool = True, use_fts: bool = True,
+                 retrieval_mode: str | None = None) -> None:
         self.store_dir = Path(store_dir)
         self.db_path = self.store_dir / DB_FILENAME
         self._use_vec = use_sqlite_vec
         self._vec_probe: bool | None = None
+        self._use_fts = use_fts
+        self._fts_probe: bool | None = None
+        self._mode_override = retrieval_mode  # else the rag.retrieval_mode setting, else the best available
         self._local = threading.local()
         self._connections: list[sqlite3.Connection] = []
         self._conn_lock = threading.Lock()
@@ -444,6 +472,33 @@ class RagEngine:
     def backend(self) -> str:
         """``"sqlite-vec"`` when the extension loads in this environment, else ``"numpy"``."""
         return "sqlite-vec" if self._vec_available() else "numpy"
+
+    @property
+    def retrieval_modes(self) -> tuple[str, ...]:
+        """The retrieval modes this environment supports (keyword search needs SQLite FTS5)."""
+        return RETRIEVAL_MODES if self._fts_available() else ("dense",)
+
+    @property
+    def default_retrieval_mode(self) -> str:
+        """The engine's ``retrieval_mode``, else the ``rag.retrieval_mode`` setting, else hybrid (or dense)."""
+        for candidate in (self._mode_override, _setting_mode()):
+            mode = _normalize_mode(candidate)
+            if mode in RETRIEVAL_MODES:
+                return mode if mode in self.retrieval_modes else "dense"
+        return "hybrid" if self._fts_available() else "dense"
+
+    def resolve_mode(self, requested: str | None = None) -> str:
+        """The mode a query runs in. Unknown names are rejected; keyword modes fall back to dense without FTS5."""
+        if requested is None or not str(requested).strip():
+            return self.default_retrieval_mode
+        mode = _normalize_mode(requested)
+        if mode not in RETRIEVAL_MODES:
+            raise BadRequest(f"Unknown retrieval mode '{str(requested)[:40]}'.",
+                             hint=f"Use one of: {', '.join(RETRIEVAL_MODES)}.")
+        if mode not in self.retrieval_modes:
+            log.info("keyword search is unavailable (SQLite without FTS5); using dense retrieval")
+            return "dense"
+        return mode
 
     def close(self) -> None:
         """Close every connection opened by this engine (threads reconnect lazily)."""
@@ -560,11 +615,25 @@ class RagEngine:
             "backend": info["backend"] if info else self.backend,
         }
 
-    def query(self, collection: str, text: str, embedder: Any, *, top_k: int = 4) -> list[dict[str, Any]]:
-        """Return the ``top_k`` chunks most similar to ``text`` (cosine similarity, best first)."""
+    def query(self, collection: str, text: str, embedder: Any, *, top_k: int = 4,
+              retrieval_mode: str | None = None) -> list[dict[str, Any]]:
+        """Return the ``top_k`` chunks that best match ``text``, best first.
+
+        ``retrieval_mode`` (default: :attr:`default_retrieval_mode`):
+
+        * ``dense``   cosine similarity of the embeddings; ``score`` is the similarity.
+        * ``keyword`` FTS5 BM25 over the chunk text; ``score`` is the BM25 relevance
+          (higher is better). The embedder is not used and may be None.
+        * ``hybrid``  both rankings merged with Reciprocal Rank Fusion; ``score`` is the
+          fused score normalised to 0..1 (1.0 = ranked first by both).
+
+        Keyword and hybrid hits also carry ``retrieval`` (the mode) and ``keyword_rank``
+        (1-based, or None); hybrid hits add ``dense_rank``. Dense hits are unchanged.
+        """
         question = str(text or "").strip()
         if not question:
             return []
+        mode = self.resolve_mode(retrieval_mode)
         name = str(collection or "").strip()
         conn = self._connect(create=False)
         row = None
@@ -572,6 +641,38 @@ class RagEngine:
             row = conn.execute("SELECT * FROM collections WHERE name = ?", (name,)).fetchone()
         if row is None:
             raise BadRequest(f"Collection '{name}' does not exist.")
+        k = max(1, min(int(top_k or 1), MAX_TOP_K))
+        if mode == "dense":
+            return self._hits(conn, self._dense_scored(conn, row, question, embedder, k))[:k]
+        depth = min(MAX_TOP_K, max(k * 5, MIN_FUSION_DEPTH))
+        keyword = self._keyword_scored(conn, row, question, depth if mode == "hybrid" else k)
+        if mode == "keyword":
+            if keyword is None:  # the keyword index failed: answer from the dense index rather than not at all
+                return self._hits(conn, self._dense_scored(conn, row, question, embedder, k))[:k]
+            hits = self._hits(conn, keyword, sort=False)
+            for rank, hit in enumerate(hits, start=1):
+                hit.update(retrieval="keyword", keyword_rank=rank)
+            return hits[:k]
+        dense = self._dense_scored(conn, row, question, embedder, depth)
+        if keyword is None:
+            return self._hits(conn, dense)[:k]
+        dense.sort(key=lambda item: (-item[1], item[0]))
+        dense_ids = [chunk_id for chunk_id, _ in dense]
+        keyword_ids = [chunk_id for chunk_id, _ in keyword]
+        fused = reciprocal_rank_fusion([dense_ids, keyword_ids])
+        best = 2.0 / (RRF_K + 1)
+        dense_rank = {chunk_id: rank for rank, chunk_id in enumerate(dense_ids, start=1)}
+        keyword_rank = {chunk_id: rank for rank, chunk_id in enumerate(keyword_ids, start=1)}
+        hits = self._hits(conn, [(chunk_id, score / best) for chunk_id, score in fused], sort=False)[:k]
+        for hit in hits:
+            hit.update(retrieval="hybrid", dense_rank=dense_rank.get(hit["chunk_id"]),
+                       keyword_rank=keyword_rank.get(hit["chunk_id"]))
+        return hits
+
+    def _dense_scored(self, conn: sqlite3.Connection, row: sqlite3.Row, question: str, embedder: Any,
+                      k: int) -> list[tuple[int, float]]:
+        """``(chunk_id, cosine)`` of the ``k`` nearest chunks (unordered); [] for a zero query vector."""
+        name = str(row["name"])
         vector = np.asarray(embedder.encode([question], normalize=True), dtype=np.float32).reshape(-1)
         if vector.shape[0] != int(row["dimension"]):
             raise BadRequest(f"The embedding model does not match collection '{name}'.",
@@ -580,12 +681,29 @@ class RagEngine:
         if not np.isfinite(norm) or norm == 0.0 or int(row["chunks"]) == 0:
             return []
         vector = vector / norm
-        k = max(1, min(int(top_k or 1), MAX_TOP_K))
         if self._vec_on_thread() and self._index_ready(conn, row):
-            scored = self._search_index(conn, int(row["id"]), vector, k)
-        else:
-            scored = self._search_numpy(conn, row, vector, k)
-        return self._hits(conn, scored)[:k]
+            return self._search_index(conn, int(row["id"]), vector, k)
+        return self._search_numpy(conn, row, vector, k)
+
+    def _keyword_scored(self, conn: sqlite3.Connection, row: sqlite3.Row, question: str,
+                        k: int) -> list[tuple[int, float]] | None:
+        """``(chunk_id, bm25 relevance)`` best first, or None when the keyword index is unusable."""
+        if int(row["chunks"]) == 0:
+            return []
+        match = keyword_query(question)
+        if not match:
+            return []
+        if not self._fts_ready(conn, row):
+            return None
+        table = _fts_table(int(row["id"]))
+        try:
+            rows = conn.execute(f"SELECT rowid, bm25({table}) AS rank FROM {table} WHERE {table} MATCH ? "
+                                "ORDER BY rank, rowid LIMIT ?", (match, int(k))).fetchall()
+        except sqlite3.Error as exc:
+            log.warning("keyword search of collection %d failed (%s); using dense retrieval", int(row["id"]),
+                        type(exc).__name__)
+            return None
+        return [(int(r[0]), -float(r[1]) if r[1] is not None else 0.0) for r in rows]
 
     def delete_collection(self, name: str) -> bool:
         cleaned = str(name or "").strip()
@@ -600,6 +718,9 @@ class RagEngine:
                 cid = int(row["id"])
                 if self._vec_on_thread():  # otherwise the orphan index is dropped on a later open
                     conn.execute(f"DROP TABLE IF EXISTS {_vec_table(cid)}")
+                if self._fts_on_thread():  # likewise for the keyword index
+                    conn.execute(f"DROP TABLE IF EXISTS {_fts_table(cid)}")
+                conn.execute("DELETE FROM fts_state WHERE collection_id = ?", (cid,))
                 conn.execute("DELETE FROM chunks WHERE collection_id = ?", (cid,))
                 conn.execute("DELETE FROM documents WHERE collection_id = ?", (cid,))
                 conn.execute("DELETE FROM collections WHERE id = ?", (cid,))
@@ -625,8 +746,11 @@ class RagEngine:
                 if doc is None:
                     return False
                 indexed = self._index_for_write(conn, row, build=False)
-                self._remove_document(conn, cid, int(doc["id"]), indexed)
+                keyword = self._fts_for_write(conn, row, build=False)
+                self._remove_document(conn, cid, int(doc["id"]), indexed, keyword)
                 self._bump(conn, cid)
+                if keyword:
+                    self._mark_fts_synced(conn, cid)
         return True
 
     @staticmethod
@@ -691,10 +815,11 @@ class RagEngine:
                     _check_compatible(row, model, dimension)
                 cid = int(row["id"])
                 indexed = self._index_for_write(conn, row, build=True)
+                keyword = self._fts_for_write(conn, row, build=True)
                 old = conn.execute("SELECT id FROM documents WHERE collection_id = ? AND path = ?",
                                    (cid, str(path))).fetchone()
                 if old is not None:
-                    self._remove_document(conn, cid, int(old["id"]), indexed)
+                    self._remove_document(conn, cid, int(old["id"]), indexed, keyword)
                 cursor = conn.execute(
                     "INSERT INTO documents (collection_id, path, name, sha256, size_bytes, chunks, added_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)", (cid, str(path), path.name, digest, size_bytes, len(pieces), now))
@@ -709,13 +834,22 @@ class RagEngine:
                         "SELECT id FROM chunks WHERE document_id = ? ORDER BY chunk_index", (doc_id,))]
                     conn.executemany(f"INSERT INTO {_vec_table(cid)} (rowid, embedding) VALUES (?, ?)",
                                      zip(ids, blobs))
+                if keyword:
+                    conn.execute(f"INSERT INTO {_fts_table(cid)} (rowid, text) "
+                                 "SELECT id, text FROM chunks WHERE document_id = ?", (doc_id,))
                 self._bump(conn, cid, now)
+                if keyword:
+                    self._mark_fts_synced(conn, cid)
         return old is not None
 
-    def _remove_document(self, conn: sqlite3.Connection, cid: int, doc_id: int, indexed: bool) -> None:
+    def _remove_document(self, conn: sqlite3.Connection, cid: int, doc_id: int, indexed: bool,
+                         keyword: bool = False) -> None:
         if indexed:
             ids = conn.execute("SELECT id FROM chunks WHERE document_id = ?", (doc_id,)).fetchall()
             conn.executemany(f"DELETE FROM {_vec_table(cid)} WHERE rowid = ?", [(r[0],) for r in ids])
+        if keyword:
+            conn.execute(f"DELETE FROM {_fts_table(cid)} WHERE rowid IN "
+                         "(SELECT id FROM chunks WHERE document_id = ?)", (doc_id,))
         conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc_id,))
         conn.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
 
@@ -778,6 +912,65 @@ class RagEngine:
                 fresh = conn.execute("SELECT * FROM collections WHERE id = ?", (int(row["id"]),)).fetchone()
                 return fresh is not None and self._index_for_write(conn, fresh, build=True)
 
+    # ------------------------------------------------------- keyword index
+    def _fts_for_write(self, conn: sqlite3.Connection, row: sqlite3.Row, *, build: bool) -> bool:
+        """Whether the collection's FTS5 index must be updated in this transaction.
+
+        True when it reflects the collection's current revision. A missing or stale
+        index is rebuilt from the stored chunk text when ``build`` (no re-embedding).
+        Without FTS5 nothing is touched: the revision bump of the change marks the
+        index stale for the next process that has FTS5.
+        """
+        if not self._fts_on_thread():
+            return False
+        cid, revision = int(row["id"]), int(row["revision"])
+        state = conn.execute("SELECT revision FROM fts_state WHERE collection_id = ?", (cid,)).fetchone()
+        if state is not None and int(state[0]) == revision and _table_exists(conn, _fts_table(cid)):
+            return True
+        if not build:
+            return False
+        table = _fts_table(cid)
+        try:
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+            _create_fts_table(conn, table)
+            conn.execute(f"INSERT INTO {table} (rowid, text) SELECT id, text FROM chunks WHERE collection_id = ?",
+                         (cid,))
+        except sqlite3.Error as exc:
+            log.warning("keyword index for collection %d unavailable (%s); using dense retrieval", cid,
+                        type(exc).__name__)
+            try:
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
+            except sqlite3.Error:
+                pass
+            return False
+        conn.execute("INSERT OR REPLACE INTO fts_state (collection_id, revision) VALUES (?, ?)", (cid, revision))
+        log.info("built the keyword index of collection %d from its stored chunks", cid)
+        return True
+
+    @staticmethod
+    def _mark_fts_synced(conn: sqlite3.Connection, cid: int) -> None:
+        """After an in-transaction update of a synced index: it reflects the bumped revision."""
+        conn.execute("INSERT OR REPLACE INTO fts_state (collection_id, revision) "
+                     "SELECT id, revision FROM collections WHERE id = ?", (cid,))
+
+    def _fts_ready(self, conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+        """The keyword index is current; a missing or stale one is (re)built first (lazy backfill)."""
+        if not self._fts_on_thread():
+            return False
+        cid = int(row["id"])
+        try:
+            state = conn.execute("SELECT revision FROM fts_state WHERE collection_id = ?", (cid,)).fetchone()
+            if state is not None and int(state[0]) == int(row["revision"]) and _table_exists(conn, _fts_table(cid)):
+                return True
+            with self._write_lock:
+                with _transaction(conn):
+                    fresh = conn.execute("SELECT * FROM collections WHERE id = ?", (cid,)).fetchone()
+                    return fresh is not None and self._fts_for_write(conn, fresh, build=True)
+        except sqlite3.Error as exc:
+            log.warning("keyword index for collection %d unavailable (%s); using dense retrieval", cid,
+                        type(exc).__name__)
+            return False
+
     @staticmethod
     def _search_index(conn: sqlite3.Connection, cid: int, vector: np.ndarray, k: int) -> list[tuple[int, float]]:
         rows = conn.execute(f"SELECT rowid, distance FROM {_vec_table(cid)} WHERE embedding MATCH ? AND k = ?",
@@ -809,7 +1002,8 @@ class RagEngine:
         return [(int(ids_array[i]), float(scores[i])) for i in top]
 
     @staticmethod
-    def _hits(conn: sqlite3.Connection, scored: list[tuple[int, float]]) -> list[dict[str, Any]]:
+    def _hits(conn: sqlite3.Connection, scored: list[tuple[int, float]], *, sort: bool = True) -> list[dict[str, Any]]:
+        """Hit dictionaries for ``(chunk_id, score)`` pairs; best score first unless ``sort`` is False."""
         if not scored:
             return []
         placeholders = ",".join("?" * len(scored))
@@ -831,7 +1025,8 @@ class RagEngine:
                 "text": str(detail["text"]),
                 "score": round(float(score), 6),
             })
-        hits.sort(key=lambda hit: (-hit["score"], hit["chunk_id"]))
+        if sort:
+            hits.sort(key=lambda hit: (-hit["score"], hit["chunk_id"]))
         return hits
 
     # ---------------------------------------------------------- connections
@@ -852,6 +1047,25 @@ class RagEngine:
     def _vec_on_thread(self) -> bool:
         return bool(getattr(self._local, "vec", False))
 
+    def _fts_available(self) -> bool:
+        """Whether this SQLite build has FTS5 (probed once on a scratch in-memory database)."""
+        if self._fts_probe is None:
+            available = False
+            if self._use_fts:
+                probe = sqlite3.connect(":memory:")
+                try:
+                    _create_fts_table(probe, "fts_probe")
+                    available = True
+                except sqlite3.Error:
+                    log.info("SQLite FTS5 is unavailable; RAG uses dense retrieval only")
+                finally:
+                    probe.close()
+            self._fts_probe = available
+        return self._fts_probe
+
+    def _fts_on_thread(self) -> bool:
+        return bool(getattr(self._local, "fts", False))
+
     def _connect(self, *, create: bool) -> sqlite3.Connection | None:
         conn = getattr(self._local, "conn", None)
         if conn is not None:
@@ -865,17 +1079,19 @@ class RagEngine:
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
         vec = self._vec_available() and _load_sqlite_vec(conn)
+        fts = self._fts_available()
         with self._conn_lock:
             if not self._schema_ready:
-                self._init_schema(conn, vec)
+                self._init_schema(conn, vec, fts)
                 self._schema_ready = True
             self._connections.append(conn)
             self._local.conn = conn
             self._local.vec = vec
+            self._local.fts = fts
         return conn
 
     @staticmethod
-    def _init_schema(conn: sqlite3.Connection, vec: bool) -> None:
+    def _init_schema(conn: sqlite3.Connection, vec: bool, fts: bool = False) -> None:
         version = None
         try:
             found = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
@@ -886,14 +1102,19 @@ class RagEngine:
             conn.executescript(_SCHEMA)
             conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
                          (str(SCHEMA_VERSION),))
-        if vec:  # drop indexes of collections deleted by a process that could not load the extension
+        conn.execute(_FTS_STATE_SCHEMA)
+        if vec or fts:  # drop indexes of collections deleted by a process that could not load them
             live = {int(r[0]) for r in conn.execute("SELECT id FROM collections")}
             tables = conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'").fetchall()
             for (table,) in tables:
-                match = _VEC_TABLE_RE.fullmatch(table)
-                if match and int(match.group(1)) not in live:
-                    conn.execute(f"DROP TABLE IF EXISTS {table}")
+                for pattern, usable in ((_VEC_TABLE_RE, vec), (_FTS_TABLE_RE, fts)):
+                    match = pattern.fullmatch(table)
+                    if usable and match and int(match.group(1)) not in live:
+                        conn.execute(f"DROP TABLE IF EXISTS {table}")
+            orphan_sql = "FROM fts_state WHERE collection_id NOT IN (SELECT id FROM collections)"
+            if conn.execute(f"SELECT 1 {orphan_sql} LIMIT 1").fetchone():  # reads must not take the write lock
+                conn.execute(f"DELETE {orphan_sql}")
 
     def _collection_row(self, name: str) -> sqlite3.Row | None:
         conn = self._connect(create=False)
@@ -952,6 +1173,82 @@ def _load_sqlite_vec(conn: sqlite3.Connection) -> bool:
 
 def _vec_table(cid: int) -> str:
     return f"vec_chunks_{int(cid)}"
+
+
+def _fts_table(cid: int) -> str:
+    return f"fts_chunks_{int(cid)}"
+
+
+def _create_fts_table(conn: sqlite3.Connection, table: str) -> None:
+    """An FTS5 table over chunk text; accents are folded where this SQLite supports it."""
+    error: sqlite3.Error | None = None
+    for tokenizer in _FTS_TOKENIZERS:
+        try:
+            conn.execute(f"CREATE VIRTUAL TABLE {table} USING fts5(text, tokenize = '{tokenizer}')")
+            return
+        except sqlite3.Error as exc:
+            error = exc
+    assert error is not None
+    raise error
+
+
+def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone() is not None
+
+
+def keyword_query(text: str, max_terms: int = MAX_QUERY_TERMS) -> str:
+    """An FTS5 MATCH expression for free text: each distinct word quoted and OR-ed, ranked by BM25.
+
+    Quoting makes any user text safe (FTS5 operators and column filters are never
+    interpreted); words joined by punctuation ("ZX-9000", "e.g.") also become a phrase.
+    Single letters are dropped (digits are kept).
+    """
+    terms: list[str] = []
+    seen: set[str] = set()
+
+    def add(term: str) -> None:
+        key = term.casefold()
+        if key not in seen and len(terms) < max_terms:
+            seen.add(key)
+            terms.append('"' + term.replace('"', '""') + '"')
+
+    for chunk in str(text or "").split():
+        words = [w for w in _TERM_RE.findall(chunk) if len(w) > 1 or w.isdigit()]
+        if len(words) > 1 and len(_TERM_RE.findall(chunk)) == len(words):
+            add(" ".join(words))
+        for word in words:
+            add(word)
+    return " OR ".join(terms)
+
+
+def reciprocal_rank_fusion(rankings: Sequence[Sequence[int]], k: int = RRF_K) -> list[tuple[int, float]]:
+    """Fuse rankings (ids, best first): ``score(d) = sum(1 / (k + rank))`` over the rankings that contain ``d``.
+
+    Ties are broken by the best single rank, then by id, so the order is deterministic.
+    """
+    scores: dict[int, float] = {}
+    best: dict[int, int] = {}
+    for ranking in rankings:
+        for rank, item in enumerate(ranking, start=1):
+            scores[item] = scores.get(item, 0.0) + 1.0 / (k + rank)
+            best[item] = min(best.get(item, rank), rank)
+    return sorted(scores.items(), key=lambda pair: (-pair[1], best[pair[0]], pair[0]))
+
+
+def _normalize_mode(value: Any) -> str:
+    mode = str(value or "").strip().lower()
+    return MODE_ALIASES.get(mode, mode)
+
+
+def _setting_mode() -> str | None:
+    """``rag.retrieval_mode`` from Noelle's settings (None when unset or unreadable)."""
+    try:
+        from noelle.config import get_settings
+
+        value = get_settings().get("rag.retrieval_mode", None)
+    except Exception:  # settings are optional for the engine (tests, tools)
+        return None
+    return value if isinstance(value, str) and value.strip() else None
 
 
 def _check_compatible(row: sqlite3.Row, model: str, dimension: int) -> None:

@@ -7,9 +7,12 @@ analysis, and strategic architecture recommendations for scaling AI workloads.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable, Iterable
 
 from noelle.providers.pricing import calculate_cost
+
+MEASURED = "measured"
+ESTIMATED = "estimated"
 
 
 @dataclass
@@ -34,6 +37,76 @@ class LocalHardwareParams:
     def total_monthly_cost_usd(self) -> float:
         return self.monthly_amortization_usd + self.monthly_electricity_usd
 
+    def electricity_cost_usd(self, energy_wh: float) -> float:
+        """Cost of ``energy_wh`` watt-hours at :attr:`electricity_kwh_cost`."""
+        return max(0.0, float(energy_wh)) / 1000.0 * self.electricity_kwh_cost
+
+    @classmethod
+    def from_settings(cls, settings: Any | None = None) -> LocalHardwareParams:
+        """User overrides from ``cost.*`` settings; anything unset keeps the static defaults above."""
+        get: Callable[..., Any] = getattr(settings, "get", None) or (lambda _key, default=None: default)
+        base = cls()
+
+        def number(key: str, default: float) -> float:
+            try:
+                value = get(key, default)
+                return float(default if value is None else value)
+            except (TypeError, ValueError):
+                return float(default)
+
+        return cls(
+            hardware_cost_usd=number("cost.hardware_cost_usd", base.hardware_cost_usd),
+            amortization_months=int(number("cost.amortization_months", base.amortization_months)),
+            power_draw_watts=number("cost.power_draw_watts", base.power_draw_watts),
+            electricity_kwh_cost=number("cost.electricity_kwh_usd", base.electricity_kwh_cost),
+            active_hours_per_day=number("cost.active_hours_per_day", base.active_hours_per_day),
+        )
+
+
+@dataclass
+class EnergyProfile:
+    """Local energy observed over a number of executions (a batch replay, a lab run...).
+
+    Only a ``measured`` profile changes the Decision Advisor's electricity figure; estimated energy
+    is no better than the static ``power_draw_watts`` parameter, so the advisor keeps that.
+    """
+    energy_wh: float
+    executions: int
+    duration_s: float = 0.0
+    source: str = ESTIMATED  # measured | estimated | mixed
+
+    @property
+    def measured(self) -> bool:
+        return self.source == MEASURED and self.executions > 0 and self.energy_wh > 0.0
+
+    @property
+    def wh_per_execution(self) -> float:
+        return self.energy_wh / self.executions if self.executions > 0 else 0.0
+
+    @property
+    def average_power_w(self) -> float | None:
+        return self.energy_wh * 3600.0 / self.duration_s if self.duration_s > 0 else None
+
+    @classmethod
+    def from_telemetry(cls, records: Iterable[Any], executions: int | None = None) -> EnergyProfile:
+        """Aggregate ``TelemetryRecord`` objects (or their ``to_dict()``) that carry energy fields."""
+        energy = 0.0
+        duration = 0.0
+        sources: set[str] = set()
+        count = 0
+        for record in records:
+            data = record if isinstance(record, dict) else vars(record)
+            source = str(data.get("power_source") or "")
+            if not source:
+                continue
+            count += 1
+            energy += float(data.get("energy_wh") or 0.0)
+            duration += float(data.get("latency_ms") or 0.0) / 1000.0
+            sources.add(source)
+        label = "" if not sources else (sources.pop() if len(sources) == 1 else "mixed")
+        return cls(energy_wh=energy, executions=count if executions is None else int(executions),
+                   duration_s=duration, source=label or ESTIMATED)
+
 
 @dataclass
 class DecisionAssessment:
@@ -52,6 +125,9 @@ class DecisionAssessment:
     strategic_rationale: str
     latency_cloud_ms: float
     latency_local_ms: float
+    electricity_monthly_usd: float = 0.0
+    electricity_source: str = ESTIMATED  # "measured" when a measured EnergyProfile drove the figure
+    measured_wh_per_query: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -67,6 +143,10 @@ class DecisionAssessment:
             "strategic_rationale": self.strategic_rationale,
             "latency_cloud_ms": round(self.latency_cloud_ms, 1),
             "latency_local_ms": round(self.latency_local_ms, 1),
+            "electricity_monthly_usd": round(self.electricity_monthly_usd, 2),
+            "electricity_source": self.electricity_source,
+            "measured_wh_per_query": (None if self.measured_wh_per_query is None
+                                      else round(self.measured_wh_per_query, 6)),
         }
 
 
@@ -77,13 +157,28 @@ class DecisionAdvisor:
         self.hardware = hardware_params or LocalHardwareParams()
 
     def evaluate(self, projected_monthly_queries: int, avg_input_tokens: int = 1200,
-                 avg_output_tokens: int = 350, cloud_model: str = "gpt-4o") -> DecisionAssessment:
-        """Analyze workload economics and formulate a recommendation."""
+                 avg_output_tokens: int = 350, cloud_model: str = "gpt-4o", *,
+                 energy: EnergyProfile | None = None) -> DecisionAssessment:
+        """Analyze workload economics and formulate a recommendation.
+
+        ``energy``: local energy measured by a batch run or lab. When it is ``measured``, the monthly
+        electricity is ``Wh per query x projected queries`` at the configured kWh price instead of the
+        static ``power_draw_watts x active_hours_per_day`` estimate.
+        """
         cost_per_query = calculate_cost(
             cloud_model, input_tokens=avg_input_tokens, output_tokens=avg_output_tokens
         )
         cloud_monthly = cost_per_query * projected_monthly_queries
-        local_monthly = self.hardware.total_monthly_cost_usd
+        electricity_monthly = self.hardware.monthly_electricity_usd
+        electricity_source = ESTIMATED
+        measured_wh: float | None = None
+        if energy is not None and energy.measured:
+            measured_wh = energy.wh_per_execution
+            electricity_monthly = self.hardware.electricity_cost_usd(measured_wh * projected_monthly_queries)
+            electricity_source = MEASURED
+            local_monthly = self.hardware.monthly_amortization_usd + electricity_monthly
+        else:
+            local_monthly = self.hardware.total_monthly_cost_usd
 
         savings = cloud_monthly - local_monthly
         pct_savings = (savings / cloud_monthly * 100.0) if cloud_monthly > 0 else 0.0
@@ -92,7 +187,7 @@ class DecisionAdvisor:
         # Cost per day local = local_monthly / 30
         daily_local = local_monthly / 30.0
         break_even_qpd = int(daily_local / cost_per_query) if cost_per_query > 0 else 10_000
-        days_to_break_even = (self.hardware.hardware_cost_usd / max(0.01, (cloud_monthly - self.hardware.monthly_electricity_usd) / 30.0))
+        days_to_break_even = (self.hardware.hardware_cost_usd / max(0.01, (cloud_monthly - electricity_monthly) / 30.0))
 
         # Latency estimates
         # Cloud: ~300ms network round-trip + 110ms compute = 410ms
@@ -134,4 +229,7 @@ class DecisionAdvisor:
             strategic_rationale=rationale,
             latency_cloud_ms=cloud_latency,
             latency_local_ms=local_latency,
+            electricity_monthly_usd=electricity_monthly,
+            electricity_source=electricity_source,
+            measured_wh_per_query=measured_wh,
         )

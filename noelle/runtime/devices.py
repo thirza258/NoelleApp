@@ -1,6 +1,11 @@
 """Device selection, dtype policy and memory accounting for the worker.
 
 Imports torch, so it must only be used inside worker processes.
+
+PyTorch devices are ``cuda``, ``mps`` and ``cpu``. On AMD/Intel machines without CUDA or Metal
+a Vulkan GPU may still exist: :func:`vulkan_devices` lists it (from ``vulkaninfo``) and
+:func:`llama_cpp_backend` turns that into a hint for llama.cpp, whose Vulkan build can offload
+GGUF layers to it. The PyTorch device is never changed by it.
 """
 
 from __future__ import annotations
@@ -8,6 +13,7 @@ from __future__ import annotations
 import gc
 import os
 import platform
+import shutil
 import subprocess
 from functools import lru_cache
 from typing import Any
@@ -232,6 +238,28 @@ def is_apple_silicon() -> bool:
     return platform.system() == "Darwin" and platform.machine() == "arm64"
 
 
+@lru_cache(maxsize=1)
+def vulkan_devices() -> tuple[dict[str, Any], ...]:
+    """Vulkan GPUs of this machine (Windows and Linux; best first), probed once per process."""
+    if platform.system() not in ("Linux", "Windows"):
+        return ()
+    from noelle.runtime import vulkan
+
+    try:
+        return tuple(device.to_dict() for device in vulkan.detect(which=shutil.which))
+    except Exception:  # telemetry must never take the worker down
+        return ()
+
+
+def llama_cpp_backend(device: str) -> str:
+    """The llama.cpp GPU backend for a PyTorch device: cuda, metal, vulkan (a Vulkan GPU on a CPU device) or cpu."""
+    if device == "cuda":
+        return "cuda"
+    if device == "mps":
+        return "metal"
+    return "vulkan" if vulkan_devices() else "cpu"
+
+
 def runtime_info() -> dict[str, Any]:
     torch = _torch()
     mps_backend = getattr(torch.backends, "mps", None)
@@ -242,6 +270,13 @@ def runtime_info() -> dict[str, Any]:
         "apple_silicon": is_apple_silicon(),
         "python": platform.python_version(),
     }
+    if not info["cuda_available"] and not info["mps_available"]:
+        gpus = vulkan_devices()
+        if gpus:
+            info["vulkan"] = [dict(gpu) for gpu in gpus]
+        info["llama_backend"] = "vulkan" if gpus else "cpu"
+    else:
+        info["llama_backend"] = "cuda" if info["cuda_available"] else "metal"
     if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)
         info["cuda"] = {

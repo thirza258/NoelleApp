@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -39,6 +41,15 @@ from noelle.app.ui.widgets.common import Banner, button, divider, label
 
 RUNTIME_KEYS = ("runtime.device", "runtime.memory_budget_gb", "runtime.safety_headroom", "runtime.keep_models_loaded",
                 "runtime.offline", "runtime.environment")
+
+# Settings › AI Providers: provider id, section title, key placeholder, status shown while a key exists.
+CLOUD_KEY_SECTIONS = (
+    ("openai", "OpenAI Direct API", "sk-…  (leave empty to keep current)", "● Connected"),
+    ("openrouter", "OpenRouter Gateway", "sk-or-…  (leave empty to keep current)", "● Connected (100+ models)"),
+    ("anthropic", "Anthropic Claude API", "sk-ant-…  (leave empty to keep current)", "● Connected"),
+    ("gemini", "Google Gemini API", "AIza…  (leave empty to keep current)", "● Connected"),
+)
+PROVIDER_NAMES = {"openai": "OpenAI", "openrouter": "OpenRouter", "anthropic": "Anthropic", "gemini": "Gemini"}
 
 
 class SettingsDialog(QDialog):
@@ -107,55 +118,62 @@ class SettingsDialog(QDialog):
         return page
 
     def _ai_providers_tab(self) -> QWidget:
-        from noelle.providers.credentials import get_api_key
-
         page, layout = self._page()
         layout.addWidget(label("AI Cloud Providers & Gateways", "h3"))
-        layout.addWidget(label("Connect OpenAI or OpenRouter to compose and benchmark hybrid workflows. "
-                               "Keys are stored securely in your OS credential vault and never logged.", "muted", wrap=True))
-
-        # OpenAI Section
-        layout.addWidget(label("OpenAI Direct API", "strong"))
-        row_oa = QHBoxLayout()
-        self.openai_token = QLineEdit()
-        self.openai_token.setEchoMode(QLineEdit.EchoMode.Password)
-        self.openai_token.setPlaceholderText("sk-…  (leave empty to keep current)")
-        row_oa.addWidget(self.openai_token, 1)
-        save_oa = button("Save", "check")
-        save_oa.clicked.connect(lambda: self._save_key("openai", self.openai_token, self.openai_status))
-        row_oa.addWidget(save_oa)
-        del_oa = button("Remove", "trash", "danger")
-        del_oa.clicked.connect(lambda: self._delete_key("openai", self.openai_token, self.openai_status))
-        row_oa.addWidget(del_oa)
-        layout.addLayout(row_oa)
-
-        has_oa = bool(get_api_key("openai"))
-        self.openai_status = label("● Connected" if has_oa else "○ No API key configured", "faint")
-        layout.addWidget(self.openai_status)
-
-        layout.addSpacing(10)
-
-        # OpenRouter Section
-        layout.addWidget(label("OpenRouter Gateway", "strong"))
-        row_or = QHBoxLayout()
-        self.openrouter_token = QLineEdit()
-        self.openrouter_token.setEchoMode(QLineEdit.EchoMode.Password)
-        self.openrouter_token.setPlaceholderText("sk-or-…  (leave empty to keep current)")
-        row_or.addWidget(self.openrouter_token, 1)
-        save_or = button("Save", "check")
-        save_or.clicked.connect(lambda: self._save_key("openrouter", self.openrouter_token, self.openrouter_status))
-        row_or.addWidget(save_or)
-        del_or = button("Remove", "trash", "danger")
-        del_or.clicked.connect(lambda: self._delete_key("openrouter", self.openrouter_token, self.openrouter_status))
-        row_or.addWidget(del_or)
-        layout.addLayout(row_or)
-
-        has_or = bool(get_api_key("openrouter"))
-        self.openrouter_status = label("● Connected (100+ models)" if has_or else "○ No API key configured", "faint")
-        layout.addWidget(self.openrouter_status)
-
+        layout.addWidget(label("Connect OpenAI, OpenRouter, Anthropic or Google Gemini to compose and benchmark "
+                               "hybrid workflows. Keys are stored securely in your OS credential vault and never "
+                               "logged.", "muted", wrap=True))
+        self.key_inputs: dict[str, QLineEdit] = {}
+        self.key_status: dict[str, QLabel] = {}
+        self.key_buttons: dict[str, dict[str, QPushButton]] = {}
+        for index, (provider_id, title, placeholder, connected) in enumerate(CLOUD_KEY_SECTIONS):
+            if index:
+                layout.addSpacing(10)
+            layout.addWidget(label(title, "strong"))
+            row = QHBoxLayout()
+            field = QLineEdit()
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+            field.setPlaceholderText(placeholder)
+            row.addWidget(field, 1)
+            save = button("Save", "check")
+            save.clicked.connect(lambda _checked=False, pid=provider_id: self._save_key(
+                pid, self.key_inputs[pid], self.key_status[pid]))
+            row.addWidget(save)
+            remove = button("Remove", "trash", "danger")
+            remove.clicked.connect(lambda _checked=False, pid=provider_id: self._delete_key(
+                pid, self.key_inputs[pid], self.key_status[pid]))
+            row.addWidget(remove)
+            test = button("Test", "plug", tooltip="Check the stored key with a free list-models request")
+            test.clicked.connect(lambda _checked=False, pid=provider_id: self._test_key(pid))
+            row.addWidget(test)
+            layout.addLayout(row)
+            status = label(self._key_status_text(provider_id, connected), "faint")
+            layout.addWidget(status)
+            self.key_inputs[provider_id] = field
+            self.key_status[provider_id] = status
+            self.key_buttons[provider_id] = {"save": save, "remove": remove, "test": test}
+        self.openai_token, self.openai_status = self.key_inputs["openai"], self.key_status["openai"]
+        self.openrouter_token, self.openrouter_status = self.key_inputs["openrouter"], self.key_status["openrouter"]
+        self.anthropic_token, self.anthropic_status = self.key_inputs["anthropic"], self.key_status["anthropic"]
+        self.gemini_token, self.gemini_status = self.key_inputs["gemini"], self.key_status["gemini"]
         layout.addStretch(1)
         return page
+
+    @staticmethod
+    def _key_status_text(provider_id: str, connected: str = "● Connected") -> str:
+        """Status line for a provider key; the key itself is never shown back."""
+        from noelle.providers.credentials import env_var_names, get_api_key
+
+        if not get_api_key(provider_id):
+            return "○ No API key configured"
+        env = next((name for name in env_var_names(provider_id) if os.environ.get(name, "").strip()), None)
+        return f"● Connected (using {env} from the environment)" if env else connected
+
+    def _local_only_active(self) -> bool:
+        checkbox = getattr(self, "local_only", None)
+        if checkbox is not None and checkbox.isChecked():
+            return True
+        return bool(self.ctx.settings.get("privacy.local_only", False))
 
     def _save_key(self, provider_id: str, input_widget: QLineEdit, status_label: QLabel) -> None:
         from noelle.providers.credentials import set_api_key
@@ -163,15 +181,40 @@ class SettingsDialog(QDialog):
         if key:
             set_api_key(provider_id, key)
             input_widget.clear()
-            status_label.setText("● Connected")
-            QMessageBox.information(self, "Key Saved", f"{provider_id.upper()} API key stored securely in OS vault.")
+            status_label.setText(self._key_status_text(provider_id))
+            name = PROVIDER_NAMES.get(provider_id, provider_id.upper())
+            QMessageBox.information(self, "Key Saved", f"{name} API key stored securely in OS vault.")
 
     def _delete_key(self, provider_id: str, input_widget: QLineEdit, status_label: QLabel) -> None:
         from noelle.providers.credentials import delete_api_key
         delete_api_key(provider_id)
         input_widget.clear()
-        status_label.setText("○ No API key configured")
-        QMessageBox.information(self, "Key Removed", f"{provider_id.upper()} API key removed from vault.")
+        status_label.setText(self._key_status_text(provider_id))
+        name = PROVIDER_NAMES.get(provider_id, provider_id.upper())
+        QMessageBox.information(self, "Key Removed", f"{name} API key removed from vault.")
+
+    def _test_key(self, provider_id: str) -> None:
+        """Validate the stored key off the GUI thread; the result goes to the status line."""
+        status = self.key_status[provider_id]
+        if self._local_only_active():
+            status.setText("○ Local-only mode is on; connection tests are disabled.")
+            return
+        from noelle.app.services.provider_manager import check_connection
+
+        test_button = self.key_buttons[provider_id]["test"]
+        test_button.setEnabled(False)
+        status.setText("… Testing the connection")
+
+        def done(result: Any) -> None:
+            ok, message = result
+            status.setText(("● " if ok else "✕ ") + str(message))
+            test_button.setEnabled(True)
+
+        def failed(message: str) -> None:
+            status.setText("✕ " + str(message))
+            test_button.setEnabled(True)
+
+        runner().submit(check_connection, provider_id, on_result=done, on_error=failed)
 
     def _appearance_tab(self) -> QWidget:
         page, layout = self._page()

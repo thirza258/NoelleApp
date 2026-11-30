@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QLineEdit,
     QPlainTextEdit,
     QSlider,
     QSpinBox,
@@ -33,6 +35,21 @@ AUDIO_FILTER = "Audio (*.wav *.flac *.ogg *.mp3 *.m4a *.aiff *.aif);;All files (
 LANGUAGES = [("Auto-detect", ""), ("English", "en"), ("Spanish", "es"), ("French", "fr"), ("German", "de"),
              ("Italian", "it"), ("Portuguese", "pt"), ("Dutch", "nl"), ("Indonesian", "id"), ("Japanese", "ja"),
              ("Korean", "ko"), ("Chinese", "zh"), ("Hindi", "hi"), ("Arabic", "ar"), ("Russian", "ru")]
+SPEECH_TEXT = "Noelle runs open models right on your own machine."
+SFX_PROMPT = "chugging train coming into station with horn"
+NO_REFERENCE = "None (automatic voice)"
+
+
+def tts_engine_for(payload: Mapping[str, Any] | None) -> str:
+    """Which synthesis controls a model needs: ``stable-audio``, ``omnivoice`` or plain ``speech``."""
+    data = payload if isinstance(payload, Mapping) else {}
+    library = str(data.get("library_name") or "").strip().lower()
+    model_id = str(data.get("model_id") or "").strip().lower()
+    if library == "stable-audio-3" or (not library and "stable-audio-3" in model_id):
+        return "stable-audio"
+    if library == "omnivoice" or (not library and "omnivoice" in model_id):
+        return "omnivoice"
+    return "speech"
 
 
 def _envelope_for(path: str) -> list[float]:
@@ -62,6 +79,8 @@ class AudioPlayground(QWidget):
         self._on_done: Callable[[dict[str, Any]], None] | None = None
         self._player: Any = None
         self._audio_out: Any = None
+        self.reference_audio: str | None = None
+        self.tts_kind = ""
         self.recorder = MicRecorder(self)
         self.recorder.envelope.connect(lambda env: self.wave.set_envelope(env, live=True))
         self.recorder.error.connect(lambda msg: self.ctx.toast(msg, "error"))
@@ -219,18 +238,45 @@ class AudioPlayground(QWidget):
 
     # ================================================================== TTS
     def _build_tts(self, root: QVBoxLayout) -> None:
-        root.addWidget(label("Speech synthesis", "h2"))
-        self.text = QPlainTextEdit("Noelle runs open models right on your own machine.")
+        self.tts_title = label("Speech synthesis", "h2")
+        root.addWidget(self.tts_title)
+        self.tts_caption = label("", "muted", wrap=True)
+        self.tts_caption.hide()
+        root.addWidget(self.tts_caption)
+        self.text = QPlainTextEdit(SPEECH_TEXT)
         self.text.setFixedHeight(110)
         root.addWidget(self.text)
+        # OmniVoice: voice cloning from a reference recording + its transcript, or voice design.
+        self.reference_row = QWidget()
+        reference = QHBoxLayout(self.reference_row)
+        reference.setContentsMargins(0, 0, 0, 0)
+        reference.setSpacing(10)
+        reference.addWidget(label("Reference voice", "muted"))
+        pick_reference = button("Choose reference…", "folder")
+        pick_reference.clicked.connect(self._pick_reference)
+        reference.addWidget(pick_reference)
+        self.reference_label = label(NO_REFERENCE, "faint")
+        reference.addWidget(self.reference_label, 1)
+        clear_reference = button("Clear", None, "ghost")
+        clear_reference.clicked.connect(self._clear_reference)
+        reference.addWidget(clear_reference)
+        root.addWidget(self.reference_row)
+        self.reference_text = QLineEdit()
+        self.reference_text.setPlaceholderText("Transcript: the exact words spoken in the reference recording")
+        root.addWidget(self.reference_text)
+        self.instruct = QLineEdit()
+        self.instruct.setPlaceholderText("Voice design (optional), e.g. female, low pitch, british accent")
+        root.addWidget(self.instruct)
         controls = QHBoxLayout()
         controls.setSpacing(14)
-        controls.addWidget(label("Voice", "muted"))
+        self.voice_label = label("Voice", "muted")
+        controls.addWidget(self.voice_label)
         self.voice = QSpinBox()
         self.voice.setRange(0, 99)
         self.voice.setToolTip("Speaker index for multi-speaker models")
         controls.addWidget(self.voice)
-        controls.addWidget(label("Speed", "muted"))
+        self.speed_label = label("Speed", "muted")
+        controls.addWidget(self.speed_label)
         self.speed = QSlider(Qt.Orientation.Horizontal)
         self.speed.setRange(50, 200)
         self.speed.setValue(100)
@@ -239,7 +285,8 @@ class AudioPlayground(QWidget):
         self.speed.valueChanged.connect(lambda v: self.speed_value.setText(f"{v / 100:.2f}×"))
         controls.addWidget(self.speed)
         controls.addWidget(self.speed_value)
-        controls.addWidget(label("Pitch", "muted"))
+        self.pitch_label = label("Pitch", "muted")
+        controls.addWidget(self.pitch_label)
         self.pitch = QSlider(Qt.Orientation.Horizontal)
         self.pitch.setRange(-12, 12)
         self.pitch.setFixedWidth(140)
@@ -247,6 +294,17 @@ class AudioPlayground(QWidget):
         self.pitch.valueChanged.connect(lambda v: self.pitch_value.setText(f"{v:+d} st"))
         controls.addWidget(self.pitch)
         controls.addWidget(self.pitch_value)
+        # Stable Audio 3: length of the generated sound effect.
+        self.duration_label = label("Duration", "muted")
+        controls.addWidget(self.duration_label)
+        self.duration = QDoubleSpinBox()
+        self.duration.setRange(1.0, 120.0)
+        self.duration.setSingleStep(0.5)
+        self.duration.setDecimals(1)
+        self.duration.setValue(7.0)
+        self.duration.setSuffix(" s")
+        self.duration.setToolTip("Length of the generated sound (Stable Audio 3 small models: up to 120 s)")
+        controls.addWidget(self.duration)
         controls.addStretch(1)
         self.run_btn = button("Synthesize", "volume", "primary")
         self.run_btn.clicked.connect(self._synthesize)
@@ -273,15 +331,108 @@ class AudioPlayground(QWidget):
         playback.addStretch(1)
         root.addLayout(playback)
         root.addStretch(1)
+        self._apply_tts_kind(tts_engine_for(self._current_payload()))
+
+    def _current_payload(self) -> dict[str, Any]:
+        try:
+            data = self.payload()
+        except Exception:  # noqa: BLE001 - the page may not have a model (or its variants) yet
+            return {}
+        return dict(data) if isinstance(data, Mapping) else {}
+
+    def _refresh_tts_kind(self) -> None:
+        if self.family != tasks.ASR:
+            self._apply_tts_kind(tts_engine_for(self._current_payload()))
+
+    def _apply_tts_kind(self, kind: str) -> None:
+        """Show the controls the selected model understands (rebuilt per model, refreshed when shown)."""
+        if kind == self.tts_kind:
+            return
+        self.tts_kind = kind
+        sfx, omni = kind == "stable-audio", kind == "omnivoice"
+        self.tts_title.setText("Sound effects" if sfx else "Speech synthesis")
+        if sfx:
+            self.tts_caption.setText("Describe a sound. Stable Audio 3 generates sound effects (not speech) from "
+                                     "English prompts.")
+        elif omni:
+            self.tts_caption.setText("Clone a voice from a short reference recording and its transcript, or "
+                                     "describe a voice. Leave both empty for an automatic voice.")
+        self.tts_caption.setVisible(sfx or omni)
+        for widget in (self.reference_row, self.reference_text, self.instruct):
+            widget.setVisible(omni)
+        for widget in (self.duration_label, self.duration):
+            widget.setVisible(sfx)
+        for widget in (self.voice_label, self.voice):
+            widget.setVisible(kind == "speech")
+        for widget in (self.speed_label, self.speed, self.speed_value, self.pitch_label, self.pitch,
+                       self.pitch_value):
+            widget.setVisible(not sfx)
+        self.run_btn.setText("Generate" if sfx else "Synthesize")
+        current = self.text.toPlainText().strip()  # swap only an untouched sample text
+        if sfx and current in ("", SPEECH_TEXT):
+            self.text.setPlainText(SFX_PROMPT)
+        elif not sfx and current == SFX_PROMPT:
+            self.text.setPlainText(SPEECH_TEXT)
+
+    def showEvent(self, event: Any) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_tts_kind()
+
+    def on_activated(self) -> None:
+        self._refresh_tts_kind()
+
+    def _pick_reference(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Choose a reference voice", "", AUDIO_FILTER)
+        if path:
+            self.set_reference_audio(path)
+
+    def set_reference_audio(self, path: str | None) -> None:
+        self.reference_audio = path or None
+        self.reference_label.setText(Path(path).name if path else NO_REFERENCE)
+
+    def _clear_reference(self) -> None:
+        self.set_reference_audio(None)
+        self.reference_text.clear()
+
+    def _tts_extras(self) -> dict[str, Any] | None:
+        """Engine options for the payload's ``extras``; None when the inputs are incomplete (error shown)."""
+        if self.tts_kind == "stable-audio":
+            return {"duration": round(float(self.duration.value()), 2)}
+        if self.tts_kind != "omnivoice":
+            return {}
+        extras: dict[str, Any] = {}
+        transcript = self.reference_text.text().strip()
+        if self.reference_audio:
+            if not transcript:
+                self.error.set_error("Add the transcript of the reference audio.",
+                                     "OmniVoice needs the exact words spoken in the reference recording to clone "
+                                     "the voice.")
+                return None
+            extras.update(ref_audio=self.reference_audio, ref_text=transcript)
+        elif transcript:
+            self.error.set_error("Choose the reference audio for this transcript, or clear the transcript.")
+            return None
+        design = self.instruct.text().strip()
+        if design:
+            extras["instruct"] = design
+        return extras
 
     def _synthesize(self) -> None:
         if self._handle is not None:
             return
+        base = self._current_payload()
+        self._apply_tts_kind(tts_engine_for(base))
         text = self.text.toPlainText().strip()
         if not text:
             return
-        payload = {**self.payload(), "text": text, "voice": self.voice.value(), "speed": self.speed.value() / 100,
+        self.error.clear()
+        extras = self._tts_extras()
+        if extras is None:
+            return
+        payload = {**base, "text": text, "voice": self.voice.value(), "speed": self.speed.value() / 100,
                    "pitch": float(self.pitch.value())}
+        if extras:
+            payload["extras"] = extras
         self._run(Command.SYNTHESIZE_SPEECH, payload, self._on_synthesized)
 
     def _on_synthesized(self, result: dict[str, Any]) -> None:

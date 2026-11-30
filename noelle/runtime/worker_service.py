@@ -21,6 +21,9 @@ desktop shell notices the exit and offers a restart.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import inspect
+import itertools
 import json
 import logging
 import os
@@ -31,7 +34,9 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable
 
 import psutil
@@ -484,6 +489,10 @@ class Worker:
 # ============================================================================
 
 
+def _request_id(ctx: Any) -> str:
+    return str(getattr(getattr(ctx, "job", None), "request_id", None) or "")
+
+
 def _last_user_text(messages: list[dict[str, Any]]) -> str:
     for message in reversed(messages):
         if message.get("role") == "user":
@@ -571,7 +580,8 @@ def _ground(worker: Worker, ctx: JobContext, loaded: Any, messages: list[dict[st
         embedder = _embedder_for(worker, info["embedding_model"], ctx)
         with worker.models.pinned(embedder.key):
             hits = rag.query(rag_cfg["collection"], question, embedder.engine,
-                             top_k=int(rag_cfg.get("top_k") or settings.get("rag.top_k", 4)))
+                             top_k=int(rag_cfg.get("top_k") or settings.get("rag.top_k", 4)),
+                             retrieval_mode=rag_cfg.get("retrieval_mode"))
         budget = int(rag_cfg.get("context_chars") or settings.get("rag.context_chars", 6000))
         start = len(sources) + 1
         if hits:
@@ -639,8 +649,38 @@ def _maybe_inject_fault(payload: dict[str, Any]) -> None:
         os._exit(137)
 
 
+def accepts_tools(engine: Any) -> bool:
+    """The engine's ``stream_chat`` takes ``tools`` (native tool calling); older/third-party engines do not."""
+    try:
+        parameters = inspect.signature(engine.stream_chat).parameters
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return "tools" in parameters or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+
+
+def requested_tool_calls(result: Any, schemas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tool calls in a generation: the backend's own (native) calls, else calls parsed from the text.
+
+    Only tools that were offered are returned; each gets an id so the client can answer with a tool message.
+    """
+    from noelle.runtime import tools as tools_mod
+
+    allowed = tools_mod.schema_names(schemas)
+    calls: list[dict[str, Any]] = []
+    for call in getattr(result, "tool_calls", None) or []:
+        if isinstance(call, dict) and call.get("name") in allowed:
+            arguments = call.get("arguments")
+            calls.append({"id": str(call.get("id") or tools_mod.new_call_id()), "name": str(call["name"]),
+                          "arguments": arguments if isinstance(arguments, dict) else {}})
+    if not calls:
+        calls = [{"id": parsed.id or tools_mod.new_call_id(), "name": parsed.name, "arguments": parsed.arguments}
+                 for parsed in tools_mod.parse_tool_calls(str(getattr(result, "text", "") or ""), allowed)]
+    return calls
+
+
 def _cmd_generate(worker: Worker, ctx: JobContext) -> None:
     from noelle.runtime import lora_manager
+    from noelle.runtime import tools as tools_mod
     from noelle.runtime.errors import BadRequest
 
     spec = worker.spec(ctx.payload, "text-generation")
@@ -649,6 +689,7 @@ def _cmd_generate(worker: Worker, ctx: JobContext) -> None:
         messages = [{"role": "user", "content": str(ctx.payload["prompt"])}]
     if not messages:
         raise BadRequest("No messages to respond to.")
+    tool_schemas = tools_mod.normalize_tool_schemas(ctx.payload.get("tools"))
     loaded = worker.models.ensure(spec, on_status=lambda msg: ctx.status("load", msg))
     if not hasattr(loaded.engine, "stream_chat"):
         raise BadRequest(f"{spec.model_id} is not a text-generation model.")
@@ -661,15 +702,31 @@ def _cmd_generate(worker: Worker, ctx: JobContext) -> None:
             ctx.emit(Event.CONTEXT, {"sources": sources})
         system_prompt = compose_system_prompt(ctx.payload.get("system_prompt"), blocks)
         params = GenerationParams.from_dict(ctx.payload.get("params"))
+        extra: dict[str, Any] = {}
+        if tool_schemas:
+            if accepts_tools(loaded.engine):
+                extra["tools"] = tool_schemas  # the engine renders them natively or falls back itself
+            else:
+                system_prompt = tools_mod.with_tool_instructions(system_prompt, tool_schemas)
         ctx.status("generate", "Generating…")
         result = loaded.engine.stream_chat(messages, params, stop_event=ctx.stop_event,
                                            on_text=lambda text: ctx.emit(Event.TOKEN_STREAM, {"text": text}),
-                                           system_prompt=system_prompt)
+                                           system_prompt=system_prompt, **extra)
     worker.models.touch(loaded.key)
     metrics = result.metrics()
     metrics.update(model_key=loaded.key, engine=loaded.engine_name, device=loaded.device,
                    precision=spec.precision, adapter=loaded.active_adapter)
-    ctx.emit(Event.GENERATION_COMPLETE, {"text": result.text, "metrics": metrics, "sources": sources})
+    done: dict[str, Any] = {"text": result.text, "metrics": metrics, "sources": sources}
+    if tool_schemas:
+        metrics["tool_mode"] = metrics.get("tool_mode") or "prompt"
+        calls = [] if ctx.stop_event.is_set() else requested_tool_calls(result, tool_schemas)
+        if calls:
+            log.info("generation %s requested %d tool call(s) (%s)", _request_id(ctx), len(calls),
+                     metrics["tool_mode"])
+        for call in calls:
+            ctx.emit(Event.TOOL_CALL, call)
+        done["tool_calls"] = calls
+    ctx.emit(Event.GENERATION_COMPLETE, done)
 
 
 def _cmd_vision(worker: Worker, ctx: JobContext) -> None:
@@ -719,23 +776,108 @@ def _cmd_transcribe(worker: Worker, ctx: JobContext) -> None:
     ctx.emit(Event.RESULT, result)
 
 
+_KOKORO_VOICE = re.compile(r"[a-z]{2}_[a-z0-9_]{1,40}")
+
+
+def voice_argument(value: Any, engine_name: str | None) -> int | str:
+    """The ``voice`` an engine understands: a speaker index, or a Kokoro voice id such as ``af_heart``.
+
+    Anything else (OpenAI names like "alloy" from the API) selects the engine's default voice.
+    """
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if re.fullmatch(r"-?\d{1,9}", text):
+            return int(text)
+        if engine_name == "kokoro" and _KOKORO_VOICE.fullmatch(text):
+            return text
+    return 0
+
+
 def _cmd_tts(worker: Worker, ctx: JobContext) -> None:
     spec = worker.spec(ctx.payload, "text-to-speech")
     loaded = worker.models.ensure(spec, on_status=lambda msg: ctx.status("load", msg))
     ctx.status("synthesize", "Synthesizing…")
-    result = loaded.engine.synthesize(str(ctx.payload.get("text") or ""), voice=int(ctx.payload.get("voice", 0)),
+    result = loaded.engine.synthesize(str(ctx.payload.get("text") or ""),
+                                      voice=voice_argument(ctx.payload.get("voice", 0), loaded.engine_name),
                                       speed=float(ctx.payload.get("speed", 1.0)),
                                       pitch=float(ctx.payload.get("pitch", 0.0)))
     ctx.emit(Event.RESULT, result)
 
 
+VOICE_INLINE, VOICE_OVERLAP, VOICE_AFTER = "streaming-inline", "streaming-overlap", "after-generation"
+# Chat engines whose compute does not run on the GPU lane's torch/MLX state: llama-server is a child process
+# and llama.cpp releases the GIL in native code, so a helper thread can synthesize speech in parallel.
+OVERLAP_ENGINES = frozenset({"llama_server", "llama_cpp"})
+
+
+def voice_mode_for(engine_name: str | None, *, progressive: bool = True) -> str:
+    """How a voice turn speaks: inside the token callback on the GPU lane (default, single-threaded and safe on
+    MPS/CUDA/CPU), on an overlapping helper thread (out-of-process chat engines) or after generation."""
+    if not progressive:
+        return VOICE_AFTER
+    return VOICE_OVERLAP if engine_name in OVERLAP_ENGINES else VOICE_INLINE
+
+
+def _pinned(worker: Worker, *keys: str | None) -> Any:
+    live = tuple(key for key in keys if key)
+    pin = getattr(worker.models, "pinned", None)
+    return pin(*live) if live and callable(pin) else contextlib.nullcontext()
+
+
+def _tts_fits(worker: Worker, spec: Any) -> bool:
+    """Whether the TTS model can be resident next to the chat model without evicting it."""
+    models = worker.models
+    try:
+        device = models.resolve_device(spec)
+        if models.get(spec.key(device)) is not None:
+            return True
+        if device != models.device:
+            return True  # another device: it does not compete with the chat model for memory
+        estimate = models.estimate_bytes(spec, models.resolve_source(spec), device)
+        return models.resident_bytes() + estimate <= models.budget().usable_bytes
+    except AttributeError:
+        return True  # a model manager without memory accounting
+    except Exception:  # noqa: BLE001 - not downloaded or unreadable: decided after generation, as before
+        return False
+
+
+def _keep_chunk_file(audio: dict[str, Any], prefix: str, index: int) -> dict[str, Any]:
+    """Give each spoken chunk its own file: an engine that names files per second would otherwise overwrite a
+    chunk the shell has not played yet with the next one."""
+    path = audio.get("audio_path") if isinstance(audio, dict) else None
+    if not isinstance(path, str) or not path:
+        return audio
+    source = Path(path)
+    if not source.is_file():
+        return audio
+    target = source.with_name(f"voice-{prefix}-{index:03d}{source.suffix or '.wav'}")
+    try:
+        os.replace(source, target)
+    except OSError:
+        return audio
+    return {**audio, "audio_path": str(target)}
+
+
 def _cmd_voice_turn(worker: Worker, ctx: JobContext) -> None:
-    """One local voice turn on the GPU lane: ASR -> LLM -> sentence-level TTS (mode B)."""
+    """One local voice turn on the GPU lane: ASR -> LLM with progressive sentence-level TTS.
+
+    Speech starts while the answer is still being generated: every finished sentence is synthesized and sent
+    as ``AUDIO_CHUNK`` at once (see :func:`voice_mode_for`). When the TTS model cannot be resident next to the
+    chat model, the turn speaks after generation instead. ``STOP_GENERATION`` (barge-in) stops generation and
+    pending synthesis; no ``AUDIO_CHUNK`` follows it.
+    """
     from noelle.config import get_settings
     from noelle.runtime import voice as voice_mod
-    from noelle.runtime.errors import BadRequest
+    from noelle.runtime.errors import BadRequest, Cancelled
     from noelle.runtime.protocol import GenerationParams
 
+    started = time.perf_counter()
     payload = ctx.payload
     settings = get_settings()
     asr_payload = dict(payload.get("asr") or {})
@@ -767,35 +909,73 @@ def _cmd_voice_turn(worker: Worker, ctx: JobContext) -> None:
     llm_spec = worker.spec({**payload.get("llm", {}), "task": "text-generation"}, "text-generation")
     llm = worker.models.ensure(llm_spec, on_status=lambda msg: ctx.status("load", msg))
     params = GenerationParams.from_dict(payload.get("params"))
-    ctx.status("generate", "Generating…")
-    result = llm.engine.stream_chat(messages, params, stop_event=ctx.stop_event,
-                                    on_text=lambda text: ctx.emit(Event.TOKEN_STREAM, {"text": text}),
-                                    system_prompt=payload.get("system_prompt") or None)
-    if ctx.stop_event.is_set():
-        from noelle.runtime.errors import Cancelled
-
-        raise Cancelled("The voice turn was cancelled.")
-
-    ctx.status("synthesize", "Synthesizing…")
     tts_spec = worker.spec({**tts_payload, "task": "text-to-speech"}, "text-to-speech")
-    tts = worker.models.ensure(tts_spec, on_status=lambda msg: ctx.status("load", msg))
-    chunks = []
-    for index, sentence in enumerate(voice_mod.split_sentences(result.text)):
+    mode = voice_mode_for(getattr(llm, "engine_name", None), progressive=bool(settings.get("voice.progressive", True)))
+    current: dict[str, Any] = {"tts": None}
+    if mode != VOICE_AFTER:
+        if not _tts_fits(worker, tts_spec):
+            log.info("voice turn: the TTS model does not fit next to the chat model; speaking after generation")
+            mode = VOICE_AFTER
+        else:
+            try:
+                with _pinned(worker, getattr(llm, "key", None)):  # loading TTS must not evict the chat model
+                    current["tts"] = worker.models.ensure(tts_spec, on_status=lambda msg: ctx.status("load", msg))
+            except Exception as exc:  # noqa: BLE001 - retried (and reported) after generation, as before
+                log.warning("voice turn: TTS not loaded before generation (%s); speaking after generation",
+                            type(exc).__name__)
+                mode = VOICE_AFTER
+    prefix = (_request_id(ctx) or uuid.uuid4().hex)[:8]
+    counter = itertools.count()
+
+    def synthesize(text: str) -> dict[str, Any]:
+        tts = current["tts"]
+        audio = tts.engine.synthesize(text, voice=voice_argument(payload.get("voice", 0),
+                                                                 getattr(tts, "engine_name", None)),
+                                      speed=float(payload.get("speed", 1.0)), pitch=float(payload.get("pitch", 0.0)))
+        return _keep_chunk_file(audio, prefix, next(counter))
+
+    speech = voice_mod.SpeechPipeline(synthesize, lambda chunk: ctx.emit(Event.AUDIO_CHUNK, chunk),
+                                      stop_event=ctx.stop_event, overlap=mode == VOICE_OVERLAP)
+    streaming = mode != VOICE_AFTER
+
+    def on_text(text: str) -> None:
+        ctx.emit(Event.TOKEN_STREAM, {"text": text})
+        if streaming:
+            speech.feed(text)
+
+    ctx.status("generate", "Generating…")
+    with _pinned(worker, getattr(llm, "key", None), getattr(current["tts"], "key", None)):
+        try:
+            result = llm.engine.stream_chat(messages, params, stop_event=ctx.stop_event, on_text=on_text,
+                                            system_prompt=payload.get("system_prompt") or None)
+        except BaseException:
+            speech.cancel()
+            raise
+        if streaming:
+            if ctx.stop_event.is_set():
+                speech.cancel()
+            else:
+                speech.finish()  # the last sentence, then pending overlapped chunks; raises a synthesis error
+    if ctx.stop_event.is_set():
+        raise Cancelled("The voice turn was cancelled.")
+    if not streaming:
+        ctx.status("synthesize", "Synthesizing…")
+        current["tts"] = worker.models.ensure(tts_spec, on_status=lambda msg: ctx.status("load", msg))
+        speech.feed(result.text)
+        speech.finish()
         if ctx.stop_event.is_set():
-            break
-        audio = tts.engine.synthesize(sentence, voice=int(payload.get("voice", 0)),
-                                      speed=float(payload.get("speed", 1.0)),
-                                      pitch=float(payload.get("pitch", 0.0)))
-        chunk = {"seq": index, "text": sentence, "audio_path": audio.get("audio_path"),
-                 "sampling_rate": audio.get("sampling_rate")}
-        chunks.append(chunk)
-        ctx.emit(Event.AUDIO_CHUNK, chunk)
+            raise Cancelled("The voice turn was cancelled.")
+    first_audio = speech.first_audio_at
     metrics = result.metrics()
-    metrics.update(mode="after_generation", engine=llm.engine_name, device=llm.device,
-                   tts_engine=tts.engine_name, tts_chunks=len(chunks),
+    metrics.update(voice_mode=mode,
+                   time_to_first_audio_ms=(first_audio - started) * 1000.0 if first_audio is not None else None,
+                   engine=llm.engine_name, device=llm.device, tts_engine=getattr(current["tts"], "engine_name", None),
+                   tts_chunks=len(speech.chunks),
                    real_time_factor=transcript.get("metrics", {}).get("real_time_factor"))
+    log.info("voice turn %s: %s, %d chunk(s), first audio %s ms", _request_id(ctx), mode, len(speech.chunks),
+             f"{metrics['time_to_first_audio_ms']:.0f}" if first_audio is not None else "-")
     ctx.emit(Event.RESULT, {"transcript": transcript.get("text", ""), "text": result.text,
-                            "audio_chunks": chunks, "metrics": metrics})
+                            "audio_chunks": speech.chunks, "metrics": metrics})
 
 
 def _cmd_image(worker: Worker, ctx: JobContext) -> None:
@@ -874,7 +1054,8 @@ def _cmd_rag_query(worker: Worker, ctx: JobContext) -> None:
     embedder = _embedder_for(worker, info["embedding_model"], ctx)
     t0 = time.perf_counter()
     hits = rag.query(collection, str(ctx.payload.get("query") or ""), embedder.engine,
-                     top_k=int(ctx.payload.get("top_k", 4)))
+                     top_k=int(ctx.payload.get("top_k", 4)),
+                     retrieval_mode=ctx.payload.get("retrieval_mode"))
     ctx.emit(Event.RESULT, {"hits": hits, "latency_ms": (time.perf_counter() - t0) * 1000.0})
 
 
@@ -922,12 +1103,15 @@ def _cmd_run_tool(worker: Worker, ctx: JobContext) -> None:
     name = str(ctx.payload.get("name") or "")
     arguments = ctx.payload.get("arguments") if isinstance(ctx.payload.get("arguments"), dict) else {}
     collection = str(ctx.payload.get("collection") or "") or None
+    call_id = str(ctx.payload.get("tool_call_id") or "")
     if name == "web_search" and get_settings().get("privacy.local_only", False):
-        ctx.emit(Event.RESULT, tools.ToolResult(
-            name, False, "", error="Web search is disabled in Local-only mode.").to_dict())
-        return
-    result = tools.execute_tool(name, arguments, rag=_RagToolAdapter(worker, ctx),
-                                web=_WebToolAdapter(ctx.payload), collection=collection)
+        result = tools.ToolResult(name, False, "", error="Web search is disabled in Local-only mode.")
+    else:
+        result = tools.execute_tool(name, arguments, rag=_RagToolAdapter(worker, ctx),
+                                    web=_WebToolAdapter(ctx.payload), collection=collection)
+    if call_id:  # a native tool call: announce the outcome before the terminal RESULT
+        ctx.emit(Event.TOOL_RESULT, {"id": call_id, "name": name, "ok": result.ok, "summary": result.summary,
+                                     "error": result.error})
     ctx.emit(Event.RESULT, result.to_dict())
 
 

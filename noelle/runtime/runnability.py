@@ -18,6 +18,7 @@ Verdicts:
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.metadata
 import json
 import os
@@ -51,13 +52,35 @@ _LIBRARY_ENGINES: dict[str, dict[str, str]] = {
     tasks.DETECTION: {"transformers": "transformers"},
     tasks.CLASSIFICATION: {"transformers": "transformers"},
     tasks.ASR: {"transformers": "transformers", "faster-whisper": "faster-whisper", "ctranslate2": "faster-whisper"},
-    tasks.TTS: {"transformers": "transformers", "kokoro": "kokoro"},
+    tasks.TTS: {"transformers": "transformers", "kokoro": "kokoro", "omnivoice": "omnivoice",
+                "stable-audio-3": "stable-audio"},
     tasks.DIFFUSION: {"diffusers": "diffusers"},
     tasks.EMBEDDING: {"sentence-transformers": "sentence-transformers", "transformers": "transformers",
                       "model2vec": "model2vec", "peft": "peft"},
 }
 
-# engine -> backend key reported by ``capabilities.detect_backends``
+# Config ``model_type`` values owned by a native engine, for snapshots without a ``library_name``.
+_MODEL_TYPE_ENGINES: dict[str, dict[str, str]] = {
+    tasks.TTS: {"omnivoice": "omnivoice"},
+}
+
+# Engines with their own package (not transformers/diffusers/sentence-transformers layouts).
+_NATIVE_ENGINES = ("kokoro", "faster-whisper", "model2vec", "omnivoice", "stable-audio")
+
+#: Engines that never run inside Noelle's own Python: engine -> environment profile whose interpreter
+#: the engine runs as a child process. Their availability is that environment existing.
+ISOLATED_ENGINES: dict[str, str] = {"omnivoice": "omnivoice"}
+
+#: Licence notices shown with the verdict and on the model page (engine -> text).
+LICENSE_NOTICES: dict[str, str] = {
+    "omnivoice": "License: OmniVoice's model weights are CC-BY-NC — non-commercial use only "
+                 "(the OmniVoice code is Apache-2.0).",
+    "stable-audio": "License: Stable Audio 3 is released under the Stability AI Community License and "
+                    "includes Gemma components under the Gemma Terms of Use; check stability.ai/license "
+                    "before any commercial use.",
+}
+
+# engine -> backend key reported by ``capabilities.detect_backends`` (plus the native registry)
 _ENGINE_BACKENDS = {
     "transformers": "transformers",
     "diffusers": "diffusers",
@@ -69,6 +92,8 @@ _ENGINE_BACKENDS = {
     "faster-whisper": "faster-whisper",
     "model2vec": "model2vec",
     "diffusion-single-file": "diffusion-single-file",
+    "omnivoice": "omnivoice",
+    "stable-audio": "stable-audio",
 }
 
 _MODEL_TYPE_FAMILIES = (tasks.TEXT, tasks.VISION, tasks.DETECTION, tasks.CLASSIFICATION, tasks.ASR, tasks.TTS,
@@ -115,6 +140,8 @@ class RunnabilityResult:
     reason: str = ""
     hint: str | None = None
     gated: bool = False
+    #: Licence notice the model page shows whatever the verdict (e.g. OmniVoice's CC-BY-NC weights).
+    license_notice: str | None = None
 
     @property
     def supported(self) -> bool:
@@ -124,6 +151,11 @@ class RunnabilityResult:
     def remediation(self) -> dict[str, Any] | None:
         """Machine-readable fix for the Agent Runtime (environment planning / consent / browser)."""
         if self.verdict == NEEDS_COMPONENT:
+            profile = ISOLATED_ENGINES.get(self.engine or "")
+            if profile:
+                # A dedicated environment run by the engine's bridge: the worker keeps its own environment.
+                return {"action": "install_component", "engine": self.engine, "environment": profile,
+                        "switch_worker": False}
             return {"action": "install_component", "engine": self.engine}
         if self.verdict == NEEDS_NEWER_RUNTIME:
             return {"action": "update_runtime", "package": "transformers",
@@ -150,7 +182,7 @@ class RunnabilityResult:
         return {"verdict": self.verdict, "family": self.family, "engine": self.engine, "library": self.library,
                 "model_type": self.model_type, "reason": self.reason, "hint": self.hint,
                 "gated": self.gated, "supported": self.supported, "label": self.label,
-                "remediation": self.remediation}
+                "remediation": self.remediation, "license_notice": self.license_notice}
 
 
 def _result(verdict: str, family: str | None, *, engine: str | None = None, library: str | None = None,
@@ -161,6 +193,43 @@ def _result(verdict: str, family: str | None, *, engine: str | None = None, libr
 
 def supported(verdict: str) -> bool:
     return verdict in SUPPORTED_VERDICTS
+
+
+def known_libraries() -> frozenset[str]:
+    """Every ``library_name`` some family maps to a Noelle engine (the nightly canary reports the rest)."""
+    return frozenset(library for engines in _LIBRARY_ENGINES.values() for library in engines)
+
+
+def native_engine(family: str | None, library: str | None = None, model_type: str | None = None) -> str | None:
+    """The native engine a repository needs, from its ``library_name`` or (without one) its ``model_type``."""
+    if family is None:
+        return None
+    lib = str(library).strip().lower() if library else ""
+    engine = _LIBRARY_ENGINES.get(family, {}).get(lib) if lib else None
+    if engine is None and not lib and model_type:
+        engine = _MODEL_TYPE_ENGINES.get(family, {}).get(str(model_type))
+    return engine if engine in _NATIVE_ENGINES else None
+
+
+def license_notice(engine: str | None) -> str | None:
+    return LICENSE_NOTICES.get(engine or "")
+
+
+def isolated_environment_ready(engine: str) -> bool:
+    """True when the dedicated environment of an out-of-process engine exists (checked live, not cached).
+
+    Worker facts are collected once at worker start; a freshly built environment must count without
+    restarting the worker, so this reads the environments folder directly.
+    """
+    profile = ISOLATED_ENGINES.get(engine)
+    if not profile:
+        return False
+    try:
+        from noelle.runtime import environment_manager
+
+        return environment_manager.find_profile_environment(profile) is not None
+    except Exception:  # noqa: BLE001 - an unreadable environments folder means "not installed"
+        return False
 
 
 def _normalise_names(files: Iterable[Any]) -> list[str]:
@@ -214,6 +283,19 @@ def _backend_available(engine: str | None, facts: RuntimeFacts | None, backends:
 
 def _component(engine: str, family: str | None, facts: RuntimeFacts | None, backends: Mapping[str, bool] | None,
                *, library: str | None, model_type: str | None, gated: bool) -> RunnabilityResult:
+    if engine in ISOLATED_ENGINES:
+        profile = ISOLATED_ENGINES[engine]
+        if isolated_environment_ready(engine):
+            return _result(RUNNABLE, family, engine=engine, library=library, model_type=model_type, gated=gated)
+        return _result(NEEDS_COMPONENT, family, engine=engine, library=library, model_type=model_type,
+                       reason="OmniVoice runs in its own runtime environment (its model card pins PyTorch 2.8), "
+                              "which has not been created yet." if engine == "omnivoice" else
+                              f"The '{engine}' engine runs in its own runtime environment, which has not been "
+                              "created yet.",
+                       hint=f"Use 'Fix runtime environment…' to build the isolated '{profile}' environment "
+                            f"(or run: noelle env create {profile} --profile {profile}); Noelle's own Python "
+                            "stays untouched. Then load the model again.",
+                       gated=gated)
     available = _backend_available(engine, facts, backends)
     if engine == "llama.cpp":
         detail = "the llama.cpp tools"
@@ -221,13 +303,17 @@ def _component(engine: str, family: str | None, facts: RuntimeFacts | None, back
         detail = "the MLX runtime"
     elif engine == "diffusion-single-file":
         detail = "the diffusers package"
+    elif engine == "stable-audio":
+        detail = "Stability AI's 'stable-audio-3' package"
     else:
         detail = f"the '{engine}' package"
     if available is False:
+        hint = ("Use 'Fix runtime environment…' to build a 'stable-audio' runtime environment, then load the "
+                "model again." if engine == "stable-audio" else
+                "Install the component from Noelle's component dialog, then load the model again.")
         return _result(NEEDS_COMPONENT, family, engine=engine, library=library, model_type=model_type,
                        reason=f"Loading this model needs {detail}, which is not installed in the runtime.",
-                       hint="Install the component from Noelle's component dialog, then load the model again.",
-                       gated=gated)
+                       hint=hint, gated=gated)
     return _result(RUNNABLE, family, engine=engine, library=library, model_type=model_type, gated=gated)
 
 
@@ -235,6 +321,20 @@ def assess(*, family: str | None, library: str | None = None, files: Iterable[An
            gated: bool = False, has_access: bool | None = None, facts: RuntimeFacts | None = None,
            backends: Mapping[str, bool] | None = None) -> RunnabilityResult:
     """Return one verdict for a model. ``facts`` comes from the worker (see module docstring)."""
+    result = _assess(family=family, library=library, files=files, config=config, gated=gated,
+                     has_access=has_access, facts=facts, backends=backends)
+    cfg: Mapping[str, Any] = config if isinstance(config, Mapping) else {}
+    model_type = cfg.get("model_type") if isinstance(cfg.get("model_type"), str) else None
+    notice = license_notice(result.engine) or license_notice(native_engine(family, library, model_type))
+    if notice and not result.license_notice:
+        result = dataclasses.replace(result, license_notice=notice,
+                                     hint=f"{result.hint} {notice}" if result.hint else notice)
+    return result
+
+
+def _assess(*, family: str | None, library: str | None, files: Iterable[Any], config: Any, gated: bool,
+            has_access: bool | None, facts: RuntimeFacts | None,
+            backends: Mapping[str, bool] | None) -> RunnabilityResult:
     names = _normalise_names(files)
     cfg: Mapping[str, Any] = config if isinstance(config, Mapping) else {}
     lib = str(library).strip().lower() or None if library else None
@@ -259,6 +359,9 @@ def assess(*, family: str | None, library: str | None = None, files: Iterable[An
         return _result(UNSUPPORTED_LIBRARY, family, library=lib, model_type=model_type, gated=gated,
                        reason=f"This model is published for the '{lib}' library, which Noelle has no engine for.",
                        hint="You can still download it, but Noelle cannot run it yet.")
+    if engine is None and lib is None and model_type:
+        # A snapshot registered without its library_name (e.g. OmniVoice: model_type "omnivoice").
+        engine = _MODEL_TYPE_ENGINES.get(family, {}).get(model_type)
 
     has_config = _has_config(names, cfg)
     has_gguf = _has_gguf(names)
@@ -273,7 +376,7 @@ def assess(*, family: str | None, library: str | None = None, files: Iterable[An
         return _component("mlx", family, facts, backends, library=lib, model_type=model_type, gated=gated)
     if lib == "peft":
         return _component("peft", family, facts, backends, library=lib, model_type=model_type, gated=gated)
-    if engine in ("kokoro", "faster-whisper", "model2vec"):
+    if engine in _NATIVE_ENGINES:
         if engine == "faster-whisper" and names and not any(
                 name.lower().endswith((".bin", ".ct2", ".safetensors")) for name in names):
             return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, model_type=model_type,
@@ -332,8 +435,8 @@ def assess(*, family: str | None, library: str | None = None, files: Iterable[An
                               gated=gated)
         return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, gated=gated,
                        reason="The config has no model_type, so this is not a standard transformers checkpoint.",
-                       hint="Repositories that need their own package (Kokoro, OmniVoice, Stable Audio) are not "
-                            "supported by this runtime yet.")
+                       hint="Repositories that need their own package (such as Kokoro) are recognised by their "
+                            "Hugging Face library name, which this copy does not declare.")
 
     family_types = set(facts.model_types.get(family, ())) if facts is not None else set()
     all_types = set(facts.all_model_types) if facts is not None else set()
@@ -487,6 +590,14 @@ def collect_runtime_facts() -> RuntimeFacts:
         backends = detect_backends()
     except Exception:  # noqa: BLE001
         backends = {}
+    try:
+        # Native engines the capability probe does not know yet (e.g. "stable-audio", "omnivoice").
+        from noelle.runtime.native.registry import native_backends
+
+        for key, value in native_backends().items():
+            backends.setdefault(key, value)
+    except Exception:  # noqa: BLE001 - the registry never imports engines, but must not break facts
+        pass
 
     return RuntimeFacts(versions=versions, model_types=model_types, all_model_types=tuple(sorted(all_types)),
                         backends=backends)

@@ -1,9 +1,10 @@
 """Local voice turn controller: ASR -> LLM -> sentence-level TTS, one worker job.
 
-The worker runs the whole turn on its GPU lane (``VOICE_TURN``); the shell only
-records, forwards events and queues audio playback. State is explicit so the UI can
-show Listening / Transcribing / Generating / Speaking, and barge-in cancels both
-generation and playback.
+The worker runs the whole turn on its GPU lane (``VOICE_TURN``) and sends each spoken
+sentence (``AUDIO_CHUNK``) while the answer is still being generated; the shell only
+records, forwards events and plays the chunks in ``seq`` order as they arrive. State is
+explicit so the UI can show Listening / Transcribing / Generating / Speaking, and barge-in
+cancels generation, pending synthesis and playback; events of a cancelled turn are ignored.
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ class VoiceSession(QObject):
         self._current_audio: str | None = None
         self._speaking_done = False
         self._text = ""
+        self._next_seq = 0  # the AUDIO_CHUNK to play next
+        self._early: dict[int, str | None] = {}  # chunks that arrived before an earlier one
 
     def _set_state(self, state: str) -> None:
         if state != self.state:
@@ -83,6 +86,8 @@ class VoiceSession(QObject):
         self._text = ""
         self._pending_audio = []
         self._speaking_done = False
+        self._next_seq = 0
+        self._early = {}
         self._set_state("transcribing")
         configured = self.ctx.settings.get("voice.language") or "auto"
         chosen_language = language or (configured if configured not in ("auto", "system", "") else None)
@@ -93,32 +98,64 @@ class VoiceSession(QObject):
                    "tts": {"model_id": tts, "device": "auto", "language": language},
                    "llm": dict(llm_payload)}
         handle = self.ctx.runtime.request(Command.VOICE_TURN, payload)
-        handle.event.connect(self._on_event)
-        handle.token.connect(self._on_token)
-        handle.finished.connect(self._on_finished)
-        handle.failed.connect(self._on_failed)
+        # Bind the handle into every slot: a cancelled turn's late events must not play or finish a newer one.
+        handle.event.connect(lambda event, data, h=handle: self._on_event(h, event, data))
+        handle.token.connect(lambda text, h=handle: self._on_token(h, text))
+        handle.finished.connect(lambda data, h=handle: self._on_finished(h, data))
+        handle.failed.connect(lambda data, h=handle: self._on_failed(h, data))
         self._handle = handle
         return True
 
-    def _on_event(self, event: str, payload: dict[str, Any]) -> None:
+    def _on_event(self, handle: Any, event: str, payload: dict[str, Any]) -> None:
+        if handle is not self._handle:
+            return
         if event == Event.TRANSCRIPT:
             self._set_state("generating")
             self.transcript.emit(str(payload.get("text") or ""))
         elif event == Event.AUDIO_CHUNK:
-            path = payload.get("audio_path")
-            if path and Path(path).is_file():
-                self._pending_audio.append(str(path))
-                self.audio_ready.emit(str(path))
-                self._play_next()
+            self._queue_chunk(payload)
 
-    def _on_token(self, text: str) -> None:
+    def _queue_chunk(self, payload: dict[str, Any]) -> None:
+        """Play chunks in ``seq`` order as they arrive (they stream in while the answer is generating)."""
+        path = payload.get("audio_path")
+        playable = str(path) if path and Path(str(path)).is_file() else None
+        seq = payload.get("seq")
+        if not isinstance(seq, int) or isinstance(seq, bool):
+            if playable:
+                self._enqueue(playable)
+            self._play_next()
+            return
+        if seq < self._next_seq:
+            return  # a duplicate
+        self._early[seq] = playable
+        while self._next_seq in self._early:
+            ready = self._early.pop(self._next_seq)
+            self._next_seq += 1
+            if ready:
+                self._enqueue(ready)
+        self._play_next()
+
+    def _enqueue(self, path: str) -> None:
+        self._pending_audio.append(path)
+        self.audio_ready.emit(path)
+
+    def _on_token(self, handle: Any, text: str) -> None:
+        if handle is not self._handle:
+            return
         if self.state == "transcribing":
             self._set_state("generating")
         self._text += text
         self.token.emit(text)
 
-    def _on_finished(self, payload: dict[str, Any]) -> None:
+    def _on_finished(self, handle: Any, payload: dict[str, Any]) -> None:
+        if handle is not self._handle:
+            return
         self._handle = None
+        for seq in sorted(self._early):  # a gap in the sequence must not hold back the rest
+            ready = self._early.pop(seq)
+            if ready:
+                self._enqueue(ready)
+        self._play_next()
         self._text = str(payload.get("text") or self._text)
         self._speaking_done = True
         if not self._pending_audio and self._current_audio is None:
@@ -127,8 +164,11 @@ class VoiceSession(QObject):
             self._set_state("speaking")
         self.finished.emit(payload)
 
-    def _on_failed(self, payload: dict[str, Any]) -> None:
+    def _on_failed(self, handle: Any, payload: dict[str, Any]) -> None:
+        if handle is not self._handle:
+            return
         self._handle = None
+        self._early = {}
         self._set_state("idle")
         self.failed.emit(payload)
 
@@ -161,6 +201,8 @@ class VoiceSession(QObject):
                 self._play_next()
             elif self._speaking_done:
                 self._set_state("idle")
+            elif self._handle is not None:
+                self._set_state("generating")  # spoke everything so far; the answer is still coming
 
     def _on_playback_state(self, state: Any) -> None:
         from PySide6.QtMultimedia import QMediaPlayer
@@ -180,6 +222,7 @@ class VoiceSession(QObject):
             self._handle.cancel()
             self._handle = None
         self._pending_audio = []
+        self._early = {}
         self._speaking_done = False
         if self._player is not None:
             self._player.stop()

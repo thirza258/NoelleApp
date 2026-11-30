@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import logging
 
+from noelle.providers.anthropic_provider import AnthropicProvider
 from noelle.providers.base import AIProvider, Modality
+from noelle.providers.gemini_provider import GeminiProvider
 from noelle.providers.local_provider import LocalProvider
 from noelle.providers.openai_provider import OpenAIProvider
 from noelle.providers.openrouter_provider import OpenRouterProvider
@@ -42,6 +44,10 @@ def ensure_default_providers() -> None:
         register_provider(OpenAIProvider())
     if "openrouter" not in _registry:
         register_provider(OpenRouterProvider())
+    if "anthropic" not in _registry:
+        register_provider(AnthropicProvider())
+    if "gemini" not in _registry:
+        register_provider(GeminiProvider())
 
 
 def get_capability_matrix() -> dict[str, dict[str, bool]]:

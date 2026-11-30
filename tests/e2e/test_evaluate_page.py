@@ -27,7 +27,7 @@ class FakeHandle(QObject):
 
 
 def fake_eval(payload: dict[str, Any], handle: FakeHandle) -> None:
-    """Answer like the worker: model 1 answers correctly, model 2 always says 0."""
+    """Answer like the worker: model 1 (transformers) answers correctly, model 2 (llama.cpp) always says 0."""
     from noelle.runtime import evaluation
 
     cases = [evaluation.EvalCase.from_dict(c, i) for i, c in enumerate(payload["cases"])]
@@ -41,7 +41,9 @@ def fake_eval(payload: dict[str, Any], handle: FakeHandle) -> None:
             row = {"view": view, "case_id": case.id, "prompt": case.display_prompt(), "expected": case.expected,
                    "output": output, "score": score.score, "passed": score.passed, "detail": score.detail,
                    "ttft_ms": 100.0 * view, "tokens_per_second": 40.0 / view, "completion_tokens": 3,
-                   "latency_ms": 300.0, "tags": [], "error": None}
+                   "latency_ms": 300.0, "tags": [], "error": None,
+                   "perplexity": 12.5 if view == 1 else None,  # llama.cpp runs are not measured
+                   "hallucination": evaluation.check_hallucination(case, output)}
             rows.append(row)
             done += 1
             handle.event.emit("PROGRESS", {"current": done, "total": total, "view": view,
@@ -150,3 +152,36 @@ def test_invalid_dataset_is_reported(page: Any, tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
     assert not page.add_dataset_file(str(bad))
     assert shown and "line 1" in shown[0]
+
+
+def test_quality_metrics_in_tables_matrix_and_reports(page: Any, qtbot: Any) -> None:
+    page.set_checked(["org/alpha-1B", "org/beta-1B"])
+    page.select_dataset("builtin:reasoning-math")
+    page.run_btn.click()
+    qtbot.waitUntil(lambda: page.experiment is not None, timeout=5000)
+    headers = [page.leaderboard.horizontalHeaderItem(c).text() for c in range(page.leaderboard.columnCount())]
+    perplexity, hallucination = headers.index("Perplexity"), headers.index("Hallucination (heuristic)")
+    assert "heuristic" in page.leaderboard.horizontalHeaderItem(hallucination).toolTip().lower()
+    assert page.leaderboard.item(0, perplexity).text() == "12.50"
+    assert page.leaderboard.item(1, perplexity).text() == "not measured"
+    assert page.leaderboard.item(0, hallucination).text() == "0.0% (0/10)"
+    assert page.leaderboard.item(1, hallucination).text() == "100.0% (10/10)"  # "0" appears in no prompt
+    assert page.leaderboard.item(0, headers.index("Status")).text() == "finished"
+
+    page.leaderboard.selectRow(1)
+    case_headers = [page.cases.horizontalHeaderItem(c).text() for c in range(page.cases.columnCount())]
+    flagged = page.cases.item(0, case_headers.index("Unsupported (heuristic)")).text()
+    assert flagged == "0 (number)"  # stored cases have no quality columns: read from the run summary
+
+    page.tabs.setCurrentIndex(2)
+    matrix_headers = [page.matrix.horizontalHeaderItem(c).text() for c in range(page.matrix.columnCount())]
+    values = {page.matrix.item(r, 0).text(): page.matrix.item(r, matrix_headers.index("Perplexity")).text()
+              for r in range(page.matrix.rowCount())}
+    first = page.sent[0]["payload"]["models"][0]["model_id"]
+    assert values[first] == "12.50" and sorted(values.values()) == ["12.50", "not measured"]
+
+    markdown = page.report_text("md")
+    assert "| Model |" in markdown and markdown.count("## Quality metrics") == 1
+    assert "Hallucination rate (heuristic)" in markdown and "12.50" in markdown and "0 (number)" in markdown
+    report = page.report_text("json")
+    assert '"perplexity": 12.5' in report and '"hallucination_rate": 1.0' in report

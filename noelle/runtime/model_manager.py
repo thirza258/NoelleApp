@@ -70,12 +70,16 @@ class ModelSpec:
     language: str | None = None
     speculative: dict[str, Any] = field(default_factory=dict)
     force: bool = False
+    #: Per-request engine options from the payload's ``extras`` (e.g. Stable Audio's ``duration``,
+    #: OmniVoice's ``ref_audio``/``ref_text``/``instruct``). Not part of the cache key.
+    extras: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_payload(cls, data: dict[str, Any]) -> ModelSpec:
         model_id = data.get("model_id") or data.get("model")
         if not isinstance(model_id, str) or not model_id.strip():
             raise BadRequest("model_id is required")
+        extras = data.get("extras")
         return cls(
             model_id=model_id.strip(),
             task=str(data.get("task") or "text-generation"),
@@ -91,6 +95,7 @@ class ModelSpec:
             language=data.get("language") or data.get("voice_language") or None,
             speculative=dict(data.get("speculative") or {}),
             force=bool(data.get("force", False)),
+            extras=dict(extras) if isinstance(extras, dict) else {},
         )
 
     @property
@@ -257,7 +262,9 @@ class ModelManager:
             if loaded is not None:
                 self._models.move_to_end(key)
                 loaded.last_used = time.time()
-                return loaded
+        if loaded is not None:
+            _deliver_request_extras(loaded.engine, spec)
+            return loaded
         source = self.resolve_source(spec)
         estimate = self.estimate_bytes(spec, source, device)
         budget = devices.memory_budget(device, self.memory_override_gb, self.headroom)
@@ -304,6 +311,7 @@ class ModelManager:
         log.info("loaded %s in %.0f ms using %s (%s)", spec.model_id, load_ms, engine_name,
                  format_bytes(loaded.memory_bytes))
         self._changed()
+        _deliver_request_extras(engine, spec)
         return loaded
 
     def make_room(self, needed: int, usable: int, keep: set[str] | None = None) -> list[str]:
@@ -329,6 +337,7 @@ class ModelManager:
             return False
         log.info("unloading %s (%s on %s)", loaded.spec.model_id, loaded.engine_name, loaded.device)
         device = loaded.device
+        release = None
         try:
             release = getattr(loaded.engine, "release", None)
             if release:
@@ -336,6 +345,7 @@ class ModelManager:
         except Exception:  # noqa: BLE001 - the model is already gone; a faulty release must not wedge the lane
             log.warning("Releasing %s raised; the model was unloaded anyway.", key, exc_info=True)
         finally:
+            release = None  # the bound method keeps the engine alive through the flush's gc otherwise
             loaded.engine = None
             del loaded
             devices.empty_cache(device)
@@ -376,7 +386,7 @@ class ModelManager:
         return int(snap.get("allocated") or 0)
 
     def _load_engine(self, spec: ModelSpec, source: str, device: str) -> tuple[Any, str]:
-        self._check_runnability(spec, source)
+        verdict = self._check_runnability(spec, source)
         family = spec.family
         trc, rev = spec.trust_remote_code, spec.revision
         if family == tasks.TEXT:
@@ -413,6 +423,19 @@ class ModelManager:
                 from noelle.runtime.native import KokoroEngine
 
                 return KokoroEngine.load(source, device=device, language=spec.language or "en"), "kokoro"
+            # The runnability verdict is the single source of truth for native engines: it also
+            # recognises snapshots without a library_name (OmniVoice by its config model_type).
+            native = getattr(verdict, "engine", None)
+            if native == "omnivoice":
+                from noelle.runtime.native import OmniVoiceEngine
+
+                return OmniVoiceEngine.load(source, device=device, precision=spec.precision,
+                                            model_id=spec.model_id), "omnivoice"
+            if native == "stable-audio":
+                from noelle.runtime.native import StableAudioEngine
+
+                return StableAudioEngine.load(source, device=device, precision=spec.precision,
+                                              model_id=spec.model_id), "stable-audio"
             return TtsEngine.load(source, device=device, precision=spec.precision,
                                   trust_remote_code=trc), "transformers-tts"
         if family == tasks.DIFFUSION:
@@ -432,8 +455,11 @@ class ModelManager:
         raise BadRequest(f"No engine for task family '{family}' (rev={rev})")
 
     @staticmethod
-    def _check_runnability(spec: ModelSpec, source: str) -> None:
-        """Refuse a checkpoint Noelle has no engine for, before importing any heavy library."""
+    def _check_runnability(spec: ModelSpec, source: str) -> runnability.RunnabilityResult:
+        """Refuse a checkpoint Noelle has no engine for, before importing any heavy library.
+
+        Returns the verdict so the loader dispatches on the same engine the check chose.
+        """
         root = Path(source)
         if spec.gguf_file:
             # Ollama stores GGUF blobs without an extension; the extension is not what makes
@@ -469,6 +495,7 @@ class ModelManager:
         if verdict.verdict == runnability.GATED_NO_ACCESS:
             raise Gated(verdict.reason or f"Access to {spec.model_id} has not been approved.",
                         hint=verdict.hint, **extra)
+        return verdict
 
     @staticmethod
     def _load_gguf(spec: ModelSpec, source: str, device: str) -> tuple[Any, str]:
@@ -488,6 +515,21 @@ class ModelManager:
                                     hint="Noelle can download them for you after you approve it.",
                                     component=COMPONENT)
         return LlamaServerEngine.load(gguf_path, device=device, binary=str(server)), "llama_server"
+
+
+def _deliver_request_extras(engine: Any, spec: ModelSpec) -> None:
+    """Hand the payload's ``extras`` to engines that take per-request options.
+
+    The worker's speech command passes only text/voice/speed/pitch to ``synthesize``; it runs
+    ``ensure`` right before every call on the single GPU lane, so the options of the current request
+    travel here. An explicit ``extras=`` argument to ``synthesize`` still wins.
+    """
+    setter = getattr(engine, "set_request_extras", None)
+    if callable(setter):
+        try:
+            setter(dict(spec.extras))
+        except Exception:  # noqa: BLE001 - options are best effort; the request itself still runs
+            log.warning("Could not pass request options to %s", spec.model_id, exc_info=True)
 
 
 def _scrub_source(message: str, source: str, model_id: str) -> str:

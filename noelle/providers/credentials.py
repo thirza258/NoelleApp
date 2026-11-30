@@ -1,4 +1,4 @@
-"""Secure credential store for AI providers (OpenAI, OpenRouter, Gemini, etc.).
+"""Secure credential store for AI providers (OpenAI, OpenRouter, Anthropic, Gemini, etc.).
 
 Stores keys in the operating system credential manager (Keychain on macOS,
 Windows Credential Manager on Windows, Secret Service/DBus on Linux) via ``keyring``.
@@ -18,9 +18,24 @@ KEYRING_SERVICE = "noelle.providers"
 _memory_keys: dict[str, str] = {}
 
 
+# Providers whose keys are also commonly exported under another name (checked in order).
+_ENV_VAR_ALIASES: dict[str, tuple[str, ...]] = {
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+}
+
+
 def _env_var_name(provider_id: str) -> str:
     cleaned = provider_id.upper().replace("-", "_").replace(".", "_")
     return f"{cleaned}_API_KEY"
+
+
+def env_var_names(provider_id: str) -> tuple[str, ...]:
+    """Environment variables consulted for ``provider_id``, highest priority first.
+
+    ``anthropic`` reads ``ANTHROPIC_API_KEY``; ``gemini`` reads ``GEMINI_API_KEY`` and then
+    ``GOOGLE_API_KEY``; every other provider reads ``<PROVIDER>_API_KEY``.
+    """
+    return _ENV_VAR_ALIASES.get(provider_id, (_env_var_name(provider_id),))
 
 
 def get_api_key(provider_id: str) -> str | None:
@@ -28,17 +43,18 @@ def get_api_key(provider_id: str) -> str | None:
 
     Checks:
     1. OS credential store via keyring
-    2. Environment variable (e.g. ``OPENAI_API_KEY``, ``OPENROUTER_API_KEY``)
+    2. Environment variable (e.g. ``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, ``GEMINI_API_KEY``
+       with ``GOOGLE_API_KEY`` as fallback; see :func:`env_var_names`)
     3. In-memory fallback
     """
     if provider_id in _memory_keys:
         return _memory_keys[provider_id]
 
     # Check environment variable first for rapid headless execution / CI
-    env_name = _env_var_name(provider_id)
-    env_val = os.environ.get(env_name)
-    if env_val and env_val.strip():
-        return env_val.strip()
+    for env_name in env_var_names(provider_id):
+        env_val = os.environ.get(env_name)
+        if env_val and env_val.strip():
+            return env_val.strip()
 
     try:
         import keyring

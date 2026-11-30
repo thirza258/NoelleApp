@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from noelle import __version__
-from noelle.training.config import ConfigError, TrainingConfig
+from noelle.training.config import ConfigError, TrainingConfig, mlx_supported
 from noelle.training.dataset import PreparedDataset, prepare_dataset
+from noelle.training.distributed import distributed_context, should_stop
 
 log = logging.getLogger("noelle.training")
 
@@ -50,8 +51,14 @@ def dependency_report() -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         bitsandbytes = False
     versions["bitsandbytes"] = "installed" if bitsandbytes else None
+    # MLX packages are reported for the MLX backend only; they never count as missing here.
+    for distribution in ("mlx", "mlx-lm"):
+        try:
+            versions[distribution] = importlib.metadata.version(distribution)
+        except Exception:  # noqa: BLE001 - not installed (or not Apple Silicon)
+            versions[distribution] = None
     return {"versions": versions, "missing": missing, "bitsandbytes": bitsandbytes,
-            "compatible": not missing}
+            "compatible": not missing, "apple_silicon": mlx_supported()}
 
 
 def _versions() -> dict[str, Any]:
@@ -85,7 +92,8 @@ def _prepare(config: TrainingConfig, emit: Emit, *, tokenizer: Any = None) -> Pr
                                max_seq_length=config.dataset.max_seq_length,
                                validation_ratio=config.dataset.validation_ratio, dedupe=config.dataset.dedupe,
                                drop_invalid=config.dataset.drop_invalid, trim_long=config.dataset.trim_long,
-                               seed=config.seed)
+                               seed=config.seed, mode=config.mode if config.is_preference else "sft",
+                               max_prompt_length=config.preference.max_prompt_length)
     emit({"type": "training.dataset", "report": _report_dict(prepared.report)})
     return prepared
 
@@ -134,7 +142,7 @@ def _require_dependencies(config: TrainingConfig, run_id: str, store: Any, emit:
     report = dependency_report()
     required = ["torch", "transformers", "datasets", "accelerate", "peft", "trl"]
     missing = [name for name in required if not report["versions"].get(name)]
-    if config.mode == "qlora":
+    if config.uses_qlora:
         if not report["bitsandbytes"]:
             emit({"type": "training.error", "code": "DEPENDENCY_MISSING",
                   "message": "QLoRA needs bitsandbytes with an NVIDIA CUDA GPU.",
@@ -165,10 +173,43 @@ def _abort_if_stopped(stop_event: Any, run_id: str, store: Any, emit: Emit) -> b
     return True
 
 
+def _param_count(config: TrainingConfig) -> int | None:
+    try:
+        from noelle.app.services.library_import import count_safetensors_params
+        from noelle.runtime.hub_cache import cached_snapshot_path
+
+        snapshot = (Path(config.model.local_path) if config.model.local_path
+                    else cached_snapshot_path(config.model.id, config.model.revision))
+        if snapshot is not None:
+            return count_safetensors_params(Path(snapshot))
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
+def _final_evaluation(trainer: Any, run_id: str, emit: Emit) -> dict[str, Any]:
+    """Validation loss after training (auto-tune ranks trials by it). Never fails a finished run."""
+    try:
+        metrics = trainer.evaluate()
+    except Exception as exc:  # noqa: BLE001 - the trained model is already saved
+        emit({"type": "training.warning", "message": f"Final evaluation was skipped: {exc}"})
+        return {}
+    result = {key: float(value) for key, value in (metrics or {}).items()
+              if key.startswith("eval_") and isinstance(value, (int, float))}
+    emit({"type": "training.eval", "run_id": run_id, "eval_loss": result.get("eval_loss"), "metrics": result})
+    return result
+
+
 def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
                  stop_event: Any) -> dict[str, Any]:
     """Run one training job. Emits JSON-serialisable events; returns the final manifest."""
     config.validate()
+    if config.backend == "mlx":
+        # MLX needs neither TRL nor datasets: dispatch before the Transformers dependency check.
+        from noelle.training.mlx_backend import run_mlx_training
+
+        return run_mlx_training(config, run_id, store, emit, stop_event)
+    dist = distributed_context()
     store.update(run_id, status="preparing", started_at=time.time())
     emit({"type": "training.started", "run_id": run_id, "mode": config.mode})
     _require_dependencies(config, run_id, store, emit)
@@ -188,17 +229,21 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
     if getattr(tokenizer, "pad_token", None) is None:
         tokenizer.pad_token = tokenizer.eos_token
     emit({"type": "training.preparing", "stage": "tokenizer"})
-    if _abort_if_stopped(stop_event, run_id, store, emit):
+    if not dist.distributed and _abort_if_stopped(stop_event, run_id, store, emit):
         return {"run_id": run_id, "status": "stopped"}
 
-    # 2. Dataset pipeline (artifacts stay inside the run folder).
-    config.dataset.prepared_dir = str(store.dataset_dir(run_id))
+    # 2. Dataset pipeline (artifacts stay inside the run folder). DDP ranks other than 0 prepare
+    #    their own identical copy (same seed) instead of racing on rank 0's files.
+    dataset_dir = store.dataset_dir(run_id)
+    config.dataset.prepared_dir = str(dataset_dir if dist.is_main else dataset_dir / f"rank-{dist.rank}")
     prepared = _prepare(config, emit, tokenizer=tokenizer)
     store.update(run_id, dataset_sha=prepared.report.sha256, status="preparing")
-    if _abort_if_stopped(stop_event, run_id, store, emit):
+    if not dist.distributed and _abort_if_stopped(stop_event, run_id, store, emit):
         return {"run_id": run_id, "status": "stopped"}
     train_rows = _load_rows(prepared.train_path)
     validation_rows = _load_rows(prepared.validation_path)
+    if config.params.eval_samples:
+        validation_rows = validation_rows[: config.params.eval_samples]
     if not train_rows:
         emit({"type": "training.error", "code": "EMPTY_DATASET", "message": "The training split is empty."})
         store.update(run_id, status="failed", error="Empty training split.", finished_at=time.time())
@@ -211,23 +256,13 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
     from noelle.training.config import estimate_plan as plan_fn
 
     hardware = hardware_info()
-    param_count = None
-    try:
-        from noelle.app.services.library_import import count_safetensors_params
-        from noelle.runtime.hub_cache import cached_snapshot_path
-
-        snapshot = (Path(config.model.local_path) if config.model.local_path
-                    else cached_snapshot_path(config.model.id, config.model.revision))
-        if snapshot is not None:
-            param_count = count_safetensors_params(Path(snapshot))
-    except Exception:  # noqa: BLE001
-        param_count = None
-    plan = plan_fn(config, hardware, param_count=param_count, dataset_samples=samples, dataset_avg_tokens=avg_tokens)
+    plan = plan_fn(config, hardware, param_count=_param_count(config), dataset_samples=samples,
+                   dataset_avg_tokens=avg_tokens)
     emit({"type": "training.plan", "plan": plan.to_dict()})
     if plan.risk == "UNSUPPORTED":
         emit({"type": "training.warning", "message": "The plan is estimated to exceed available memory.",
               "plan": plan.to_dict()})
-    if _abort_if_stopped(stop_event, run_id, store, emit):
+    if not dist.distributed and _abort_if_stopped(stop_event, run_id, store, emit):
         return {"run_id": run_id, "status": "stopped"}
 
     # 4. Training dependencies were verified before any model or network access.
@@ -235,13 +270,26 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import AutoModelForCausalLM, BitsAndBytesConfig, TrainerCallback, TrainingArguments
-    from trl import SFTTrainer
 
-    if config.mode == "qlora" and not torch.cuda.is_available():
+    if config.uses_qlora and not torch.cuda.is_available():
         message = "QLoRA needs an NVIDIA CUDA GPU; bitsandbytes 4-bit training is not available here."
         emit({"type": "training.error", "code": "QLORA_DEVICE", "message": message})
         store.update(run_id, status="failed", error=message, finished_at=time.time())
         raise ConfigError([message])
+
+    trl_classes: tuple[Any, Any] | None = None
+    if config.is_preference:
+        from noelle.training import preference
+
+        try:
+            trl_classes = preference.resolve_trl_classes(config.mode)
+        except preference.PreferenceTrainerMissing as exc:
+            versions = dependency_report()["versions"]
+            message = f"{exc} Update TRL in the training environment."
+            emit({"type": "training.error", "code": "DEPENDENCY_MISSING", "message": message, "missing": ["trl"],
+                  "versions": versions})
+            store.update(run_id, status="failed", error=message, finished_at=time.time())
+            raise TrainingDependencyError(["trl"], versions) from exc
 
     source = config.model.local_path or config.model.id
     common: dict[str, Any] = {"trust_remote_code": config.model.trust_remote_code}
@@ -252,10 +300,15 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
         dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     if plan.precision == "fp32":
         dtype = torch.float32
-    model_kwargs: dict[str, Any] = {**common, "device_map": "auto" if hardware.cuda else None}
-    if model_kwargs["device_map"] is None:
-        model_kwargs.pop("device_map")
-    if config.mode == "qlora":
+    if dist.distributed:
+        # One full replica per rank on its own GPU; "auto" would shard every rank across all GPUs.
+        device_map: Any = {"": dist.local_rank} if torch.cuda.is_available() else None
+    else:
+        device_map = "auto" if hardware.cuda else None
+    model_kwargs: dict[str, Any] = {**common}
+    if device_map is not None:
+        model_kwargs["device_map"] = device_map
+    if config.uses_qlora:
         model_kwargs["quantization_config"] = BitsAndBytesConfig(
             load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
             bnb_4bit_compute_dtype=dtype)
@@ -263,14 +316,14 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
         model_kwargs["torch_dtype"] = dtype
     emit({"type": "training.preparing", "stage": "model"})
     model = AutoModelForCausalLM.from_pretrained(source, **model_kwargs)
-    if config.mode == "qlora":
+    if config.uses_qlora:
         model = prepare_model_for_kbit_training(
             model, use_gradient_checkpointing=config.params.gradient_checkpointing)
     elif config.params.gradient_checkpointing and hasattr(model, "gradient_checkpointing_enable"):
         model.gradient_checkpointing_enable()
 
     peft_config = None
-    if config.mode in ("lora", "qlora"):
+    if config.uses_lora:
         targets, used_fallback = _lora_targets(model, config.lora.target_modules)
         if not targets:
             emit({"type": "training.error", "code": "LORA_TARGETS",
@@ -291,13 +344,27 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
         if config.params.gradient_checkpointing and hasattr(model, "enable_input_require_grads"):
             model.enable_input_require_grads()
 
-    train_dataset = _conversation_dataset(train_rows)
-    eval_dataset = _conversation_dataset(validation_rows) if validation_rows else None
+    ref_model = None
+    if config.is_preference:
+        if not config.uses_lora:
+            # Adapters reuse the base with the adapter disabled; full weights need a frozen copy.
+            emit({"type": "training.preparing", "stage": "reference model"})
+            ref_model = preference.load_reference_model(AutoModelForCausalLM, source, model_kwargs)
+        train_dataset, flattened = preference.build_preference_dataset(train_rows, config.mode, tokenizer)
+        eval_dataset = (preference.build_preference_dataset(validation_rows, config.mode, tokenizer)[0]
+                        if validation_rows else None)
+        if flattened:
+            emit({"type": "training.warning",
+                  "message": "Chat-format pairs were rendered as plain text (mixed formats or no chat template)."})
+    else:
+        train_dataset = _conversation_dataset(train_rows)
+        eval_dataset = _conversation_dataset(validation_rows) if validation_rows else None
 
     output_dir = str(store.run_dir(run_id))
     args_kwargs: dict[str, Any] = {
         "output_dir": output_dir, "num_train_epochs": config.params.epochs,
         "per_device_train_batch_size": config.params.batch_size,
+        "per_device_eval_batch_size": config.params.batch_size,
         "gradient_accumulation_steps": config.params.gradient_accumulation_steps,
         "learning_rate": config.params.learning_rate,
         "weight_decay": config.params.weight_decay, "lr_scheduler_type": config.params.scheduler,
@@ -307,7 +374,16 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
         "fp16": dtype == torch.float16, "bf16": dtype == torch.bfloat16,
         "gradient_checkpointing": config.params.gradient_checkpointing,
     }
-    accepted = set(inspect.signature(TrainingArguments.__init__).parameters)
+    if config.params.max_steps > 0:
+        args_kwargs["max_steps"] = config.params.max_steps
+    if config.trial:
+        args_kwargs["save_strategy"] = "no"  # trials are scored, never checkpointed (not even at max_steps)
+    if dist.distributed:
+        args_kwargs["ddp_find_unused_parameters"] = False
+        if config.params.gradient_checkpointing:
+            args_kwargs["gradient_checkpointing_kwargs"] = {"use_reentrant": False}
+    args_class = trl_classes[1] if trl_classes else TrainingArguments
+    accepted = set(inspect.signature(args_class.__init__).parameters)
     if "warmup_ratio" in accepted:
         args_kwargs["warmup_ratio"] = config.params.warmup_ratio
     elif "warmup_steps" in accepted:
@@ -316,18 +392,22 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
     args_kwargs = {key: value for key, value in args_kwargs.items() if key in accepted}
     optimizer = config.params.optimizer
     if optimizer == "auto":
-        optimizer = "paged_adamw_8bit" if config.mode == "qlora" else "adamw_torch"
+        optimizer = "paged_adamw_8bit" if config.uses_qlora else "adamw_torch"
     args_kwargs["optim"] = optimizer
-    try:
-        training_args = TrainingArguments(**args_kwargs)
-    except TypeError as exc:
-        emit({"type": "training.error", "code": "TRAINING_ARGS",
-              "message": f"This Transformers version rejected a training argument: {exc}"})
-        raise
-    if hasattr(training_args, "max_length"):
-        training_args.max_length = config.dataset.max_seq_length
+    training_args = None
+    if trl_classes is None:
+        try:
+            training_args = TrainingArguments(**args_kwargs)
+        except TypeError as exc:
+            emit({"type": "training.error", "code": "TRAINING_ARGS",
+                  "message": f"This Transformers version rejected a training argument: {exc}"})
+            raise
+        if hasattr(training_args, "max_length"):
+            training_args.max_length = config.dataset.max_seq_length
 
     class ProgressCallback(TrainerCallback):
+        stop_seen = False
+
         def on_log(self, args, state, control, logs=None, **kwargs):  # type: ignore[no-untyped-def]
             logs = logs or {}
             payload = {"step": state.global_step, "total_steps": state.max_steps,
@@ -335,14 +415,22 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
                        "learning_rate": logs.get("learning_rate"),
                        "tokens_per_second": logs.get("train_tokens_per_second"),
                        "gpu_memory_mb": logs.get("gpu_memory_mb") or _gpu_memory_mb()}
+            if isinstance(logs.get("eval_loss"), (int, float)):
+                payload["eval_loss"] = logs["eval_loss"]
+            if trl_classes is not None:
+                payload.update(preference.reward_metrics(logs))
             store.add_metric(run_id, payload)
             emit({"type": "training.progress", "run_id": run_id, **payload})
 
         def on_step_end(self, args, state, control, **kwargs):  # type: ignore[no-untyped-def]
-            if stop_event.is_set():
+            # Every DDP rank calls this each step, so the all-reduce inside should_stop() is safe.
+            if should_stop(stop_event, dist.world_size):
                 control.should_training_stop = True
-                control.should_save = True
-                emit({"type": "training.warning", "message": "Stop requested; saving a checkpoint at the next step."})
+                control.should_save = not config.trial
+                if not self.stop_seen:
+                    self.stop_seen = True
+                    emit({"type": "training.warning",
+                          "message": "Stop requested; saving a checkpoint at the next step."})
 
         def on_save(self, args, state, control, **kwargs):  # type: ignore[no-untyped-def]
             folder = Path(args.output_dir) / f"checkpoint-{state.global_step}"
@@ -352,8 +440,24 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
                 emit({"type": "training.checkpoint", "path": str(folder), "step": state.global_step,
                       "size_bytes": size})
 
-    trainer = _build_sft_trainer(SFTTrainer, model, training_args, train_dataset, eval_dataset, None,
-                                 tokenizer, config.dataset.max_seq_length, ProgressCallback)
+    progress = ProgressCallback()
+    if trl_classes is not None:
+        try:
+            trainer, dropped = preference.build_preference_trainer(
+                trl_classes[0], trl_classes[1], config=config, model=model, ref_model=ref_model,
+                args_kwargs=args_kwargs, train_dataset=train_dataset, eval_dataset=eval_dataset,
+                tokenizer=tokenizer, callbacks=[progress])
+        except (TypeError, ValueError) as exc:
+            message = f"This TRL version rejected a {config.mode.upper()} argument: {exc}"
+            emit({"type": "training.error", "code": "TRAINING_ARGS", "message": message})
+            store.update(run_id, status="failed", error=message, finished_at=time.time())
+            raise
+        if dropped:
+            emit({"type": "training.warning",
+                  "message": "This TRL version ignores these options: " + ", ".join(dropped)})
+    else:
+        trainer = _build_sft_trainer(_sft_trainer_class(), model, training_args, train_dataset, eval_dataset, None,
+                                     tokenizer, config.dataset.max_seq_length, lambda: progress)
     store.update(run_id, status="training", pid=os.getpid())
     resume = config.resume_from or None
     if resume and not Path(resume).exists():
@@ -372,33 +476,47 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
         store.update(run_id, status="oom" if oom else "failed", error=message, finished_at=time.time())
         _release(model)
         raise
+    stopped = progress.stop_seen or _stop_requested(stop_event)
     final = store.final_dir(run_id)
-    final.mkdir(parents=True, exist_ok=True)
-    trainer.save_model(str(final))
-    tokenizer.save_pretrained(str(final))
-    stopped = stop_event.is_set()
+    output: str | None = None
+    if not config.trial:  # auto-tune trials are scored, never kept
+        final.mkdir(parents=True, exist_ok=True)
+        trainer.save_model(str(final))
+        if dist.is_main:
+            tokenizer.save_pretrained(str(final))
+        output = str(final)
+    evaluation = _final_evaluation(trainer, run_id, emit) if eval_dataset is not None and not stopped else {}
     manifest = {
-        "run_id": run_id, "status": "stopped" if stopped else "completed", "config": config.to_dict(),
+        "run_id": run_id, "status": "stopped" if stopped else "completed", "backend": "transformers",
+        "config": config.to_dict(),
         "dataset": {"path": config.dataset.path, "sha256": prepared.report.sha256,
                     "train_rows": len(train_rows), "validation_rows": len(validation_rows),
                     "report": _report_dict(prepared.report)},
         "plan": plan.to_dict(), "versions": _versions(), "hardware": _hardware_dict(hardware),
-        "output": str(final), "checkpoints": [str(item["path"]) for item in store.checkpoints(run_id)],
-        "finished_at": time.time(),
+        "output": output, "checkpoints": [str(item["path"]) for item in store.checkpoints(run_id)],
+        "eval": evaluation, "world_size": dist.world_size, "trial": config.trial, "finished_at": time.time(),
     }
-    (store.run_dir(run_id) / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str),
-                                                        encoding="utf-8")
+    if dist.is_main:
+        (store.run_dir(run_id) / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str),
+                                                            encoding="utf-8")
+    del ref_model
     if stopped:
-        store.update(run_id, status="stopped", output_path=str(final),
+        store.update(run_id, status="stopped", output_path=output,
                      manifest_json=json.dumps(manifest, default=str), finished_at=time.time())
-        emit({"type": "training.stopped", "run_id": run_id, "output_path": str(final), "manifest": manifest})
+        emit({"type": "training.stopped", "run_id": run_id, "output_path": output, "manifest": manifest})
         _release(model)
         return manifest
-    store.update(run_id, status="completed", output_path=str(final), manifest_json=json.dumps(manifest, default=str),
+    store.update(run_id, status="completed", output_path=output, manifest_json=json.dumps(manifest, default=str),
                  finished_at=time.time())
-    emit({"type": "training.completed", "run_id": run_id, "output_path": str(final), "manifest": manifest})
+    emit({"type": "training.completed", "run_id": run_id, "output_path": output, "manifest": manifest})
     _release(model)
     return manifest
+
+
+def _sft_trainer_class() -> Any:
+    from trl import SFTTrainer
+
+    return SFTTrainer
 
 
 def _build_sft_trainer(trainer_class: Any, model: Any, training_args: Any, train_dataset: Any,

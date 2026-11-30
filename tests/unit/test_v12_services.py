@@ -85,11 +85,11 @@ def test_router_heuristics_and_fallbacks() -> None:
     assert router.resolve("auto", [{"role": "user", "content": "solve this integral step by step"}]).model_id == \
         "deepseek/deepseek-r1"
     long = "word " * 70_000
-    assert router.resolve("auto", [{"role": "user", "content": long}]).model_id == "google/gemini-pro-1.5"
+    assert router.resolve("auto", [{"role": "user", "content": long}]).model_id == "google/gemini-4-hydrogen"
     image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]
-    assert router.resolve("auto", image).model_id == "anthropic/claude-3.5-sonnet"
+    assert router.resolve("auto", image).model_id == "anthropic/claude-opus-5.5"
     fast = router.resolve("frontier-fast", [])
-    assert fast.model_id == "anthropic/claude-3.5-haiku"
+    assert fast.model_id == "anthropic/claude-haiku-5.5"
     assert any(provider == "local" for provider, _model in fast.chain())
     chain = fast.chain()
     assert router.next_fallback(fast, chain[0]) == (chain[1] if len(chain) > 1 else None)

@@ -35,6 +35,14 @@ class TelemetryRecord:
     network_transfer_ms: float = 0.0
     compute_ms: float = 0.0
     peak_memory_mb: float = 0.0
+    # Local power accounting (noelle.runtime.power): energy drawn while the node ran, the mean
+    # power over that span and how it was obtained ("measured", "estimated" or "" when unknown).
+    energy_wh: float = 0.0
+    power_w: float = 0.0
+    power_source: str = ""
+    # False when the provider could not price the call (unpublished model price): ``cost_usd`` is then
+    # a lower bound and reports must say "unknown" instead of treating it as $0.
+    cost_known: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +56,10 @@ class TelemetryRecord:
             "audio_duration_s": round(self.audio_duration_s, 2),
             "network_transfer_ms": round(self.network_transfer_ms, 2),
             "compute_ms": round(self.compute_ms, 2),
+            "energy_wh": round(self.energy_wh, 6),
+            "power_w": round(self.power_w, 2),
+            "power_source": self.power_source,
+            "cost_known": self.cost_known,
         }
 
 

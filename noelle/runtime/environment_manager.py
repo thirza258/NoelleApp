@@ -52,11 +52,30 @@ class Profile:
     description: str
     requirements: tuple[str, ...]
     modules: tuple[str, ...]  # top-level import names checked by verify_environment
-    requires: str | None = None  # None | "apple_silicon" | "cuda_platform"
+    requires: str | None = None  # None | "apple_silicon" | "cuda_platform" | "pinned_torch"
+    #: False for profiles that must never be installed into Noelle's own Python (exact PyTorch pins,
+    #: direct-URL packages). They have no ``pyproject.toml`` extra; the others mirror one.
+    pyproject_extra: bool = True
+    #: Bridge-only environment: an engine runs this environment's interpreter as a child process and
+    #: the worker itself never runs from it, so the profile cannot be combined with other profiles.
+    sidecar: bool = False
+    #: Newest CPython the pinned wheels support (PyTorch 2.7/2.8 publish no cp314 wheels).
+    python_max: tuple[int, int] | None = None
+    #: Requirements that replace same-named entries on Linux/Windows machines with an NVIDIA driver.
+    cuda_requirements: tuple[str, ...] = ()
+    #: Extra package index that serves ``cuda_requirements`` (PyTorch's CUDA wheel index).
+    cuda_index_url: str | None = None
 
 
-# Mirrors [project.optional-dependencies] in pyproject.toml (a unit test keeps them in sync).
-# Environment markers are resolved here instead: "mlx" is refused off Apple Silicon.
+# Stable Audio 3 is not on PyPI. Pin Stability AI's repository to a reviewed commit and install it
+# from the GitHub archive, which needs no git executable (Windows rarely has one).
+STABLE_AUDIO_ARCHIVE = ("https://github.com/Stability-AI/stable-audio-3/archive/"
+                        "4007b6f2987bcb760626c2b4ae3e3541753984e9.zip")
+TORCH_CUDA_INDEX = "https://download.pytorch.org/whl/cu128"
+
+# Mirrors [project.optional-dependencies] in pyproject.toml (a unit test keeps them in sync), except the
+# profiles with ``pyproject_extra=False``. Environment markers are resolved here instead: "mlx" is refused
+# off Apple Silicon.
 PROFILES: dict[str, Profile] = {
     p.name: p
     for p in (
@@ -92,6 +111,22 @@ PROFILES: dict[str, Profile] = {
                 ("faster-whisper>=1.1",), ("faster_whisper",)),
         Profile("model2vec", "Model2Vec static embeddings.",
                 ("model2vec>=0.3",), ("model2vec",)),
+        # OmniVoice's card pins torch/torchaudio 2.8.0 (+cu128 builds on NVIDIA). It never goes into
+        # Noelle's own Python: it gets a dedicated environment that only its bridge process runs.
+        Profile("omnivoice", "OmniVoice zero-shot text-to-speech in its own environment (the model card pins "
+                "PyTorch 2.8; the model weights are CC-BY-NC, non-commercial).",
+                ("torch==2.8.0", "torchaudio==2.8.0", "omnivoice>=0.2"), ("torch", "torchaudio", "omnivoice"),
+                requires="pinned_torch", pyproject_extra=False, sidecar=True, python_max=(3, 13),
+                cuda_requirements=("torch==2.8.0+cu128", "torchaudio==2.8.0+cu128"),
+                cuda_index_url=TORCH_CUDA_INDEX),
+        # stable-audio-3 pins torch==2.7.1 and is only published on GitHub: a worker environment of its
+        # own (like kokoro), never an extra of Noelle itself.
+        Profile("stable-audio", "Stable Audio 3 text-to-audio sound effects (Stability AI's stable-audio-3 "
+                "library, which pins PyTorch 2.7.1).",
+                (f"stable-audio-3 @ {STABLE_AUDIO_ARCHIVE}", "torch==2.7.1", "torchaudio==2.7.1"),
+                ("stable_audio_3",), requires="pinned_torch", pyproject_extra=False, python_max=(3, 13),
+                cuda_requirements=("torch==2.7.1+cu128", "torchaudio==2.7.1+cu128"),
+                cuda_index_url=TORCH_CUDA_INDEX),
     )
 }
 
@@ -113,12 +148,39 @@ def is_apple_silicon() -> bool:
     return sys.platform == "darwin" and platform.machine() == "arm64"
 
 
+def has_pinned_torch_wheels() -> bool:
+    """True where PyTorch 2.7/2.8 publish wheels: Apple Silicon, Linux x86-64/arm64, Windows x86-64."""
+    machine = platform.machine().lower()
+    if sys.platform == "darwin":
+        return machine == "arm64"
+    if sys.platform == "win32":
+        return machine in ("amd64", "x86_64")
+    if sys.platform.startswith("linux"):
+        return machine in ("x86_64", "amd64", "aarch64", "arm64")
+    return False
+
+
+def cuda_wheels_wanted() -> bool:
+    """Install PyTorch's CUDA builds: x86-64 Linux/Windows with an NVIDIA driver (``nvidia-smi`` on PATH).
+
+    The ``+cu128`` builds the pinned profiles name exist for x86-64 only; arm64 Linux uses PyPI's wheels.
+    """
+    if not (sys.platform == "win32" or sys.platform.startswith("linux")):
+        return False
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        return False
+    return shutil.which("nvidia-smi") is not None
+
+
 def _profile_supported(profile: Profile) -> str | None:
     """Return why ``profile`` cannot be installed on this machine, or None."""
     if profile.requires == "apple_silicon" and not is_apple_silicon():
         return f"The '{profile.name}' profile needs an Apple Silicon Mac."
     if profile.requires == "cuda_platform" and sys.platform == "darwin":
         return f"The '{profile.name}' profile needs an NVIDIA CUDA GPU (Linux or Windows); macOS has no CUDA."
+    if profile.requires == "pinned_torch" and not has_pinned_torch_wheels():
+        return (f"The '{profile.name}' profile pins a PyTorch release that has no wheels for this machine: it "
+                "needs an Apple Silicon Mac, a 64-bit Linux PC or a 64-bit Intel/AMD Windows PC.")
     return None
 
 
@@ -138,16 +200,68 @@ def resolve_profiles(names: Iterable[str] | None) -> list[str]:
         reason = _profile_supported(PROFILES[name])
         if reason:
             raise EnvironmentManagerError(reason)
+    sidecars = [name for name in PROFILES if name in wanted and PROFILES[name].sidecar]
+    if sidecars and len(wanted - {"base"}) > 1:
+        name = sidecars[0]
+        raise EnvironmentManagerError(
+            f"The '{name}' profile builds a dedicated engine environment and cannot be combined with other "
+            f"profiles. Create it on its own: noelle env create {name} --profile {name}")
     return [name for name in PROFILES if name in wanted]
 
 
-def requirements_for(profiles: Iterable[str]) -> list[str]:
+def requirement_name(requirement: str) -> str:
+    """Normalised project name of a requirement string (``torch==2.8.0+cu128`` -> ``torch``)."""
+    match = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
+    name = match.group(1) if match else requirement.strip()
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _profile_requirements(profile: Profile, cuda: bool) -> list[str]:
+    if not (cuda and profile.cuda_requirements):
+        return list(profile.requirements)
+    replacements = {requirement_name(req): req for req in profile.cuda_requirements}
+    reqs = [replacements.pop(requirement_name(req), req) for req in profile.requirements]
+    return reqs + list(replacements.values())
+
+
+def requirements_for(profiles: Iterable[str], *, cuda: bool | None = None) -> list[str]:
+    """Requirements of ``profiles`` (plus ``base``), one entry per project.
+
+    A later profile's entry replaces an earlier one in place, so an exact pin such as
+    ``torch==2.8.0`` supersedes base's ``torch>=2.4`` instead of reaching pip twice.
+    ``cuda`` (default: :func:`cuda_wheels_wanted`) swaps in the profiles' CUDA builds.
+    """
+    use_cuda = cuda_wheels_wanted() if cuda is None else cuda
     reqs: list[str] = []
+    positions: dict[str, int] = {}
     for name in resolve_profiles(profiles):
-        for req in PROFILES[name].requirements:
-            if req not in reqs:
+        for req in _profile_requirements(PROFILES[name], use_cuda):
+            key = requirement_name(req)
+            if key in positions:
+                reqs[positions[key]] = req
+            else:
+                positions[key] = len(reqs)
                 reqs.append(req)
     return reqs
+
+
+def extra_index_urls_for(profiles: Iterable[str], *, cuda: bool | None = None) -> list[str]:
+    """Package indexes the profiles' CUDA builds come from (empty without an NVIDIA GPU)."""
+    use_cuda = cuda_wheels_wanted() if cuda is None else cuda
+    urls: list[str] = []
+    if not use_cuda:
+        return urls
+    for name in resolve_profiles(profiles):
+        url = PROFILES[name].cuda_index_url
+        if url and PROFILES[name].cuda_requirements and url not in urls:
+            urls.append(url)
+    return urls
+
+
+def python_cap_for(profiles: Iterable[str]) -> tuple[int, int] | None:
+    """The newest CPython every chosen profile supports, or None when any version works."""
+    caps = [PROFILES[name].python_max for name in resolve_profiles(profiles) if PROFILES[name].python_max]
+    return min(caps) if caps else None
 
 
 def modules_for(profiles: Iterable[str]) -> list[str]:
@@ -239,6 +353,32 @@ def list_environments() -> list[dict[str, Any]]:
             continue
         out.append(_describe(child, read_manifest(child)))
     return out
+
+
+def find_profile_environment(profile: str) -> dict[str, Any] | None:
+    """The environment an engine should use for ``profile``: ready, with an interpreter, matched by profile.
+
+    Environments are matched by the profiles in their manifest, never by name (the UI names them
+    ``auto-<engine>``; the CLI lets users pick any name). Verified environments win, then the newest.
+    Verification is not required: frozen builds cannot import Noelle inside an environment.
+    """
+    try:
+        rows = list_environments()
+    except OSError:
+        return None
+    candidates = [row for row in rows if row["status"] == "ready" and profile in row["profiles"]
+                  and Path(row["python"]).is_file()]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda row: (bool(row.get("verified")), float(row.get("created_at") or 0.0)),
+                    reverse=True)
+    return candidates[0]
+
+
+def sidecar_python(profile: str) -> Path | None:
+    """Interpreter of the dedicated environment for ``profile``, or None when it has not been built."""
+    row = find_profile_environment(profile)
+    return Path(row["python"]) if row else None
 
 
 def remove_environment(name: str) -> bool:
@@ -339,10 +479,58 @@ def run_streaming(cmd: list[str], *, on_line: OnLine | None = None, stop_event: 
     return code, list(tail)
 
 
-def pip_install_command(python: str | os.PathLike[str], requirements: Iterable[str]) -> list[str]:
+def pip_install_command(python: str | os.PathLike[str], requirements: Iterable[str], *,
+                        extra_index_urls: Iterable[str] = ()) -> list[str]:
     """Headless ``pip install`` invocation for the environment's interpreter."""
-    return [str(python), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-            "--progress-bar", "off", *requirements]
+    cmd = [str(python), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+           "--progress-bar", "off"]
+    for url in extra_index_urls:
+        cmd += ["--extra-index-url", str(url)]
+    return cmd + list(requirements)
+
+
+def _interpreter_version(python: str) -> tuple[int, int] | None:
+    """``(major, minor)`` of an interpreter, or None when it cannot be asked."""
+    kwargs: dict[str, Any] = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        result = subprocess.run([str(python), "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"],
+                                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                                env=_pip_env(), **kwargs)
+        major, minor = result.stdout.split()[:2]
+        return int(major), int(minor)
+    except Exception:  # noqa: BLE001 - an unknown version must not block creation; pip reports the real error
+        return None
+
+
+def _py_launcher(major: int, minor: int) -> str | None:
+    """Interpreter path the Windows ``py`` launcher picks for ``-major.minor``."""
+    launcher = shutil.which("py")
+    if not launcher:
+        return None
+    kwargs: dict[str, Any] = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        result = subprocess.run([launcher, f"-{major}.{minor}", "-c", "import sys; print(sys.executable)"],
+                                capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, **kwargs)
+    except Exception:  # noqa: BLE001 - no launcher, no such version
+        return None
+    path = result.stdout.strip()
+    return path if result.returncode == 0 and path and Path(path).exists() else None
+
+
+def _compatible_python(cap: tuple[int, int]) -> str | None:
+    """The newest Python 3.11+ on PATH that is no newer than ``cap`` (pinned wheels stop there)."""
+    for minor in range(cap[1], 10, -1):
+        candidates = [shutil.which(f"python{cap[0]}.{minor}")]
+        if sys.platform == "win32":
+            candidates.append(_py_launcher(cap[0], minor))
+        for candidate in candidates:
+            if candidate and _interpreter_version(candidate) == (cap[0], minor):
+                return candidate
+    return None
 
 
 def venv_command(python: str | os.PathLike[str], target: Path, *, with_pip: bool = True) -> list[str]:
@@ -391,7 +579,9 @@ def create_environment(name: str, profiles: Iterable[str] | None, *, python: str
     """
     name = validate_name(name)
     chosen = resolve_profiles(profiles)
-    requirements = requirements_for(chosen)
+    cuda = cuda_wheels_wanted()
+    requirements = requirements_for(chosen, cuda=cuda)
+    indexes = extra_index_urls_for(chosen, cuda=cuda)
     root = paths.environments_dir()
     target = root / name
     if target.exists() or target.is_symlink():
@@ -402,14 +592,31 @@ def create_environment(name: str, profiles: Iterable[str] | None, *, python: str
     if not Path(base).exists():
         raise EnvironmentManagerError(f"Python interpreter not found: {base}")
     say = progress or (lambda _line: None)
+    cap = python_cap_for(chosen)
+    if cap is not None:
+        version = _interpreter_version(base)
+        if version is not None and version > cap and python is None:
+            alternative = _compatible_python(cap)  # the default interpreter is too new: look for one that fits
+            if alternative:
+                say(f"Python {version[0]}.{version[1]} is too new for the pinned PyTorch wheels; using {alternative}")
+                base, version = alternative, _interpreter_version(alternative)
+        if version is not None and version > cap:
+            raise EnvironmentManagerError(
+                f"The {', '.join(p for p in chosen if PROFILES[p].python_max)} profile needs Python "
+                f"{cap[0]}.{cap[1]} or older (its pinned PyTorch has no wheels for Python {version[0]}.{version[1]}). "
+                f"Install Python {cap[0]}.{cap[1]}, or pass an older interpreter with --python.")
     root.mkdir(parents=True, exist_ok=True)
     started = time.time()
     try:
         say(f"Creating virtual environment '{name}' with {base}")
         interpreter = create_venv(target, python=base, on_line=say, stop_event=stop_event)
         say(f"Installing profiles {', '.join(chosen)}: {' '.join(requirements)}")
-        code, tail = run_streaming(pip_install_command(interpreter, requirements), on_line=say,
-                                   stop_event=stop_event, env=_pip_env())
+        if indexes:
+            say(f"Using the extra package index {', '.join(indexes)} for PyTorch's CUDA builds")
+            command = pip_install_command(interpreter, requirements, extra_index_urls=indexes)
+        else:
+            command = pip_install_command(interpreter, requirements)
+        code, tail = run_streaming(command, on_line=say, stop_event=stop_event, env=_pip_env())
         if code != 0:
             raise EnvironmentManagerError(f"pip install failed (exit code {code}): {_last(tail)}")
         manifest = {
@@ -419,6 +626,8 @@ def create_environment(name: str, profiles: Iterable[str] | None, *, python: str
             "base_python": base,
             "profiles": chosen,
             "requirements": requirements,
+            "extra_index_urls": indexes,
+            "sidecar": any(PROFILES[profile].sidecar for profile in chosen),
             "created_at": started,
             "install_seconds": round(time.time() - started, 1),
             "verified": False,

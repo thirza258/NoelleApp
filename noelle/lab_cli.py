@@ -46,6 +46,17 @@ def add_eval_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--markdown", default=None, help="write a Markdown report")
     parser.add_argument("--no-save", action="store_true", help="do not store the run in Noelle's experiment history")
     parser.add_argument("--list-datasets", action="store_true", help="list built-in datasets and exit")
+    workflow = parser.add_argument_group("workflow replay (--workflow)")
+    workflow.add_argument("--workflow", default=None, metavar="MANIFEST",
+                          help="replay a workflow manifest (JSON/YAML) over each --dataset JSONL instead of "
+                               "evaluating models; thresholds use pass_rate, latency_ms_p50/p95, cost_usd, "
+                               "energy_wh, errors")
+    workflow.add_argument("--allow-cloud", action="store_true",
+                          help="consent to sending the dataset rows to the workflow's cloud providers")
+    workflow.add_argument("--rate-limit", action="append", default=[], metavar="N|PROVIDER=N",
+                          help="cloud requests per minute (bare N: every cloud provider; repeatable)")
+    workflow.add_argument("--max-workers", type=int, default=None,
+                          help="cases run in parallel; local nodes still run one at a time (default 1)")
 
 
 def add_run_arguments(parser: argparse.ArgumentParser) -> None:
@@ -116,6 +127,9 @@ def _resolve_models(names: list[str], precision: str | None) -> tuple[list[dict[
 
 
 def run_eval(args: argparse.Namespace) -> int:
+    if getattr(args, "workflow", None):
+        return run_workflow_eval(args)
+
     from noelle.runtime import evaluation
 
     if args.list_datasets:
@@ -277,6 +291,114 @@ def _baseline_summary(baseline: Any, dataset: str | None, model: str | None) -> 
             if (run.get("api_name") or run.get("model_id")) == model and run.get("status") == "finished":
                 return run.get("summary") or {}
     return None
+
+
+# ---------------------------------------------------------------------------
+# eval --workflow: batch replay of a workflow manifest (PRD §8.3)
+# ---------------------------------------------------------------------------
+
+
+def run_workflow_eval(args: argparse.Namespace) -> int:
+    """``noelle eval --workflow wf.yaml --dataset cases.jsonl [--allow-cloud] [-t pass_rate>=0.9]``.
+
+    Every dataset is replayed through the workflow (:mod:`noelle.workflow.batch`), stored in
+    ``workflow_runs.db`` unless ``--no-save``, and checked against thresholds and a ``--json`` baseline.
+    """
+    from noelle.workflow import batch
+    from noelle.workflow import cli as workflow_cli
+    from noelle.workflow.runner import PrivacyViolationError
+    from noelle.workflow.store import WorkflowRunStore, WorkflowStoreError
+
+    try:
+        graph, extras = batch.load_manifest(args.workflow)
+        refs = list(args.dataset) or ([extras["dataset"]] if extras.get("dataset") else [])
+        if not refs:
+            print("Give a --dataset (JSON Lines) to replay the workflow over, or set dataset: in the manifest.",
+                  file=sys.stderr)
+            return EXIT_ERROR
+        if any(str(ref).startswith("builtin:") for ref in refs):
+            print("Built-in datasets are model benchmarks; --workflow needs a JSON Lines file.", file=sys.stderr)
+            return EXIT_ERROR
+        thresholds = [batch.parse_threshold(t) for t in args.threshold]
+        datasets = [(str(ref), batch.load_dataset(ref)) for ref in refs]
+        options = workflow_cli.batch_options_from_args(args, bool(args.allow_cloud))
+        baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8")) if args.baseline else None
+    except (OSError, ValueError, batch.BatchError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    store = None
+    installed = None
+    reports: list[Any] = []
+    failures: list[str] = []
+    try:
+        store = None if args.no_save else WorkflowRunStore()
+        installed = workflow_cli.install_cli_local_provider(graph)
+        for ref, rows in datasets:
+            print(f"\n== {graph.name} over {ref} ({len(rows)} cases)", file=sys.stderr)
+            report = batch.BatchRunner(graph, rows, options, store=store, progress=workflow_cli.print_batch_progress,
+                                       dataset_path=ref).run()
+            reports.append(report)
+            workflow_cli.print_batch_summary(report)
+            if report.status != "finished":
+                failures.append(f"{graph.name} on {ref}: run {report.status}")
+            if report.summary.get("consent_denied"):
+                failures.append(f"{graph.name} on {ref}: cloud dispatch denied for "
+                                f"{report.summary['consent_denied']} case(s); nothing was sent for them")
+            failures += [f"{graph.name} on {ref}: {message}"
+                         for message in batch.check_thresholds(report.metrics, thresholds)]
+            failures += _workflow_regressions(report, baseline, ref, args.max_regression)
+    except (batch.ConsentRequiredError, PermissionError) as exc:
+        print(f"error: {exc} Re-run with --allow-cloud to consent.", file=sys.stderr)
+        return EXIT_ERROR
+    except (batch.BatchError, PrivacyViolationError, WorkflowStoreError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except KeyboardInterrupt:
+        print("cancelled", file=sys.stderr)
+        return EXIT_ERROR
+    finally:
+        workflow_cli.restore_cli_local_provider(installed)
+        if store is not None:
+            store.close()
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps([r.to_dict(include_results=True) for r in reports], indent=2,
+                                                  ensure_ascii=False, default=str), encoding="utf-8")
+    if args.markdown:
+        Path(args.markdown).write_text("\n".join(r.to_markdown() for r in reports), encoding="utf-8")
+    if failures:
+        print("\nFAILED checks:", file=sys.stderr)
+        for failure in failures:
+            print(f"  ✗ {failure}", file=sys.stderr)
+        return EXIT_FAILED_CHECKS
+    if thresholds or baseline:
+        print("\nAll checks passed.", file=sys.stderr)
+    return EXIT_OK
+
+
+def _workflow_regressions(report: Any, baseline: Any, ref: str, max_regression: float) -> list[str]:
+    """Compare pass rate and p50 latency with the run of the same dataset in a previous ``--json`` file."""
+    if not isinstance(baseline, list):
+        return []
+    name = Path(ref).name
+    previous = None
+    for entry in baseline:
+        summary = (entry or {}).get("summary") or {}
+        if Path(str(summary.get("dataset") or "")).name == name and entry.get("status") == "finished":
+            previous = summary.get("metrics") or {}
+            break
+    if not previous:
+        return []
+    failures = []
+    for metric, higher_is_better in (("pass_rate", True), ("latency_ms_p50", False)):
+        old, new = previous.get(metric), report.metrics.get(metric)
+        if old is None or new is None or old == 0:
+            continue
+        change = (new - old) / abs(old)
+        if (higher_is_better and change < -max_regression) or (not higher_is_better and change > max_regression):
+            failures.append(f"{report.summary.get('workflow', {}).get('name')} on {ref}: {metric} regressed "
+                            f"{old:.4g} → {new:.4g} ({change * 100:+.1f}%, allowed {max_regression * 100:.0f}%)")
+    return failures
 
 
 # ---------------------------------------------------------------------------

@@ -2,15 +2,25 @@
 
 Allows users to compose, compare, and benchmark pipelines across local runtimes
 and hosted cloud APIs with invariant telemetry, privacy guardrails, and decision modeling.
+
+Pipelines are edited on a drag-and-drop canvas. Runs execute on a task thread; before each
+cloud node dispatches, the runner waits while the GUI shows the exact payload (PRD §7.2).
 """
 
 from __future__ import annotations
 
+import copy
+import html
 import json
+import logging
+from pathlib import Path
+from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
@@ -30,12 +40,25 @@ from PySide6.QtWidgets import (
 
 from noelle.app.context import AppContext
 from noelle.app.ui.widgets.common import Banner, Panel, button, label
+from noelle.app.ui.widgets.payload_inspector import DEFAULT_TIMEOUT_S, PayloadConsentGate, PayloadInspectorDialog
+from noelle.app.ui.widgets.workflow_canvas import WorkflowCanvas
 from noelle.evaluation.generators.tts_generator import generate_tts_suite
 from noelle.providers.registry import list_providers
 from noelle.services.cost_advisor import DecisionAdvisor
-from noelle.workflow.graph import PrivacyMode, WorkflowGraph
-from noelle.workflow.nodes import create_node
-from noelle.workflow.runner import WorkflowResult, WorkflowRunner
+from noelle.workflow.consent import ConsentDecision, DispatchPreview, describe_provider
+from noelle.workflow.graph import ManifestError, PrivacyMode, WorkflowGraph
+from noelle.workflow.nodes import NODE_TYPE_LABELS, BaseNode, create_node, provider_is_cloud
+from noelle.workflow.runner import ERROR_CONSENT_DENIED, WorkflowResult, WorkflowRunner
+
+log = logging.getLogger("noelle.ui")
+
+MANIFEST_FILTER = "Workflow files (*.json *.yaml *.yml);;JSON (*.json);;YAML (*.yaml *.yml)"
+
+
+class _RunSignals(QObject):
+    """Carries runner progress from the task thread to the GUI thread (queued)."""
+
+    node_status = Signal(str, str)
 
 
 class WorkflowPage(QWidget):
@@ -45,9 +68,24 @@ class WorkflowPage(QWidget):
         super().__init__(parent)
         self.ctx = ctx
         self.graph = WorkflowGraph(name="Voice Assistant Pipeline", privacy_mode=PrivacyMode.HYBRID)
-        self.runner = WorkflowRunner(node_callback=self._on_node_step)
         self._advisor = DecisionAdvisor()
         self._selected_node_id: str | None = None
+        self._populating = False
+        self._running = False
+        self._run_graph: WorkflowGraph | None = None
+        # Seconds the runner waits for a payload decision; ``None`` reads ``workflow.consent_timeout_s``.
+        self.consent_timeout_s: float | None = None
+        self._consent_dialog: PayloadInspectorDialog | None = None
+        self._consent_token: int | None = None
+        self._run_banner: Banner | None = None
+        self._run_banner_kind = ""
+        self._run_banner_message = ""
+
+        self._consent_gate = PayloadConsentGate(self)
+        self._consent_gate.requested.connect(self._on_consent_requested)
+        self._consent_gate.expired.connect(self._on_consent_expired)
+        self._run_signals = _RunSignals(self)
+        self._run_signals.node_status.connect(self._on_node_step)
 
         self._build_ui()
         self._load_template("voice_assistant")
@@ -84,6 +122,13 @@ class WorkflowPage(QWidget):
         self.template_combo.currentIndexChanged.connect(self._on_template_selected)
         header.addWidget(self.template_combo)
 
+        self.open_btn = button("Open…", "folder", tooltip="Open a workflow manifest (JSON or YAML)")
+        self.open_btn.clicked.connect(self._open_manifest_dialog)
+        header.addWidget(self.open_btn)
+        self.save_btn = button("Save…", "save", tooltip="Save this workflow as a JSON or YAML manifest")
+        self.save_btn.clicked.connect(self._save_manifest_dialog)
+        header.addWidget(self.save_btn)
+
         # Execution Button
         self.run_btn = button("▶ Run Pipeline", "play", "primary")
         self.run_btn.clicked.connect(self._run_pipeline)
@@ -91,43 +136,26 @@ class WorkflowPage(QWidget):
 
         root.addLayout(header)
 
-        # Main Splitter (Left: Node Hierarchy & Palette | Right: Inspector & Tabs)
+        # Main Splitter (Left: Canvas | Right: Inspector & Tabs)
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        # Left Panel: Node Palette and Graph Order
         left_panel = Panel()
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(10, 10, 10, 10)
-        left_layout.addWidget(label("Pipeline Nodes", "strong"))
-
-        # Add Node Buttons
-        palette_layout = QHBoxLayout()
-        add_llm = button("+ LLM", "plus")
-        add_llm.clicked.connect(lambda: self._add_node_type("llm"))
-        add_embed = button("+ Embed", "plus")
-        add_embed.clicked.connect(lambda: self._add_node_type("embedding"))
-        add_stt = button("+ STT", "plus")
-        add_stt.clicked.connect(lambda: self._add_node_type("stt"))
-        add_tts = button("+ TTS", "plus")
-        add_tts.clicked.connect(lambda: self._add_node_type("tts"))
-        palette_layout.addWidget(add_llm)
-        palette_layout.addWidget(add_embed)
-        palette_layout.addWidget(add_stt)
-        palette_layout.addWidget(add_tts)
-        left_layout.addLayout(palette_layout)
-
-        # Node List
-        self.node_list = QListWidget()
-        self.node_list.currentItemChanged.connect(self._on_node_selected)
-        left_layout.addWidget(self.node_list, 1)
-
-        # Node control buttons
-        node_btns = QHBoxLayout()
-        remove_btn = button("Remove Node", "trash", "danger")
-        remove_btn.clicked.connect(self._remove_selected_node)
-        node_btns.addWidget(remove_btn)
-        left_layout.addLayout(node_btns)
-
+        left_layout.setSpacing(8)
+        left_layout.addWidget(label("Pipeline Canvas", "strong"))
+        left_layout.addWidget(label("Drag from an output port (right) to an input port (left) to connect. "
+                                    "Ctrl+wheel zooms, drag the background to pan, Delete removes the selection.",
+                                    "faint", wrap=True))
+        self.canvas = WorkflowCanvas(self.graph)
+        self.canvas.node_selected.connect(self._on_node_selected)
+        self.canvas.node_changed.connect(self._on_canvas_node_changed)
+        left_layout.addWidget(self.canvas, 1)
+        self._run_banner_host = QWidget()
+        self._run_banner_layout = QVBoxLayout(self._run_banner_host)
+        self._run_banner_layout.setContentsMargins(0, 0, 0, 0)
+        self._run_banner_host.setVisible(False)
+        left_layout.addWidget(self._run_banner_host)
         splitter.addWidget(left_panel)
 
         # Right Panel: Tabbed Workspaces (Inspector, Telemetry, Decision Advisor, Test Generator)
@@ -139,7 +167,7 @@ class WorkflowPage(QWidget):
         tabs.addTab(self._build_adversarial_tab(), "Adversarial Test Suite")
         self.tabs = tabs
         splitter.addWidget(tabs)
-        splitter.setSizes([320, 680])
+        splitter.setSizes([640, 460])
 
         root.addWidget(splitter, 1)
 
@@ -149,32 +177,50 @@ class WorkflowPage(QWidget):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
 
-        self.inspector_banner = Banner("info", "Select a node on the left to configure parameters and execution target.")
+        self.inspector_banner = Banner("info", "Select a node on the canvas to configure parameters and execution target.")
         layout.addWidget(self.inspector_banner)
 
         form = QFormLayout()
+        self.node_kind_label = label("—", "muted")
+        form.addRow("Node:", self.node_kind_label)
+
         self.node_title_edit = QLineEdit()
-        self.node_title_edit.textChanged.connect(self._save_inspector_changes)
+        self.node_title_edit.textChanged.connect(self._on_title_changed)
         form.addRow("Title:", self.node_title_edit)
 
         self.provider_combo = QComboBox()
-        for p in list_providers():
-            self.provider_combo.addItem(f"{p.name} ({'Local' if p.is_local else 'Cloud'})", p.id)
-        self.provider_combo.currentIndexChanged.connect(self._save_inspector_changes)
+        self.provider_combo.currentIndexChanged.connect(self._on_provider_changed)
         form.addRow("Target Provider:", self.provider_combo)
+
+        self.destination_label = label("", "faint", wrap=True, selectable=True)
+        form.addRow("Destination:", self.destination_label)
 
         self.model_edit = QLineEdit()
         self.model_edit.setPlaceholderText("Model identifier (e.g. gpt-4o, BAAI/bge-m3)")
-        self.model_edit.textChanged.connect(self._save_inspector_changes)
+        self.model_edit.textChanged.connect(self._on_model_changed)
         form.addRow("Model ID:", self.model_edit)
 
         self.prompt_edit = QPlainTextEdit()
         self.prompt_edit.setPlaceholderText("Input prompt, template, or text payload...")
-        self.prompt_edit.textChanged.connect(self._save_inspector_changes)
+        self.prompt_edit.textChanged.connect(self._on_prompt_changed)
         form.addRow("Prompt / Content:", self.prompt_edit)
 
         layout.addLayout(form)
+
+        self.local_only_check = QCheckBox("Local only (sensitive): never send this node's data to a cloud provider")
+        self.local_only_check.toggled.connect(self._on_local_only_toggled)
+        layout.addWidget(self.local_only_check)
+
+        self.approve_check = QCheckBox("Always allow this node to send to a cloud provider")
+        self.approve_check.setToolTip("Skip the payload review for this node while it targets this provider. "
+                                      "Changing the provider clears the approval.")
+        self.approve_check.toggled.connect(self._on_approval_toggled)
+        layout.addWidget(self.approve_check)
+
+        self.inspector_hint = label("", "faint", wrap=True)
+        layout.addWidget(self.inspector_hint)
         layout.addStretch(1)
+        self._set_inspector_enabled(False)
         return page
 
     # ---------------------------------------------------------------- Results & Telemetry
@@ -273,170 +319,418 @@ class WorkflowPage(QWidget):
 
         return page
 
-    # ---------------------------------------------------------------- Logic & Handlers
+    # ---------------------------------------------------------------- Graph & templates
+    def _selected_privacy_mode(self) -> PrivacyMode:
+        # QComboBox hands str-based enums back as plain strings; restore the enum.
+        try:
+            return PrivacyMode(self.privacy_combo.currentData())
+        except ValueError:
+            return PrivacyMode.HYBRID
+
     def _on_privacy_changed(self) -> None:
-        mode = self.privacy_combo.currentData()
+        mode = self._selected_privacy_mode()
         self.graph.privacy_mode = mode
-        self._refresh_node_list()
+        self.canvas.refresh_node()
+        if self._selected_node_id:
+            self._on_node_selected(self._selected_node_id)
+        if mode == PrivacyMode.LOCAL_ONLY and self.graph.has_cloud_nodes():
+            self._show_run_banner("warning", "Local-Only mode: cloud nodes are blocked. Switch them to a local "
+                                             "provider to run this workflow.")
+        elif self._run_banner_kind == "warning" and not self._running:
+            self._show_run_banner("", "")
 
     def _on_template_selected(self) -> None:
         tid = self.template_combo.currentData()
         self._load_template(tid)
 
     def _load_template(self, template_id: str) -> None:
-        self.graph = WorkflowGraph(name=template_id, privacy_mode=self.privacy_combo.currentData())
+        graph = WorkflowGraph(name=template_id, privacy_mode=self._selected_privacy_mode())
 
         if template_id == "voice_assistant":
             n1 = create_node("input", "in_1", title="Microphone Input", parameters={"value": "Transkripsikan laporan fiskal 2026."})
             n2 = create_node("stt", "stt_1", title="Whisper Local", provider_id="local", model_id="openai/whisper-large-v3")
             n3 = create_node("llm", "llm_1", title="Qwen 2.5 Cloud", provider_id="openrouter", model_id="qwen/qwen-2.5-72b-instruct")
             n4 = create_node("tts", "tts_1", title="Local SpeechT5", provider_id="local", model_id="microsoft/speecht5_tts")
-            self.graph.add_node(n1)
-            self.graph.add_node(n2)
-            self.graph.add_node(n3)
-            self.graph.add_node(n4)
-            self.graph.connect("in_1", "output", "stt_1", "audio")
-            self.graph.connect("stt_1", "transcript", "llm_1", "prompt")
-            self.graph.connect("llm_1", "text", "tts_1", "text")
+            graph.add_node(n1)
+            graph.add_node(n2)
+            graph.add_node(n3)
+            graph.add_node(n4)
+            graph.connect("in_1", "output", "stt_1", "audio")
+            graph.connect("stt_1", "transcript", "llm_1", "prompt")
+            graph.connect("llm_1", "text", "tts_1", "text")
 
         elif template_id == "embedding_lab":
             n1 = create_node("input", "in_1", title="Corpus Ingestion", parameters={"value": "Analisis dampak AI lokal terhadap efisiensi infrastruktur."})
             n2 = create_node("embedding", "emb_local", title="Local BGE-M3", provider_id="local", model_id="BAAI/bge-m3")
             n3 = create_node("embedding", "emb_cloud", title="OpenAI Embeddings", provider_id="openai", model_id="text-embedding-3-small")
-            self.graph.add_node(n1)
-            self.graph.add_node(n2)
-            self.graph.add_node(n3)
-            self.graph.connect("in_1", "output", "emb_local", "text")
-            self.graph.connect("in_1", "output", "emb_cloud", "text")
+            graph.add_node(n1)
+            graph.add_node(n2)
+            graph.add_node(n3)
+            graph.connect("in_1", "output", "emb_local", "text")
+            graph.connect("in_1", "output", "emb_cloud", "text")
 
         elif template_id == "multimodal_rag":
             n1 = create_node("input", "in_1", title="Invoice Document", parameters={"value": "Berapa total tagihan invoice ini?"})
             n2 = create_node("vision", "vis_1", title="Cloud Vision (GPT-4o)", provider_id="openai", model_id="gpt-4o")
             n3 = create_node("rag", "rag_1", title="Local Knowledge Index", provider_id="local", parameters={"top_k": 3})
             n4 = create_node("llm", "llm_1", title="Local Reasoning (Qwen)", provider_id="local", model_id="Qwen/Qwen2.5-7B-Instruct")
-            self.graph.add_node(n1)
-            self.graph.add_node(n2)
-            self.graph.add_node(n3)
-            self.graph.add_node(n4)
-            self.graph.connect("in_1", "output", "vis_1", "prompt")
-            self.graph.connect("vis_1", "text", "rag_1", "query")
-            self.graph.connect("rag_1", "context", "llm_1", "context")
+            graph.add_node(n1)
+            graph.add_node(n2)
+            graph.add_node(n3)
+            graph.add_node(n4)
+            graph.connect("in_1", "output", "vis_1", "prompt")
+            graph.connect("vis_1", "text", "rag_1", "query")
+            graph.connect("rag_1", "context", "llm_1", "context")
 
-        self._refresh_node_list()
+        self.set_graph(graph)
 
-    def _refresh_node_list(self) -> None:
-        self.node_list.clear()
-        for nid, node in self.graph.nodes.items():
-            badge = "🟢 Local" if not node.is_cloud else f"☁ {node.provider_id.upper()}"
-            item = QListWidgetItem(f"{node.title}  [{badge}]")
-            item.setData(Qt.ItemDataRole.UserRole, nid)
-            self.node_list.addItem(item)
-
-        if self.node_list.count() > 0:
-            self.node_list.setCurrentRow(0)
+    def set_graph(self, graph: WorkflowGraph) -> None:
+        """Show ``graph`` on the canvas (edited in place) and select its first node."""
+        self.graph = graph
+        index = self.privacy_combo.findData(graph.privacy_mode)
+        if index >= 0 and index != self.privacy_combo.currentIndex():
+            self.privacy_combo.blockSignals(True)  # follow the graph's mode without rewriting it
+            try:
+                self.privacy_combo.setCurrentIndex(index)
+            finally:
+                self.privacy_combo.blockSignals(False)
+        self.canvas.set_graph(graph)
+        if graph.nodes:
+            self.canvas.select_node(next(iter(graph.nodes)))
+        else:
+            self._on_node_selected(None)
 
     def _add_node_type(self, ntype: str) -> None:
-        idx = len(self.graph.nodes) + 1
-        nid = f"{ntype}_{idx}"
-        node = create_node(ntype, nid, title=f"New {ntype.upper()} {idx}")
-        self.graph.add_node(node)
-        self._refresh_node_list()
+        self.canvas.add_node(ntype)
 
     def _remove_selected_node(self) -> None:
         if self._selected_node_id:
-            self.graph.remove_node(self._selected_node_id)
-            self._selected_node_id = None
-            self._refresh_node_list()
+            self.canvas.remove_node(self._selected_node_id)
 
-    def _on_node_selected(self, item: QListWidgetItem | None) -> None:
-        if not item:
-            return
-        nid = item.data(Qt.ItemDataRole.UserRole)
-        self._selected_node_id = nid
-        node = self.graph.nodes.get(nid)
-        if not node:
-            return
+    # ---------------------------------------------------------------- Manifests
+    def save_manifest(self, path: str | Path) -> bool:
+        """Write the current workflow (nodes, edges, parameters, privacy mode, positions)."""
+        try:
+            target = self.graph.save(path)
+        except ManifestError as exc:
+            self._show_run_banner("danger", str(exc))
+            return False
+        self.ctx.toast(f"Saved workflow to {target.name}", "success")
+        return True
 
-        self.node_title_edit.setText(node.title)
-        idx = self.provider_combo.findData(node.provider_id)
-        if idx >= 0:
-            self.provider_combo.setCurrentIndex(idx)
-        self.model_edit.setText(node.model_id)
-        self.prompt_edit.setPlainText(str(node.parameters.get("value") or node.parameters.get("prompt") or ""))
+    def load_manifest(self, path: str | Path) -> bool:
+        """Replace the canvas with a saved workflow manifest."""
+        try:
+            graph = WorkflowGraph.load(path)
+        except ManifestError as exc:
+            self._show_run_banner("danger", str(exc))
+            return False
+        self.set_graph(graph)
+        self._show_run_banner("", "")
+        return True
 
-    def _save_inspector_changes(self) -> None:
-        if not self._selected_node_id:
-            return
-        node = self.graph.nodes.get(self._selected_node_id)
-        if not node:
-            return
+    def _save_manifest_dialog(self) -> None:
+        suggested = f"{self.graph.name or 'workflow'}.json"
+        path, _selected = QFileDialog.getSaveFileName(self, "Save workflow", suggested, MANIFEST_FILTER)
+        if path:
+            self.save_manifest(path)
 
-        node.title = self.node_title_edit.text()
-        node.provider_id = self.provider_combo.currentData() or "local"
-        node.model_id = self.model_edit.text()
+    def _open_manifest_dialog(self) -> None:
+        path, _selected = QFileDialog.getOpenFileName(self, "Open workflow", "", MANIFEST_FILTER)
+        if path:
+            self.load_manifest(path)
+
+    # ---------------------------------------------------------------- Inspector
+    def _set_inspector_enabled(self, enabled: bool) -> None:
+        for widget in (self.node_title_edit, self.provider_combo, self.model_edit, self.prompt_edit,
+                       self.local_only_check, self.approve_check):
+            widget.setEnabled(enabled)
+
+    def _selected_node(self) -> BaseNode | None:
+        return self.graph.nodes.get(self._selected_node_id) if self._selected_node_id else None
+
+    def _on_node_selected(self, node_id: Any) -> None:
+        self._selected_node_id = node_id if isinstance(node_id, str) else None
+        node = self._selected_node()
+        # Populating fires the editors' change signals; the guard keeps them from writing
+        # the previous node's values (e.g. its provider) into the newly selected node.
+        self._populating = True
+        try:
+            self._set_inspector_enabled(node is not None)
+            self.inspector_hint.setText("")
+            if node is None:
+                self.node_kind_label.setText("—")
+                self.node_title_edit.clear()
+                self.provider_combo.clear()
+                self.model_edit.clear()
+                self.prompt_edit.clear()
+                self.local_only_check.setChecked(False)
+                self.approve_check.setChecked(False)
+                self.destination_label.setText("")
+                self.inspector_banner.set_text("Select a node on the canvas to configure parameters and "
+                                               "execution target.")
+                return
+            self.inspector_banner.set_text(html.escape(f"Editing “{node.title}”. Changes apply immediately."))
+            self.node_kind_label.setText(f"{NODE_TYPE_LABELS.get(node.node_type, node.node_type)} · {node.id}")
+            self.node_title_edit.setText(node.title)
+            self._fill_provider_combo(node)
+            self.model_edit.setText(node.model_id)
+            self.prompt_edit.setPlainText(str(node.parameters.get("value") or node.parameters.get("prompt") or ""))
+            self.local_only_check.setChecked(node.local_only)
+            self._update_cloud_controls(node)
+        finally:
+            self._populating = False
+
+    def _fill_provider_combo(self, node: BaseNode) -> None:
+        combo = self.provider_combo
+        combo.clear()
+        allowed, reason = self.canvas.cloud_allowed(node)
+        known = False
+        for provider in list_providers():
+            cloud = provider_is_cloud(provider.id)
+            combo.addItem(f"{provider.name} ({'Cloud' if cloud else 'Local'})", provider.id)
+            if cloud and not allowed:
+                item = combo.model().item(combo.count() - 1)
+                if item is not None:
+                    item.setEnabled(False)
+                    item.setToolTip(reason)
+            known = known or provider.id == node.provider_id
+        if not known:
+            combo.addItem(f"{node.provider_id} (not available)", node.provider_id)
+        combo.setCurrentIndex(combo.findData(node.provider_id))
+
+    def _update_cloud_controls(self, node: BaseNode) -> None:
+        if node.is_cloud:
+            name, url, host = describe_provider(node.provider_id)
+            self.destination_label.setText(f"Sends data to {host}" + (f" ({url})" if url else ""))
+            allowed, reason = self.canvas.cloud_allowed(node)
+            self.approve_check.setText(f"Always allow this node to send to {name}")
+            self.approve_check.setEnabled(allowed)
+            self.approve_check.setChecked(node.cloud_approved)
+            if not allowed:
+                self.inspector_hint.setText(f"{reason}. Choose a local provider to run this node.")
+        else:
+            self.destination_label.setText("Runs on this device; nothing is sent to the cloud.")
+            self.approve_check.setText("Always allow this node to send to a cloud provider")
+            self.approve_check.setChecked(False)
+            self.approve_check.setEnabled(False)
+
+    def _on_title_changed(self, text: str) -> None:
+        node = self._selected_node()
+        if self._populating or node is None:
+            return
+        node.title = text
+        self.canvas.refresh_node(node.id)
+
+    def _on_provider_changed(self, index: int) -> None:
+        node = self._selected_node()
+        if self._populating or node is None or index < 0:
+            return
+        provider_id = self.provider_combo.itemData(index) or "local"
+        ok, reason = self.canvas.set_node_provider(node.id, provider_id)
+        self._populating = True
+        try:
+            if not ok:
+                self.provider_combo.setCurrentIndex(self.provider_combo.findData(node.provider_id))
+            self._update_cloud_controls(node)
+        finally:
+            self._populating = False
+        self.inspector_hint.setText(reason if not ok else "")
+
+    def _on_model_changed(self, text: str) -> None:
+        node = self._selected_node()
+        if self._populating or node is None:
+            return
+        node.model_id = text
+        self.canvas.refresh_node(node.id)
+
+    def _on_prompt_changed(self) -> None:
+        node = self._selected_node()
+        if self._populating or node is None:
+            return
         text_val = self.prompt_edit.toPlainText()
         if node.node_type == "input":
             node.parameters["value"] = text_val
         else:
             node.parameters["prompt"] = text_val
 
+    def _on_local_only_toggled(self, checked: bool) -> None:
+        node = self._selected_node()
+        if self._populating or node is None:
+            return
+        notice = self.canvas.set_node_local_only(node.id, checked)  # re-populates via node_changed
+        if notice:
+            self.inspector_hint.setText(notice)
+
+    def _on_approval_toggled(self, checked: bool) -> None:
+        node = self._selected_node()
+        if self._populating or node is None:
+            return
+        self.canvas.set_node_cloud_approval(node.id, checked)
+
+    def _on_canvas_node_changed(self, node_id: str) -> None:
+        if node_id == self._selected_node_id:
+            hint = self.inspector_hint.text()
+            self._on_node_selected(node_id)
+            if hint and not self.inspector_hint.text():
+                self.inspector_hint.setText(hint)
+
+    # ---------------------------------------------------------------- Running
+    def _consent_timeout(self) -> float:
+        if self.consent_timeout_s is not None:
+            return float(self.consent_timeout_s)
+        try:
+            return max(5.0, float(self.ctx.settings.get("workflow.consent_timeout_s", DEFAULT_TIMEOUT_S)))
+        except (TypeError, ValueError):
+            return DEFAULT_TIMEOUT_S
+
+    def _confirm_cloud_run(self, graph: WorkflowGraph) -> bool:
+        """Run-level consent for Hybrid and Cloud-Only workflows that contain cloud nodes."""
+        lines = []
+        for node in graph.get_cloud_nodes():
+            name, _url, host = describe_provider(node.provider_id)
+            note = "always allowed" if node.cloud_approved else "you review the payload first"
+            lines.append(f"• {node.title}: {name} → {host} ({note})")
+        mode = "Cloud-Only" if graph.privacy_mode == PrivacyMode.CLOUD_ONLY else "Hybrid"
+        dlg = QMessageBox(self)
+        dlg.setWindowTitle("Confirm Cloud Egress")
+        dlg.setIcon(QMessageBox.Icon.Warning)
+        dlg.setText(f"{mode} mode: this workflow will dispatch data to external cloud APIs:\n\n"
+                    + "\n".join(lines) + "\n\nProceed?")
+        dlg.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        dlg.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        # exec() returns a plain int; compare as the enum so the check never depends on int/enum equality.
+        return QMessageBox.StandardButton(dlg.exec()) == QMessageBox.StandardButton.Ok
+
     def _run_pipeline(self) -> None:
-        # Pre-dispatch Privacy Check
-        if self.graph.privacy_mode == PrivacyMode.HYBRID and self.graph.has_cloud_nodes():
-            cloud_nodes = self.graph.get_cloud_nodes()
-            names = ", ".join(f"{n.title} ({n.provider_id})" for n in cloud_nodes)
-            dlg = QMessageBox(self)
-            dlg.setWindowTitle("Confirm Cloud Egress")
-            dlg.setIcon(QMessageBox.Icon.Warning)
-            dlg.setText(f"This workflow will dispatch data to external cloud APIs:\n\n{names}\n\nProceed?")
-            dlg.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
-            if dlg.exec() != QMessageBox.StandardButton.Ok:
+        if self._running:
+            return
+        graph = self.graph
+        consent = False
+        # Pre-dispatch Privacy Check (Local-Only graphs with cloud nodes are refused by the runner)
+        if graph.privacy_mode in (PrivacyMode.HYBRID, PrivacyMode.CLOUD_ONLY) and graph.has_cloud_nodes():
+            if not self._confirm_cloud_run(graph):
                 return
+            consent = True
 
         from noelle.app.services.task_runner import runner
 
-        graph = self.graph
+        # The run works on a snapshot so edits made while it waits for approval cannot race it.
+        snapshot = copy.deepcopy(graph)
+        self._run_graph = snapshot
+        self._running = True
+        self.canvas.clear_statuses()
+        self._consent_gate.timeout_s = self._consent_timeout()
         self.run_btn.setEnabled(False)
         self.run_btn.setText("Running...")
+        self._show_run_banner("info", "Running workflow…")
+        gate = self._consent_gate
+        signals = self._run_signals
 
         def work() -> WorkflowResult:
-            # A fresh runner per run, without Qt callbacks: it executes on a worker thread.
-            return WorkflowRunner().execute(graph, consent_given=True)
+            # Executes on a worker thread: progress and consent go through queued Qt signals.
+            run = WorkflowRunner(node_callback=signals.node_status.emit, consent_callback=gate.decide)
+            return run.execute(snapshot, consent_given=consent)
 
-        def done(res: WorkflowResult) -> None:
-            self._finish_run()
-            if not res.is_success:
-                QMessageBox.critical(self, "Pipeline Error", res.error_message or "Execution failed.")
-                return
-            self.stat_latency.setText(f"Latency: {res.total_latency_ms:.1f} ms")
-            self.stat_cost.setText(f"Cost: ${res.total_cost_usd:.6f}")
-            self.stat_tokens.setText(f"Tokens: {res.total_tokens}")
-            self.telemetry_table.setRowCount(0)
-            for nid, tel in res.telemetry.items():
-                node = self.graph.nodes.get(nid)
-                row = self.telemetry_table.rowCount()
-                self.telemetry_table.insertRow(row)
-                self.telemetry_table.setItem(row, 0, QTableWidgetItem(node.title if node else nid))
-                self.telemetry_table.setItem(row, 1, QTableWidgetItem(node.provider_id if node else "—"))
-                self.telemetry_table.setItem(row, 2, QTableWidgetItem(f"{tel.latency_ms:.1f} ms"))
-                self.telemetry_table.setItem(row, 3, QTableWidgetItem(f"${tel.cost_usd:.6f}"))
-                self.telemetry_table.setItem(row, 4, QTableWidgetItem(str(tel.input_tokens + tel.output_tokens)))
-            self.output_view.setPlainText(json.dumps(res.to_dict()["node_outputs"], indent=2))
-            self.tabs.setCurrentIndex(1)
+        runner().submit(work, on_result=self._on_run_result, on_error=self._on_run_failed)
 
-        def failed(message: str) -> None:
-            self._finish_run()
-            QMessageBox.critical(self, "Pipeline Error", message)
+    def _on_run_result(self, res: WorkflowResult) -> None:
+        graph = self._run_graph or self.graph
+        self._finish_run()
+        self._show_telemetry(res, graph)
+        if not res.is_success:
+            kind = "warning" if res.error_code == ERROR_CONSENT_DENIED else "danger"
+            message = res.error_message or "Execution failed."
+            self._show_run_banner(kind, message)
+            self.ctx.toast(message, "warning" if kind == "warning" else "error")
+            return
+        self._show_run_banner("success", f"Run finished in {res.total_latency_ms:.0f} ms.")
+        self.tabs.setCurrentIndex(1)
 
-        runner().submit(work, on_result=done, on_error=failed)
+    def _on_run_failed(self, message: str) -> None:
+        self._finish_run()
+        self._show_run_banner("danger", message)
+        self.ctx.toast(message, "error")
+
+    def _show_telemetry(self, res: WorkflowResult, graph: WorkflowGraph) -> None:
+        self.stat_latency.setText(f"Latency: {res.total_latency_ms:.1f} ms")
+        self.stat_cost.setText(f"Cost: ${res.total_cost_usd:.6f}")
+        self.stat_tokens.setText(f"Tokens: {res.total_tokens}")
+        self.telemetry_table.setRowCount(0)
+        for nid, tel in res.telemetry.items():
+            node = graph.nodes.get(nid)
+            row = self.telemetry_table.rowCount()
+            self.telemetry_table.insertRow(row)
+            self.telemetry_table.setItem(row, 0, QTableWidgetItem(node.title if node else nid))
+            self.telemetry_table.setItem(row, 1, QTableWidgetItem(node.provider_id if node else "—"))
+            self.telemetry_table.setItem(row, 2, QTableWidgetItem(f"{tel.latency_ms:.1f} ms"))
+            self.telemetry_table.setItem(row, 3, QTableWidgetItem(f"${tel.cost_usd:.6f}"))
+            self.telemetry_table.setItem(row, 4, QTableWidgetItem(str(tel.input_tokens + tel.output_tokens)))
+        self.output_view.setPlainText(json.dumps(res.to_dict()["node_outputs"], indent=2, default=str))
 
     def _finish_run(self) -> None:
+        self._running = False
         self.run_btn.setEnabled(True)
         self.run_btn.setText("▶ Run Pipeline")
 
     def _on_node_step(self, node_id: str, status: str) -> None:
-        pass
+        self.canvas.set_node_status(node_id, status)
 
+    # ---------------------------------------------------------------- Payload consent (GUI thread)
+    def _on_consent_requested(self, token: int, node: Any, preview: DispatchPreview) -> None:
+        if self._consent_dialog is not None:  # one review at a time; the runner is sequential
+            self._consent_gate.answer(token, ConsentDecision.DENY)
+            return
+        dlg = PayloadInspectorDialog(preview, self, timeout_s=self._consent_gate.timeout_s)
+        self._consent_dialog = dlg
+        self._consent_token = token
+        dlg.finished.connect(self._on_consent_dialog_finished)
+        dlg.open()
+
+    def _on_consent_dialog_finished(self, _result: int) -> None:
+        dlg, token = self._consent_dialog, self._consent_token
+        self._consent_dialog = None
+        self._consent_token = None
+        if dlg is None or token is None:
+            return
+        decision = dlg.decision()
+        if decision.allows and dlg.remember_node():
+            node = self.graph.nodes.get(dlg.preview.node_id)
+            if node is not None and node.provider_id == dlg.preview.provider_id:
+                self.canvas.set_node_cloud_approval(node.id, True)
+        self._consent_gate.answer(token, decision)
+        dlg.deleteLater()
+
+    def _on_consent_expired(self, token: int) -> None:
+        if self._consent_dialog is not None and self._consent_token == token:
+            self._consent_dialog.expire()
+
+    def shutdown(self) -> None:
+        """Deny any pending payload review so a waiting run thread finishes promptly."""
+        self._consent_gate.cancel()
+        if self._consent_dialog is not None:
+            self._consent_dialog.expire()
+
+    # ---------------------------------------------------------------- Run banner
+    def _show_run_banner(self, kind: str, text: str) -> None:
+        if self._run_banner is not None:
+            self._run_banner_layout.removeWidget(self._run_banner)
+            self._run_banner.deleteLater()
+            self._run_banner = None
+        self._run_banner_kind = kind if text else ""
+        self._run_banner_message = text
+        if text:
+            self._run_banner = Banner(kind or "info", html.escape(text))
+            self._run_banner_layout.addWidget(self._run_banner)
+        self._run_banner_host.setVisible(bool(text))
+
+    def run_banner_text(self) -> str:
+        return self._run_banner_message
+
+    def run_banner_kind(self) -> str:
+        return self._run_banner_kind
+
+    # ---------------------------------------------------------------- Decision advisor & test suite
     def _recalculate_decision(self) -> None:
         queries = self.queries_spin.value()
         in_toks = self.input_tokens_spin.value()

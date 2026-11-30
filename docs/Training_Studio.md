@@ -75,8 +75,59 @@ recipe. It never includes dataset samples.
 - QLoRA requires an NVIDIA CUDA GPU and `bitsandbytes`; other hardware should use LoRA or full
   fine-tuning.
 
-## MVP scope
+## Preference optimization (DPO and KTO)
 
-Text-generation SFT is implemented. Preference optimization (DPO/KTO), MLX training,
-synthetic dataset generation, distributed/multi-GPU training and autonomous training agents are
-not part of this release.
+Choose **DPO (preference pairs)** or **KTO (good/bad feedback)** as the training mode. Under
+**Preference weights**, pick a LoRA adapter (default), a QLoRA adapter (CUDA only) or full weights. With an
+adapter, the reference model is the base model with the adapter switched off, so no extra memory is used;
+full weights keep a frozen copy of the model, and the plan includes that memory. Recipe keys:
+`preference: {adapter, beta, loss_type, max_prompt_length, desirable_weight, undesirable_weight}`.
+
+| Mode | Accepted rows |
+| --- | --- |
+| DPO | `prompt`, `chosen`, `rejected` as strings or chat message lists; chat pairs without `prompt` may share their opening turns |
+| KTO | `prompt`, `completion`, `label` (true/false, good/bad, 1/0); a chosen/rejected pair becomes one good and one bad example |
+
+Invalid rows, including identical chosen/rejected answers, are reported and skipped. KTO needs both good and
+bad examples and a batch size of at least 2. `noelle train prepare --mode dpo|kto` normalizes and reports
+these datasets.
+
+## MLX on Apple Silicon
+
+On Apple Silicon Macs, LoRA runs can use **Backend › MLX** (mlx-lm). Recipe keys: `backend: mlx` and
+`mlx: {num_layers, fuse, mask_prompt}`. Adapters are saved in the run folder; **Fuse** (or **Merge adapter**
+later) writes a full MLX model and adds it to the library. Stop saves an adapter checkpoint and Resume
+continues from it. The MLX backend is not offered on other platforms.
+
+## Synthetic data
+
+**Dataset Studio › Synthetic data** and `noelle train synth -i docs/ -o data.jsonl -m <model>` turn TXT,
+Markdown, PDF and DOCX documents into question/answer pairs with a local model. Pairs are filtered for length,
+refusals and (optionally) language, and duplicates are removed. Output is ChatML JSONL for
+`noelle train prepare`; `--dpo` also writes `<name>.dpo.jsonl`. A cloud provider is used only with
+`--allow-cloud` or the consent dialog, and never while Local-only mode is on. Samples are never logged.
+
+## Multi-GPU training (Linux, NVIDIA)
+
+Set **GPUs** (or `training.num_gpus`, with optional `training.gpu_ids`) above 1 to train with DDP through
+`accelerate launch`, one worker per GPU. Each GPU holds a full copy of the model: per-GPU memory matches
+single-GPU training and the effective batch is N times larger; the plan shows both. Stop and Resume work as
+for single-GPU runs. Not available on Windows, macOS, or packaged builds without a training environment.
+
+## Auto-tune
+
+Auto-tune is a confirmed grid search, not an autonomous agent. It runs up to 12 short trial runs one after
+another (learning rate × LoRA rank, a few steps each, scored on a small validation split), ranks them by
+validation loss and proposes the best settings. The full run starts only after you confirm — a dialog in
+the app or a `[y/N]` answer to `noelle train autotune`; without a terminal the CLI only saves
+`<recipe>.autotuned.yaml`. Trials follow the one-active-run rule, can be cancelled, and are never saved or
+added to the library.
+
+## Scope
+
+Implemented: text-generation SFT (LoRA, QLoRA, full, continued pretraining), DPO and KTO, MLX LoRA on Apple
+Silicon, synthetic dataset generation, single-machine multi-GPU DDP, and auto-tune.
+
+Not implemented: FSDP/DeepSpeed sharding, multi-node training, multi-GPU on Windows/macOS or packaged builds
+without a training environment, DPO/KTO/full/QLoRA on MLX, restoring optimizer state when resuming an MLX
+run, and autonomous training agents.

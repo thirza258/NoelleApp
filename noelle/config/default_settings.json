@@ -48,7 +48,8 @@
     "asr_model": null,
     "tts_model": null,
     "language": "auto",
-    "auto_send_on_silence": false
+    "auto_send_on_silence": false,
+    "progressive": true
   },
   "tools": {
     "enabled": [],
@@ -86,7 +87,8 @@
     "chunk_overlap": 64,
     "top_k": 4,
     "context_chars": 6000,
-    "knowledge_bases": {}
+    "knowledge_bases": {},
+    "retrieval_mode": "hybrid"
   },
   "web_search": {
     "provider": "searxng",
@@ -121,5 +123,36 @@
     "hero_collapse_threshold": 120,
     "hero_width": 380,
     "hero_animation_ms": 250
+  },
+  "workflow": {
+    "consent_timeout_s": 180,
+    "batch": {
+      "rate_limit_rpm": 60,
+      "provider_rate_limits": {},
+      "burst": 1,
+      "max_attempts": 5,
+      "backoff_base_s": 2.0,
+      "backoff_max_s": 60.0,
+      "max_workers": 1
+    }
+  },
+  "mcp": {
+    "servers": [],
+    "call_timeout_s": 60
+  },
+  "power": {
+    "enabled": true,
+    "estimate_watts": 450.0,
+    "nvidia_smi": true,
+    "rapl": true,
+    "cache_ttl_s": 1.0
+  },
+  "cost": {
+    "electricity_kwh_usd": 0.15,
+    "hardware_cost_usd": 2000,
+    "amortization_months": 24,
+    "power_draw_watts": 450,
+    "active_hours_per_day": 8,
+    "projected_monthly_queries": 100000
   }
 }

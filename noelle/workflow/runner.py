@@ -2,6 +2,20 @@
 
 Executes topologically ordered processing pipelines with boundary privacy enforcement,
 sequential local GPU safety, and comprehensive telemetry aggregation.
+
+Cloud egress is gated twice:
+
+1. **Run level** -- a graph with cloud nodes only runs when the caller recorded the user's
+   consent (``consent_given=True``) in Hybrid *and* Cloud-Only mode; Local-Only mode and nodes
+   marked *Local only* never reach a cloud provider at all.
+2. **Node level** (optional ``consent_callback``) -- right before each cloud node dispatches,
+   the callback receives the node and a :class:`~noelle.workflow.consent.DispatchPreview` of the
+   exact payload and answers ``allow_once``, ``allow_run`` or ``deny``. Nodes with a standing
+   approval (``cloud_approved``) are not asked; ``allow_run`` stops asking for the rest of the run;
+   ``deny`` (or a callback error, timeout or unknown answer) stops the run before that node sends.
+
+``node_callback(node_id, status)`` reports progress with the statuses ``awaiting_consent``,
+``running``, ``done``, ``error`` and ``denied``.
 """
 
 from __future__ import annotations
@@ -12,9 +26,17 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from noelle.providers.base import TelemetryRecord
+from noelle.workflow.consent import ConsentCallback, ConsentDecision, DispatchPreview, build_preview
 from noelle.workflow.graph import PrivacyMode, WorkflowGraph
+from noelle.workflow.nodes import BaseNode
 
 log = logging.getLogger("noelle.workflow.runner")
+
+# WorkflowResult.error_code values
+ERROR_INVALID_GRAPH = "INVALID_GRAPH"
+ERROR_NODE_FAILED = "NODE_FAILED"
+ERROR_CONSENT_DENIED = "CONSENT_DENIED"
+ERROR_LOCAL_ONLY_NODE = "LOCAL_ONLY_NODE"
 
 
 class PrivacyViolationError(RuntimeError):
@@ -34,6 +56,7 @@ class WorkflowResult:
     node_outputs: dict[str, dict[str, Any]] = field(default_factory=dict)
     telemetry: dict[str, TelemetryRecord] = field(default_factory=dict)
     error_message: str | None = None
+    error_code: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +75,7 @@ class WorkflowResult:
             },
             "telemetry": {k: v.to_dict() for k, v in self.telemetry.items()},
             "error_message": self.error_message,
+            "error_code": self.error_code,
         }
 
 
@@ -78,17 +102,23 @@ class WorkflowExecutionContext:
 class WorkflowRunner:
     """Executes a WorkflowGraph with privacy checks and edge value routing."""
 
-    def __init__(self, node_callback: Callable[[str, str], None] | None = None) -> None:
+    def __init__(self, node_callback: Callable[[str, str], None] | None = None,
+                 consent_callback: ConsentCallback | None = None) -> None:
         self.node_callback = node_callback
+        self.consent_callback = consent_callback
 
     def execute(self, graph: WorkflowGraph, initial_inputs: dict[str, Any] | None = None,
-                consent_given: bool = False) -> WorkflowResult:
+                consent_given: bool = False, *,
+                consent_callback: ConsentCallback | None = None) -> WorkflowResult:
         """Run workflow graph to completion.
 
-        Consent defaults to **false**: a graph with cloud nodes fails closed unless the caller
-        (UI/CLI) explicitly recorded the user's consent for this run.
+        Consent defaults to **false**: a graph with cloud nodes fails closed (``PermissionError``)
+        unless the caller (UI/CLI) explicitly recorded the user's consent for this run.
+        ``consent_callback`` (or the one given to the constructor) additionally asks before each
+        cloud node dispatches; see the module docstring.
         """
         start_time = time.perf_counter()
+        ask = consent_callback if consent_callback is not None else self.consent_callback
 
         # 1. Privacy Governance Check
         if graph.privacy_mode == PrivacyMode.LOCAL_ONLY and graph.has_cloud_nodes():
@@ -100,8 +130,20 @@ class WorkflowRunner:
             log.error(err_msg)
             raise PrivacyViolationError(err_msg)
 
-        if graph.privacy_mode == PrivacyMode.HYBRID and graph.has_cloud_nodes() and not consent_given:
-            err_msg = "Hybrid Privacy Mode requires explicit user consent before transmitting data to cloud endpoints."
+        blocked = graph.local_only_violations()
+        if blocked:
+            names = [f"'{n.id}' ({n.provider_id})" for n in blocked]
+            err_msg = (
+                f"Local-only nodes cannot be sent to a cloud provider: {', '.join(names)}. "
+                "Switch them to a local provider or clear their Local only flag."
+            )
+            log.error(err_msg)
+            raise PrivacyViolationError(err_msg)
+
+        if graph.has_cloud_nodes() and not consent_given:
+            mode = "Cloud-Only" if graph.privacy_mode == PrivacyMode.CLOUD_ONLY else "Hybrid"
+            err_msg = (f"{mode} Privacy Mode requires explicit user consent before transmitting data "
+                       "to cloud endpoints.")
             log.warning(err_msg)
             raise PermissionError(err_msg)
 
@@ -117,6 +159,7 @@ class WorkflowRunner:
                 total_cost_usd=0.0,
                 total_tokens=0,
                 error_message=f"Invalid graph topology: {exc}",
+                error_code=ERROR_INVALID_GRAPH,
             )
 
         ctx = WorkflowExecutionContext(graph.privacy_mode)
@@ -124,11 +167,11 @@ class WorkflowRunner:
             for k, v in initial_inputs.items():
                 ctx.node_outputs[k] = {"output": v, "value": v}
 
+        run_approved = False  # set by an "allow_run" answer
+
         # 3. Step-by-step Topological Execution
         for node_id in exec_order:
             node = graph.nodes[node_id]
-            if self.node_callback:
-                self.node_callback(node_id, "running")
 
             # Resolve input values from incoming edges
             resolved_inputs: dict[str, Any] = {}
@@ -139,28 +182,42 @@ class WorkflowRunner:
                         resolved_inputs[edge.to_port] = src_outputs[edge.from_port]
                     elif "output" in src_outputs:
                         resolved_inputs[edge.to_port] = src_outputs["output"]
+            # A caller-supplied value for an input node (CLI --input, one dataset item) replaces the
+            # value stored in the node's parameters for this run only.
+            if initial_inputs and node_id in initial_inputs and getattr(node, "node_type", "") == "input":
+                resolved_inputs["value"] = initial_inputs[node_id]
 
             try:
+                if node.is_cloud:
+                    if node.local_only:  # the graph changed after the pre-flight check
+                        self._notify(node_id, "denied")
+                        return self._failure(
+                            graph, ctx, start_time,
+                            f"Run stopped: '{node.title}' is marked Local only and cannot be sent to "
+                            f"provider '{node.provider_id}'.",
+                            ERROR_LOCAL_ONLY_NODE)
+                    if ask is not None and not run_approved and not node.cloud_approved:
+                        preview = build_preview(node, resolved_inputs, node.build_request(resolved_inputs))
+                        decision = self._ask_consent(ask, node, preview)
+                        if decision is ConsentDecision.DENY:
+                            self._notify(node_id, "denied")
+                            log.info("cloud dispatch denied: node=%s provider=%s", node_id, node.provider_id)
+                            return self._failure(graph, ctx, start_time, _denied_message(preview),
+                                                 ERROR_CONSENT_DENIED)
+                        if decision is ConsentDecision.ALLOW_RUN:
+                            run_approved = True
+                        log.info("cloud dispatch allowed (%s): node=%s provider=%s",
+                                 decision.value, node_id, node.provider_id)
+
+                self._notify(node_id, "running")
                 outputs = node.execute(resolved_inputs, ctx)
                 ctx.node_outputs[node_id] = outputs
-                if self.node_callback:
-                    self.node_callback(node_id, "done")
+                self._notify(node_id, "done")
             except Exception as exc:
-                latency = (time.perf_counter() - start_time) * 1000.0
                 log.exception("Node execution error at '%s': %s", node_id, exc)
-                if self.node_callback:
-                    self.node_callback(node_id, "error")
-                return WorkflowResult(
-                    workflow_id=graph.id,
-                    workflow_name=graph.name,
-                    is_success=False,
-                    total_latency_ms=latency,
-                    total_cost_usd=ctx.total_cost_usd,
-                    total_tokens=ctx.total_tokens,
-                    node_outputs=ctx.node_outputs,
-                    telemetry=ctx.telemetry_records,
-                    error_message=f"Node '{node_id}' failed: {exc}",
-                )
+                self._notify(node_id, "error")
+                return self._failure(graph, ctx, start_time, f"Node '{node_id}' failed: {exc}",
+                                     ERROR_NODE_FAILED)
 
         total_latency = (time.perf_counter() - start_time) * 1000.0
         return WorkflowResult(
@@ -173,3 +230,43 @@ class WorkflowRunner:
             node_outputs=ctx.node_outputs,
             telemetry=ctx.telemetry_records,
         )
+
+    # ------------------------------------------------------------ helpers
+    def _notify(self, node_id: str, status: str) -> None:
+        if self.node_callback is None:
+            return
+        try:
+            self.node_callback(node_id, status)
+        except Exception:  # noqa: BLE001 - a progress listener (e.g. a closed page) must not stop a run
+            log.debug("node callback failed for %s (%s)", node_id, status, exc_info=True)
+
+    def _ask_consent(self, ask: ConsentCallback, node: BaseNode, preview: DispatchPreview) -> ConsentDecision:
+        self._notify(node.id, "awaiting_consent")
+        log.info("awaiting cloud consent: node=%s provider=%s", node.id, node.provider_id)
+        try:
+            answer = ask(node, preview)
+        except Exception:  # noqa: BLE001 - a broken consent prompt fails closed
+            log.warning("consent callback failed for node=%s; treating as deny", node.id, exc_info=True)
+            return ConsentDecision.DENY
+        return ConsentDecision.coerce(answer)
+
+    @staticmethod
+    def _failure(graph: WorkflowGraph, ctx: WorkflowExecutionContext, start_time: float, message: str,
+                 code: str) -> WorkflowResult:
+        return WorkflowResult(
+            workflow_id=graph.id,
+            workflow_name=graph.name,
+            is_success=False,
+            total_latency_ms=(time.perf_counter() - start_time) * 1000.0,
+            total_cost_usd=ctx.total_cost_usd,
+            total_tokens=ctx.total_tokens,
+            node_outputs=ctx.node_outputs,
+            telemetry=ctx.telemetry_records,
+            error_message=message,
+            error_code=code,
+        )
+
+
+def _denied_message(preview: DispatchPreview) -> str:
+    return (f"Run stopped: '{preview.node_title}' was not allowed to send data to {preview.provider_name} "
+            f"({preview.destination_label()}). Nothing from this step was sent.")

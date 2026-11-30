@@ -15,7 +15,19 @@ from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 from noelle.config import Settings
 from noelle.runtime.client import PACKAGE_PARENT, worker_command
+from noelle.training.autotune import (
+    AutotuneError,
+    AutotuneSpec,
+    Trial,
+    best_trial,
+    build_trials,
+    outcome_from_run,
+    apply_outcome,
+    rank_trials,
+    winning_config,
+)
 from noelle.training.config import ConfigError, TrainingConfig
+from noelle.training.distributed import accelerate_command, list_cuda_gpus, multi_gpu_problem, select_gpu_ids
 from noelle.training.store import TrainingStore
 
 log = logging.getLogger("noelle.training.manager")
@@ -41,8 +53,15 @@ for name in names:
 missing = [name for name in names if not versions.get(name)]
 bitsandbytes = util.find_spec("bitsandbytes") is not None
 versions["bitsandbytes"] = "installed" if bitsandbytes else None
+for name in ("mlx", "mlx-lm"):
+    try:
+        versions[name] = metadata.version(name)
+    except Exception:
+        versions[name] = None
+import platform
+apple = platform.system() == "Darwin" and platform.machine() == "arm64"
 print(json.dumps({"versions": versions, "missing": missing, "bitsandbytes": bitsandbytes,
-                  "compatible": not missing}))
+                  "compatible": not missing, "apple_silicon": apple}))
 """
 
 
@@ -72,6 +91,9 @@ def _format_event(event: dict[str, Any]) -> str:
         return f"training started ({event.get('mode') or 'sft'})"
     if kind == "training.checkpoint":
         return f"checkpoint saved: {event.get('path')}"
+    if kind == "training.eval":
+        loss = event.get("eval_loss")
+        return f"validation loss {loss:.4f}" if isinstance(loss, (int, float)) else "validation finished"
     if kind == "training.completed":
         return f"completed: {event.get('output_path')}"
     if kind == "training.stopped":
@@ -146,6 +168,7 @@ class TrainingManager(QObject):
         config.validate()
         if self._processes:
             raise ConfigError(["Another training run is active. Stop it before starting a new one."])
+        self._check_launch(config)
         if resume and run_id:
             run = self.store.get(run_id)
             if run is None:
@@ -160,7 +183,7 @@ class TrainingManager(QObject):
         path = self.store.config_path(run_id)
         path.write_text(json.dumps(config.to_dict(), indent=2, default=str), encoding="utf-8")
         self.store.update(run_id, status="queued", error=None, finished_at=None, pid=None)
-        process = self._spawn(run_id, path)
+        process = self._spawn(run_id, path, config)
         self.job_added.emit(run_id)
         self._append_log(run_id, f"$ {process.program()} {' '.join(process.arguments())}")
         process.start()
@@ -203,11 +226,12 @@ class TrainingManager(QObject):
         latest = self.store.latest_checkpoint(run_id)
         if latest is None:
             raise ConfigError(["No checkpoint is available to resume from."])
+        self._check_launch(config)
         config.resume_from = str(latest["path"])
         self.store.update(run_id, status="queued", finished_at=None, error=None)
         config_path = self.store.config_path(run_id)
         config_path.write_text(json.dumps(config.to_dict(), indent=2, default=str), encoding="utf-8")
-        process = self._spawn(run_id, config_path)
+        process = self._spawn(run_id, config_path, config)
         process.start()
         self.job_updated.emit(run_id)
         return run_id
@@ -225,11 +249,13 @@ class TrainingManager(QObject):
     def metrics(self, run_id: str) -> list[dict[str, Any]]:
         return self.store.metrics(run_id)
 
-    def merge(self, base: str, adapter: str, output: str) -> str:
-        """Merge in a child process so the desktop shell never imports torch."""
+    def merge(self, base: str, adapter: str, output: str, *, backend: str = "transformers") -> str:
+        """Merge in a child process so the desktop shell never imports torch (or mlx)."""
         python = self.training_python()
         command = ([python, "-m", "noelle"] if python else worker_command()) + [
             "train", "merge", "--base", base, "--adapter", adapter, "--output", output]
+        if backend == "mlx":
+            command += ["--backend", "mlx"]
         environment = dict(os.environ)
         existing = environment.get("PYTHONPATH")
         environment["PYTHONPATH"] = PACKAGE_PARENT + (os.pathsep + existing if existing else "")
@@ -243,10 +269,20 @@ class TrainingManager(QObject):
     def dependencies(self) -> dict[str, Any]:
         python = self.training_python()
         if python and os.path.realpath(python) != os.path.realpath(sys.executable):
-            return _dependency_report_for_python(python)
-        from noelle.training.trainer import dependency_report
+            report = _dependency_report_for_python(python)
+        else:
+            from noelle.training.trainer import dependency_report
 
-        return dependency_report()
+            report = dependency_report()
+        report["cuda_gpus"] = len(list_cuda_gpus())  # nvidia-smi: never imports torch in the shell
+        return report
+
+    def _check_launch(self, config: TrainingConfig) -> None:
+        """Refuse launches this machine cannot run before a run record is created."""
+        if config.world_size > 1:
+            problem = multi_gpu_problem(python=self.training_python(), requested=config.world_size)
+            if problem:
+                raise ConfigError([problem])
 
     def training_python(self) -> str | None:
         environment = self.settings.get("training.environment")
@@ -302,14 +338,14 @@ class TrainingManager(QObject):
                 pass
 
     # -------------------------------------------------------------- internal
-    def _spawn(self, run_id: str, config_path: Path) -> QProcess:
+    def _spawn(self, run_id: str, config_path: Path, config: TrainingConfig | None = None) -> QProcess:
         try:
             (self.store.run_dir(run_id) / "stop.requested").unlink(missing_ok=True)
         except OSError:
             pass
         process = QProcess(self)
         process.setProcessEnvironment(self._environment())
-        command, args = self._command(run_id, config_path)
+        command, args = self._command(run_id, config_path, config)
         process.setProgram(command)
         process.setArguments(args)
         process.readyReadStandardOutput.connect(lambda r=run_id: self._on_stdout(r))
@@ -321,8 +357,14 @@ class TrainingManager(QObject):
         self._stderr[run_id] = []
         return process
 
-    def _command(self, run_id: str, config_path: Path) -> tuple[str, list[str]]:
+    def _command(self, run_id: str, config_path: Path,
+                 config: TrainingConfig | None = None) -> tuple[str, list[str]]:
         python = self.training_python()
+        if config is not None and config.world_size > 1:
+            # One worker per GPU (DDP); the launcher stays the single QProcess this manager tracks.
+            gpu_ids = select_gpu_ids(config.world_size, config.params.gpu_ids)
+            command = accelerate_command(python or sys.executable, run_id, config_path, gpu_ids)
+            return command[0], command[1:]
         if python:
             # Use the environment's console interpreter directly (no pythonw swap).
             return python, ["-m", "noelle", "train-worker", "--run-id", run_id, "--config", str(config_path)]
@@ -427,10 +469,16 @@ class TrainingManager(QObject):
         config = run.get("config") or {}
         model = config.get("model") if isinstance(config.get("model"), dict) else {}
         base = str(model.get("id") or "")
+        parsed = TrainingConfig.from_dict({**config, "mode": config.get("mode") or run.get("mode") or "lora"})
+        if parsed.trial:
+            return  # auto-tune trials are scored, never added to the library
+        if parsed.backend == "mlx":
+            self._register_mlx_artifact(run, parsed, base)
+            return
         output = Path(str(run["output_path"]))
         size = sum(item.stat().st_size for item in output.rglob("*") if item.is_file()) if output.exists() else 0
         try:
-            if str(run.get("mode")) in ("lora", "qlora"):
+            if parsed.uses_lora:
                 from noelle.app.services.model_registry import AdapterRecord
 
                 adapter_id = f"{run.get('output_name') or 'adapter'}-{run_id[-6:]}"
@@ -446,6 +494,35 @@ class TrainingManager(QObject):
         except Exception:  # noqa: BLE001 - training output must remain usable even if registration fails
             log.exception("Could not register training output for %s", run_id)
             self._append_log(run_id, "ERROR: training finished but could not be registered in the library.")
+
+    def _register_mlx_artifact(self, run: dict[str, Any], config: TrainingConfig, base: str) -> None:
+        """MLX adapters are not PEFT adapters: only a fused MLX model goes into the library."""
+        run_id = str(run["id"])
+        manifest = run.get("manifest") or {}
+        fused = manifest.get("fused_path")
+        if not fused or not Path(str(fused)).is_dir():
+            self._append_log(run_id, "MLX adapter saved in the run folder. Use Merge adapter to fuse it into a "
+                                     "full MLX model for the library.")
+            return
+        self.register_mlx_model(run_id, str(fused), config.output_name, base)
+
+    def register_mlx_model(self, run_id: str, path: str, name: str, base: str) -> str | None:
+        try:
+            from noelle.app.services.model_registry import ModelRecord
+
+            folder = Path(path)
+            size = sum(item.stat().st_size for item in folder.rglob("*") if item.is_file()) if folder.exists() else 0
+            repo_id = f"trained/{name}-mlx"
+            self.registry.upsert_model(ModelRecord(
+                repo_id=repo_id, pipeline_tag="text-generation", local_path=str(folder), source="local",
+                base_model=base or None, size_bytes=size, engine="mlx", library_name="mlx",
+                metadata={"training_run": run_id, "mode": "lora", "backend": "mlx", "base_model": base,
+                          "merged": True}))
+            return repo_id
+        except Exception:  # noqa: BLE001 - the fused model stays on disk even if registration fails
+            log.exception("Could not register the fused MLX model for %s", run_id)
+            self._append_log(run_id, "ERROR: the fused MLX model could not be registered in the library.")
+            return None
 
     def _on_finished(self, run_id: str, exit_code: int) -> None:
         process = self._processes.pop(run_id, None)
@@ -483,3 +560,135 @@ class TrainingManager(QObject):
         except OSError:
             pass
         self.log_line.emit(run_id, line)
+
+
+class AutotuneSession(QObject):
+    """Runs auto-tune trials one at a time through the TrainingManager (single active run rule).
+
+    The session only ranks trials. The full run starts through ``launch_best(confirmed=True)``,
+    which the page calls after the user confirmed the winning configuration in a dialog.
+    """
+
+    trial_started = Signal(int)
+    trial_finished = Signal(int)
+    finished = Signal(bool)  # True when every trial ran; False when cancelled or aborted
+    failed = Signal(str)
+
+    def __init__(self, manager: Any, base: TrainingConfig, spec: AutotuneSpec,
+                 parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.manager = manager
+        self.base = base
+        self.spec = spec
+        self.trials: list[Trial] = build_trials(base, spec)
+        self._current: Trial | None = None
+        self._cancelled = False
+        self._running = False
+        self._waiting = False
+        manager.job_finished.connect(self._on_job_finished)
+        manager.job_updated.connect(self._on_job_updated)
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    @property
+    def current(self) -> Trial | None:
+        return self._current
+
+    def start(self) -> None:
+        if self.manager.has_active_run():
+            raise AutotuneError(["Another training run is active. Stop it before auto-tune starts."])
+        self._running = True
+        self._cancelled = False
+        self._next()
+
+    def cancel(self) -> None:
+        self._cancelled = True
+        for trial in self.trials:
+            if trial.status == "pending":
+                trial.status = "cancelled"
+        current = self._current
+        if current is not None and current.run_id and self.manager.is_active(current.run_id):
+            self.manager.stop(current.run_id)  # graceful: the trial stops at the next step
+        elif not self._waiting:
+            self._finish(False)
+
+    def ranking(self) -> list[Trial]:
+        return rank_trials(self.trials)
+
+    def best(self) -> Trial | None:
+        return best_trial(self.trials)
+
+    def winning_config(self) -> TrainingConfig | None:
+        best = self.best()
+        return winning_config(self.base, best) if best is not None else None
+
+    def launch_best(self, *, confirmed: bool) -> str:
+        """Start the full run with the winning configuration; refuses without confirmation."""
+        if not confirmed:
+            raise AutotuneError(["Confirm the winning configuration before starting the full run."])
+        if self._running:
+            raise AutotuneError(["Auto-tune is still running."])
+        config = self.winning_config()
+        if config is None:
+            raise AutotuneError(["No trial finished with a usable loss; nothing to launch."])
+        return self.manager.start(config)
+
+    def dispose(self) -> None:
+        for signal, slot in ((self.manager.job_finished, self._on_job_finished),
+                             (self.manager.job_updated, self._on_job_updated)):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+
+    # -------------------------------------------------------------- internal
+    def _next(self) -> None:
+        if self._cancelled:
+            self._finish(False)
+            return
+        trial = next((item for item in self.trials if item.status == "pending"), None)
+        if trial is None:
+            self._finish(True)
+            return
+        try:
+            run_id = self.manager.start(trial.config)
+        except Exception as exc:  # noqa: BLE001 - e.g. another run was started meanwhile
+            trial.status = "failed"
+            trial.error = str(exc)
+            self.failed.emit(str(exc))
+            self._finish(False)
+            return
+        trial.run_id = run_id
+        trial.status = "running"
+        self._current = trial
+        self.trial_started.emit(trial.index)
+
+    def _on_job_finished(self, run_id: str, _ok: bool) -> None:
+        trial = self._current
+        if trial is None or trial.run_id != run_id:
+            return
+        apply_outcome(trial, outcome_from_run(self.manager.get(run_id)))
+        self._current = None
+        self.trial_finished.emit(trial.index)
+        self._maybe_next()
+
+    def _on_job_updated(self, _run_id: str) -> None:
+        if self._waiting:
+            self._maybe_next()
+
+    def _maybe_next(self) -> None:
+        # The finished trial's process may still be exiting; the next trial waits for it.
+        if self.manager.has_active_run():
+            self._waiting = True
+            return
+        self._waiting = False
+        self._next()
+
+    def _finish(self, complete: bool) -> None:
+        if not self._running:
+            return
+        self._running = False
+        self._waiting = False
+        self.finished.emit(complete)

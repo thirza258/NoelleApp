@@ -9,6 +9,7 @@ from noelle.runtime.protocol import ErrorCode
 _SECRET_PATTERNS = (
     (re.compile(r"\bhf_[A-Za-z0-9]{20,}\b"), "hf_****"),
     (re.compile(r"\bsk-(?:or-)?[A-Za-z0-9_-]{20,}\b"), "sk-****"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "AIza****"),  # Google / Gemini API keys
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}"), "Bearer ****"),
 )
 

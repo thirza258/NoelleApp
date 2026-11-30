@@ -28,6 +28,10 @@ if sys.platform == "win32":
     hiddenimports += collect_submodules("win32ctypes")  # keyring's Windows Credential Manager client
 if IS_MAC:
     hiddenimports += collect_submodules("mlx_lm")
+try:  # DPO/KTO trainers are imported lazily, possibly from trl.experimental.*
+    hiddenimports += collect_submodules("trl")
+except Exception:
+    pass
 
 datas = collect_data_files("noelle")
 for package in ("transformers", "diffusers", "tokenizers", "sqlite_vec", "huggingface_hub"):
@@ -40,7 +44,7 @@ if IS_MAC:
 # packages that read their own version metadata at import time
 for package in ("transformers", "huggingface_hub", "tokenizers", "safetensors", "accelerate", "torch", "tqdm",
                 "regex", "requests", "packaging", "filelock", "numpy", "pyyaml", "diffusers", "peft",
-                "sentence-transformers", "keyring", "trl", "datasets"):
+                "sentence-transformers", "keyring", "trl", "datasets", "mlx", "mlx-lm"):
     try:
         datas += copy_metadata(package)
     except Exception:
@@ -88,8 +92,8 @@ if IS_MAC:
         info_plist={
             "CFBundleName": APP_NAME,
             "CFBundleDisplayName": "Noelle AI Studio",
-            "CFBundleShortVersionString": "1.4.1",
-            "CFBundleVersion": "1.4.1",
+            "CFBundleShortVersionString": "1.5.0",
+            "CFBundleVersion": "1.5.0",
             "LSApplicationCategoryType": "public.app-category.developer-tools",
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "13.0",

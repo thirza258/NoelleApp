@@ -1,9 +1,15 @@
 """Cloud and hybrid providers.
 
-``CloudProvider`` presents OpenAI + OpenRouter behind the same contract as the local
-worker. ``HybridProvider`` routes per task and only falls back to the cloud when the
-caller supplied a consent callback (or explicitly allowed it); it never sends data
-silently and never mixes partial local output with a cloud answer.
+``CloudProvider`` presents OpenAI, OpenRouter, Anthropic and Google Gemini behind the
+same contract as the local worker. ``HybridProvider`` routes per task and only falls back
+to the cloud when the caller supplied a consent callback (or explicitly allowed it); it
+never sends data silently and never mixes partial local output with a cloud answer.
+
+Cloud routing is decided once, before any data is sent, from the model id and the keys
+that exist: ``claude-*``/``anthropic/*`` go to Anthropic and ``gemini-*``/``google/gemini-*``
+to Gemini when their keys are configured, otherwise to the OpenRouter spelling of the same
+model. A provider never receives an id from another provider's catalogue, and a failed
+cloud call is never retried on a different provider (consent names one destination).
 """
 
 from __future__ import annotations
@@ -11,7 +17,16 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Iterator, Mapping
 
+from noelle.providers.anthropic_provider import AnthropicProvider
 from noelle.providers.credentials import has_api_key
+from noelle.providers.gemini_provider import GeminiProvider
+from noelle.providers.model_ids import (
+    direct_model_id,
+    is_gemini_model,
+    is_openai_model,
+    model_family,
+    openrouter_model_id,
+)
 from noelle.providers.openai_provider import OpenAIProvider
 from noelle.providers.openrouter_provider import OpenRouterProvider
 from noelle.providers.provider import AsyncProviderMixin, ProviderCapabilities, ProviderError
@@ -29,9 +44,13 @@ DEFAULT_POLICY: dict[str, str] = {
 }
 
 
+DEFAULT_CLOUD_MODEL = "claude-opus-5-5"
+DESTINATION_LABELS = {"openai": "OpenAI", "openrouter": "OpenRouter", "anthropic": "Anthropic",
+                      "gemini": "Google Gemini"}
+
+
 def _openai_model(model: str | None) -> bool:
-    return bool(model and (model.startswith(("gpt-", "o1", "o3", "text-embedding", "whisper", "tts-"))
-                           or model in ("gpt-4o",)))
+    return is_openai_model(model)
 
 
 class CloudProvider(AsyncProviderMixin):
@@ -40,47 +59,80 @@ class CloudProvider(AsyncProviderMixin):
     is_local = False
 
     def __init__(self, *, openai: OpenAIProvider | None = None, openrouter: OpenRouterProvider | None = None,
-                 default_model: str = "anthropic/claude-3.5-sonnet") -> None:
+                 anthropic: AnthropicProvider | None = None, gemini: GeminiProvider | None = None,
+                 default_model: str = DEFAULT_CLOUD_MODEL) -> None:
         self.openai = openai or OpenAIProvider()
         self.openrouter = openrouter or OpenRouterProvider()
+        self.anthropic = anthropic or AnthropicProvider()
+        self.gemini = gemini or GeminiProvider()
         self.default_model = default_model
 
-    def _pick(self, model: str | None, *, modality: str = "chat") -> Any:
-        if modality in ("embedding", "stt", "tts"):
+    def _route(self, model: str | None, *, modality: str = "chat") -> tuple[Any, str | None]:
+        """``(provider, model id from that provider's catalogue)``, decided before any data is sent."""
+        if modality in ("stt", "tts") or (modality == "embedding" and not is_gemini_model(model)):
             if not has_api_key("openai"):
                 raise ProviderError("MISSING_API_KEY", "OpenAI is required for this modality.",
                                     category="auth", recoverable=False,
                                     suggested_actions=("configure_api_key",), provider_id="openai")
-            return self.openai
-        if _openai_model(model):
-            return self.openai
-        if has_api_key("openrouter"):
-            return self.openrouter
+            return self.openai, model
+        if modality == "embedding":  # an explicit Gemini embedding model
+            if not has_api_key("gemini"):
+                raise ProviderError("MISSING_API_KEY", "A Gemini API key is required for this embedding model.",
+                                    category="auth", recoverable=False,
+                                    suggested_actions=("configure_api_key",), provider_id="gemini")
+            return self.gemini, direct_model_id(str(model))
+
+        requested = model or self.default_model
+        family = model_family(requested)
+        if family == "openai":
+            return self.openai, requested
+        if family == "anthropic":
+            if has_api_key("anthropic"):
+                return self.anthropic, direct_model_id(requested)
+            if has_api_key("openrouter"):
+                return self.openrouter, openrouter_model_id(requested)
+        elif family == "gemini":
+            if has_api_key("gemini"):
+                return self.gemini, direct_model_id(requested)
+            if has_api_key("openrouter"):
+                return self.openrouter, openrouter_model_id(requested)
+        elif has_api_key("openrouter"):
+            return self.openrouter, requested
+        # The requested family is not reachable: use a configured provider's own default model,
+        # never an id from another provider's catalogue. OpenAI stays the last resort.
+        if has_api_key("anthropic"):
+            return self.anthropic, self.anthropic.default_model
+        if has_api_key("gemini"):
+            return self.gemini, self.gemini.default_model
         if has_api_key("openai"):
-            return self.openai
+            return self.openai, "gpt-4o-mini"
         raise ProviderError("NO_CLOUD_PROVIDER", "No cloud API key is configured.", category="auth",
                             recoverable=False, suggested_actions=("configure_api_key",))
 
-    def _effective_model(self, provider: Any, model: str | None) -> str:
-        """A provider must never receive a model id from the other provider's catalogue."""
-        model_id = model or self.default_model
-        if provider is self.openai and not _openai_model(model_id):
-            return "gpt-4o-mini"
-        if provider is self.openrouter and _openai_model(model_id):
-            return self.default_model if not _openai_model(self.default_model) else "deepseek/deepseek-chat"
-        return model_id
+    def _pick(self, model: str | None, *, modality: str = "chat") -> Any:
+        return self._route(model, modality=modality)[0]
+
+    def destination(self, model: str | None = None, *, modality: str = "chat") -> str:
+        """Human-readable destination for the consent prompt, e.g. ``Anthropic (claude-opus-5-5)``."""
+        try:
+            provider, model_id = self._route(model, modality=modality)
+        except ProviderError:
+            return "a cloud provider (none is configured)"
+        label = DESTINATION_LABELS.get(str(getattr(provider, "id", "")), str(getattr(provider, "name", "cloud")))
+        return f"{label} ({model_id})" if model_id else label
 
     def chat(self, messages: list[dict[str, Any]], *, model: str | None = None, **params: Any) -> str:
-        provider = self._pick(model or self.default_model)
-        return provider.chat(messages, model=self._effective_model(provider, model), **params)
+        provider, model_id = self._route(model)
+        return provider.chat(messages, model=model_id, **params)
 
     def stream_chat(self, messages: list[dict[str, Any]], *, model: str | None = None,
                     **params: Any) -> Iterator[str]:
-        provider = self._pick(model or self.default_model)
-        yield from provider.stream_chat(messages, model=self._effective_model(provider, model), **params)
+        provider, model_id = self._route(model)
+        yield from provider.stream_chat(messages, model=model_id, **params)
 
     def embed(self, texts: list[str], *, model: str | None = None, **params: Any) -> list[list[float]]:
-        return self._pick(model, modality="embedding").embed(texts, model=model, **params)
+        provider, model_id = self._route(model, modality="embedding")
+        return provider.embed(texts, model=model_id, **params)
 
     def transcribe(self, audio_path: str, *, model: str | None = None, language: str | None = None,
                    **params: Any) -> dict[str, Any]:
@@ -96,8 +148,8 @@ class CloudProvider(AsyncProviderMixin):
 
     def vision(self, image_path: str, prompt: str = "", *, model: str | None = None,
                **params: Any) -> str:
-        provider = self._pick(model)
-        return provider.vision(image_path, prompt, model=self._effective_model(provider, model), **params)
+        provider, model_id = self._route(model, modality="vision")
+        return provider.vision(image_path, prompt, model=model_id, **params)
 
     def execute_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         from noelle.runtime.tools import execute_tool
@@ -106,12 +158,14 @@ class CloudProvider(AsyncProviderMixin):
 
     def health(self) -> dict[str, Any]:
         return {"provider_id": self.id, "is_local": False,
-                "openai": has_api_key("openai"), "openrouter": has_api_key("openrouter")}
+                "openai": has_api_key("openai"), "openrouter": has_api_key("openrouter"),
+                "anthropic": has_api_key("anthropic"), "gemini": has_api_key("gemini")}
 
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(chat=True, streaming=True, vision=True, audio_input=has_api_key("openai"),
                                     audio_output=has_api_key("openai"), tools=True,
-                                    embedding=has_api_key("openai"), image_generation=False, is_local=False,
+                                    embedding=has_api_key("openai") or has_api_key("gemini"),
+                                    image_generation=False, is_local=False,
                                     models=(self.default_model, "gpt-4o-mini", "deepseek/deepseek-chat"))
 
 
@@ -138,14 +192,22 @@ class HybridProvider(AsyncProviderMixin):
     def indicator(self) -> str:
         return "local" if self.last_route == "local" else "cloud"
 
-    def _may_fallback(self, error: ProviderError) -> bool:
+    def _destination(self, model: str | None, modality: str) -> str:
+        describe = getattr(self.cloud, "destination", None)
+        if callable(describe):
+            try:
+                return str(describe(model, modality=modality))
+            except Exception:  # noqa: BLE001 - the consent prompt must still be shown
+                log.debug("could not resolve the cloud destination", exc_info=True)
+        return "OpenAI / OpenRouter"  # custom cloud objects without destination()
+
+    def _may_fallback(self, error: ProviderError, model: str | None = None, modality: str = "chat") -> bool:
         if self.local_only or self.policy.get("fallback") == "none":
             return False
         if error.code not in FALLBACK_CODES:
             return False
         if self.consent is not None:
-            destination = "OpenAI / OpenRouter"
-            return bool(self.consent(error.info.message, destination))
+            return bool(self.consent(error.info.message, self._destination(model, modality)))
         return False
 
     def _note(self, route: str, reason: str, error: ProviderError | None = None) -> None:
@@ -163,7 +225,7 @@ class HybridProvider(AsyncProviderMixin):
             self._note("local", "local runtime")
             return text
         except ProviderError as error:
-            if not self._may_fallback(error):
+            if not self._may_fallback(error, model, "chat"):
                 self._note("local", "local failed; fallback denied", error)
                 raise
             self._note("cloud", f"cloud fallback: {error.code}", error)
@@ -184,7 +246,7 @@ class HybridProvider(AsyncProviderMixin):
             self._note("local", "local runtime")
             return
         except ProviderError as error:
-            if yielded or not self._may_fallback(error):
+            if yielded or not self._may_fallback(error, model, "chat"):
                 self._note("local", "local failed after streaming; fallback denied", error)
                 raise
             self._note("cloud", f"cloud fallback: {error.code}", error)
@@ -200,7 +262,7 @@ class HybridProvider(AsyncProviderMixin):
             self._note("local", f"{task} on local runtime")
             return result
         except ProviderError as error:
-            if not self._may_fallback(error):
+            if not self._may_fallback(error, kwargs.get("model"), task):
                 self._note("local", f"{task} failed; fallback denied", error)
                 raise
             self._note("cloud", f"cloud fallback: {error.code}", error)

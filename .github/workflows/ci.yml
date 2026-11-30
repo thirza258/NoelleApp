@@ -50,7 +50,7 @@ jobs:
       - name: Install Noelle
         run: python -m pip install -e ".[runtime,rag,server,peft,diffusion,dev]"
       - name: Lint (undefined names, unused imports)
-        run: python -m pyflakes noelle tests packaging/build.py
+        run: python -m pyflakes noelle tests packaging/build.py scripts
       - name: Unit and UI tests
         # Integration tests need models in the local Hugging Face cache; they skip themselves when absent.
-        run: python -m pytest tests/unit tests/e2e -q -m "not integration and not network"
+        run: python -m pytest tests/unit tests/e2e -q -m "not integration and not network and not perf"
