@@ -120,7 +120,7 @@ def normalize_manifest(data: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     nodes = []
     for raw in graph.get("nodes") or []:
         if not isinstance(raw, dict) or "id" not in raw:
-            raise ManifestError("every node needs an 'id'")
+            raise ManifestError("missing a required field: 'id'")
         node = dict(raw)
         if "node_type" not in node and "type" in node:
             node["node_type"] = node.pop("type")
@@ -232,9 +232,12 @@ def file_sha256(path: str | Path) -> str | None:
 
 
 def local_only_violations(graph: WorkflowGraph) -> list[Any]:
-    """Cloud nodes flagged ``parameters["local_only"]`` (the runner refuses to dispatch them)."""
-    return [n for n in graph.nodes.values()
-            if getattr(n, "is_cloud", False) and bool((getattr(n, "parameters", None) or {}).get("local_only"))]
+    """Cloud nodes flagged Local-only (the runner refuses to dispatch them).
+
+    Uses :attr:`BaseNode.local_only` so the batch CLI interprets the flag exactly like the
+    runner and the canvas: ``"no"``/``"off"``/``"0"``/``"false"`` are false, not truthy strings.
+    """
+    return [n for n in graph.nodes.values() if getattr(n, "is_cloud", False) and getattr(n, "local_only", False)]
 
 
 def privacy_problem(graph: WorkflowGraph) -> str | None:
@@ -547,11 +550,20 @@ class BatchRunner:
         return bool(self.options.consent or self.options.consent_callback is not None)
 
     def _remembering_consent(self, node: Any, preview: Any) -> Any:
-        """Ask the caller's hook once per node for the whole batch when it answers allow_run or deny."""
+        """Ask the caller's hook once per node for the whole batch when it answers allow_run or deny.
+
+        A remembered ``allow_run`` is replayed as ``allow_once``: it approves *this node* in later
+        cases, but a fresh case must still review its other cloud nodes instead of inheriting a
+        run-wide approval that was never shown for their payloads.
+        """
+        from noelle.workflow.consent import ConsentDecision
+
         key = str(getattr(node, "id", node))
         with self._consent_lock:  # one prompt at a time, even with parallel cases
             if key in self._consent_memory:
-                return self._consent_memory[key]
+                remembered = self._consent_memory[key]
+                return (ConsentDecision.ALLOW_ONCE
+                        if str(getattr(remembered, "value", remembered)) == "allow_run" else remembered)
             answer = self.options.consent_callback(node, preview)  # type: ignore[misc]
             if str(getattr(answer, "value", answer)) in ("allow_run", "deny"):
                 self._consent_memory[key] = answer
@@ -843,7 +855,9 @@ class BatchRunner:
         telemetry = getattr(result, "telemetry", {}) or {}
         # Waits inside node wrappers are part of the runner's wall time; whole-case waits happen before it.
         inside_wait = sum(float(info.get("wait_ms", 0.0)) for key, info in extras.items() if key != "__case__")
-        case.wait_ms = inside_wait + float(extras.get("__case__", {}).get("outside_wait_ms", 0.0))
+        consent_wait = float(getattr(result, "consent_wait_ms", 0.0) or 0.0)
+        case.wait_ms = (inside_wait + float(extras.get("__case__", {}).get("outside_wait_ms", 0.0))
+                        + consent_wait)
         case.retries = sum(int(info.get("retries", 0)) for info in extras.values())
         case.latency_ms = max(0.0, float(result.total_latency_ms) - inside_wait)
         for node_id, record in telemetry.items():
@@ -933,10 +947,13 @@ def prepare_case(graph: WorkflowGraph, row: dict[str, Any], *, base_dir: str | P
                 node.parameters["documents"] = list(row["documents"])
     overrides = row.get("parameters")
     if isinstance(overrides, dict):
+        from noelle.workflow.nodes import without_reserved_parameters
+
         for node_id, params in overrides.items():
             node = case_graph.nodes.get(node_id)
             if node is not None and isinstance(params, dict):
-                node.parameters.update(params)
+                # A dataset row may supply ordinary node settings, never consent/privacy state.
+                node.parameters.update(without_reserved_parameters(params))
     return case_graph, initial
 
 

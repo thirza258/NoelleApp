@@ -144,8 +144,9 @@ def generate_stt_suite(categories: list[str] | None = None, count: int = 10, lan
     """Reference transcripts with dense numbers, technical jargon and code-switching (deterministic)."""
     import random
 
-    from noelle.evaluation.generators.tts_generator import _INDONESIAN_TEMPLATES
+    from noelle.evaluation.generators.tts_generator import templates_for
 
+    templates = templates_for(language)
     selected = list(categories or STT_CATEGORIES)
     unknown = [c for c in selected if c not in _STT_SOURCES]
     if unknown:
@@ -153,7 +154,7 @@ def generate_stt_suite(categories: list[str] | None = None, count: int = 10, lan
     pool: list[tuple[str, dict[str, Any]]] = []
     for category in selected:
         for family in _STT_SOURCES[category]:
-            pool.extend((category, item) for item in _INDONESIAN_TEMPLATES.get(family, []))
+            pool.extend((category, item) for item in templates.get(family, []))
     if not pool:
         return []
     rng = random.Random(seed)

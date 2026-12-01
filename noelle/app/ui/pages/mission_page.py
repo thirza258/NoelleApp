@@ -401,8 +401,10 @@ class MissionPage(QWidget):
         handle = self.ctx.runtime.request(Command.RAG_INGEST, payload)
         handle.progress.connect(lambda p: self._progress(step, f"Indexing {p.get('file') or ''} "
                                                                f"{p.get('current', '')}/{p.get('total', '')}"))
-        handle.finished.connect(lambda r: self._finish(step, True, f"Indexed {len(files)} file(s) into "
-                                                                   f"'{collection}' ({r.get('chunks', '?')} chunks)."))
+        handle.finished.connect(lambda r: self._finish(
+            step, True,
+            f"Indexed {len(files)} file(s) into '{collection}' "
+            f"({r.get('documents_added', 0)} document(s), {r.get('chunks_added', 0)} chunks)."))
         handle.failed.connect(lambda p: self._finish(step, False, p.get("message", "Indexing failed.")))
         self._handle = handle
 

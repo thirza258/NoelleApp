@@ -53,7 +53,7 @@ def lmstudio_roots(override: str | Path | None = None) -> list[Path]:
     roots = [Path.home() / ".lmstudio" / "models", Path.home() / ".cache" / "lm-studio" / "models"]
     if sys.platform == "win32":
         roots.insert(0, Path.home() / ".lmstudio" / "models")
-    return roots
+    return list(dict.fromkeys(roots))  # the Windows default was the same path twice
 
 
 def _quant_from_name(name: str) -> str | None:

@@ -215,14 +215,15 @@ def _apply(name: str, text: str, expected: Any, options: Mapping[str, Any]) -> S
         ok = str(expected).strip() in text
         return ScoreResult(ok, 1.0 if ok else 0.0, name, "" if ok else f"expected the exact string {expected}")
     if name == "numeric":
-        target = parse_number(expected)
-        if target is None:
+        targets = number_candidates(expected)
+        if not targets:
             raise ValueError(f"numeric rule needs a number as expected answer, got {expected!r}")
         tolerance = float(options.get("tolerance", 1e-6))
         tokens = extract_numbers(text)
         if options.get("match") == "last":
             tokens = tokens[-1:]
-        ok = any(numbers_close(value, target, tolerance) for values in tokens for value in values)
+        ok = any(numbers_close(value, target, tolerance) for values in tokens for value in values
+                 for target in targets)
         return ScoreResult(ok, 1.0 if ok else 0.0, name, "" if ok else "expected number not found")
     if name == "json_fields":
         if not isinstance(expected, Mapping):
@@ -231,9 +232,13 @@ def _apply(name: str, text: str, expected: Any, options: Mapping[str, Any]) -> S
         if parsed is None:
             return ScoreResult(False, 0.0, name, "no JSON object in the output")
         tolerance = float(options.get("tolerance", 1e-6))
-        matched = sum(1 for key, value in expected.items() if values_match(parsed.get(key), value, tolerance))
-        total = max(1, len(expected))
-        return ScoreResult(matched == len(expected), matched / total, name, f"{matched}/{len(expected)} fields")
+        missing = object()
+        matched = sum(1 for key, value in expected.items()
+                      if (actual := parsed.get(key, missing)) is not missing
+                      and values_match(actual, value, tolerance))
+        total = len(expected)
+        score = matched / total if total else 1.0
+        return ScoreResult(matched == total, score, name, f"{matched}/{total} fields")
     raise ValueError(name)  # pragma: no cover - guarded by _rule_spec
 
 

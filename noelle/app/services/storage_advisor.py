@@ -43,7 +43,14 @@ def advise(report: Any, records: Iterable[Any], usage: dict[str, int] | None = N
     now = now or time.time()
     by_repo: dict[str, Any] = {}
     for record in records:
-        if getattr(record, "source", "hub") == "hub":
+        if getattr(record, "source", "hub") != "hub":
+            continue
+        # A repository can have several precision records. Its last use is the newest of
+        # them: keeping the last record in list order marked an actively used model as
+        # unused when an older variant happened to come later.
+        seen = record.last_used_at or record.downloaded_at or 0
+        current = by_repo.get(record.repo_id)
+        if current is None or seen > (current.last_used_at or current.downloaded_at or 0):
             by_repo[record.repo_id] = record
     active = unused_bytes = 0
     unused: list[UnusedModel] = []

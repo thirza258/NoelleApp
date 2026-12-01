@@ -110,14 +110,115 @@ _INDONESIAN_TEMPLATES: dict[str, list[dict[str, Any]]] = {
 }
 
 
+_ENGLISH_TEMPLATES: dict[str, list[dict[str, Any]]] = {
+    "numbers": [
+        {
+            "text": "In 2026, revenue increased by $17,845,230.50, or roughly 13.72 percent.",
+            "challenges": ["currency format", "decimal point", "percentage", "large integer"],
+            "difficulty": "hard",
+        },
+        {
+            "text": "Account number 0812-9988-7711 held USD 4,520.75 on 31 December 2025.",
+            "challenges": ["hyphenated phone/account digits", "foreign currency prefix", "date format"],
+            "difficulty": "medium",
+        },
+        {
+            "text": "The optimal storage temperature is minus 18.5°C with a tolerance of ±0.25 degrees.",
+            "challenges": ["negative numbers", "symbols", "fractions"],
+            "difficulty": "hard",
+        },
+    ],
+    "technical": [
+        {
+            "text": "PyTorch runs CUDA 12.4 with bfloat16 tensors on an NVIDIA RTX 4090 GPU.",
+            "challenges": ["capitalized abbreviations", "mixed alphanumeric tokens", "technical terms"],
+            "difficulty": "hard",
+        },
+        {
+            "text": "The Transformer architecture relies on multi-head self-attention and a feed-forward network.",
+            "challenges": ["machine learning nomenclature", "hyphenated terms"],
+            "difficulty": "medium",
+        },
+    ],
+    "acronyms": [
+        {
+            "text": "The REST API uses OAuth 2.0 and JWT to reach HTTPS endpoints in the Kubernetes cluster.",
+            "challenges": ["all-caps acronyms", "version decimals", "case-sensitive protocols"],
+            "difficulty": "hard",
+        },
+        {
+            "text": "The FDA and FTC reviewed the ISO/IEC 27001 certification together.",
+            "challenges": ["government acronyms", "slash notation", "standard numbering"],
+            "difficulty": "hard",
+        },
+    ],
+    "names": [
+        {
+            "text": "Dr. Eleanor Vance Whitmore attended the conference at the Royal Society in London.",
+            "challenges": ["honorifics", "compound proper nouns"],
+            "difficulty": "hard",
+        },
+        {
+            "text": "Prof. Dr. Ingrid Halvorsen, M.Sc., Ph.D., led the science delegation to the University of Edinburgh.",
+            "challenges": ["multiple academic titles", "abbreviated prefixes", "post-nominal degrees"],
+            "difficulty": "hard",
+        },
+    ],
+    "code_switching": [
+        {
+            "text": "The model uses Retrieval-Augmented Generation with hybrid search and cross-encoder reranking.",
+            "challenges": ["technical phrases", "phonetic switching"],
+            "difficulty": "hard",
+        },
+        {
+            "text": "Please push the latest commit to the main branch and trigger the deployment workflow in GitHub Actions.",
+            "challenges": ["developer jargon", "loanwords"],
+            "difficulty": "medium",
+        },
+    ],
+    "phonetics": [
+        {
+            "text": "The configuration prioritizes synchronization, standardization, and systemic interoperability.",
+            "challenges": ["repetitive multi-syllable Latin prefixes", "tongue-twisting consonant clusters"],
+            "difficulty": "very_hard",
+        },
+        {
+            "text": "Six sleek swans swam swiftly across the shallow stream.",
+            "challenges": ["sibilant phonetics", "consonant clusters"],
+            "difficulty": "medium",
+        },
+    ],
+    "long_form": [
+        {
+            "text": "According to the comprehensive report released by the Fiscal Policy Agency in the third quarter "
+                    "of this year, national macroeconomic stability remained intact thanks to responsive monetary "
+                    "policy, a sustained trade surplus and a strengthening export-oriented manufacturing sector.",
+            "challenges": ["sustained breath control", "multi-clause cadence", "prosody consistency"],
+            "difficulty": "hard",
+        },
+    ],
+}
+
+_TEMPLATES = {"id": _INDONESIAN_TEMPLATES, "en": _ENGLISH_TEMPLATES}
+
+
+def templates_for(language: str | None) -> dict[str, list[dict[str, Any]]]:
+    """Template families for ``id`` or ``en``; unknown languages are rejected, not mislabelled."""
+    key = str(language or "id").split("-")[0].lower()
+    if key not in _TEMPLATES:
+        raise ValueError(f"unsupported TTS/STT test language '{language}' (use id or en)")
+    return _TEMPLATES[key]
+
+
 def generate_tts_suite(categories: list[str] | None = None, count: int = 10,
                        language: str = "id") -> list[TTSTestCase]:
     """Generate a calibrated suite of difficult TTS test cases."""
-    selected_cats = categories or list(_INDONESIAN_TEMPLATES.keys())
+    templates = templates_for(language)
+    selected_cats = categories or list(templates.keys())
     pool: list[dict[str, Any]] = []
 
     for cat in selected_cats:
-        items = _INDONESIAN_TEMPLATES.get(cat, [])
+        items = templates.get(cat, [])
         for item in items:
             pool.append({"category": cat, **item})
 

@@ -51,6 +51,21 @@ _TOOL_CALL_ROW = re.compile(r"tool_call (\S+) (\{.*\})\s*\Z", re.DOTALL)
 _TOOL_RESULT_ROW = re.compile(r"tool_(result|error) (\S+): (.*)\Z", re.DOTALL)
 
 
+def web_sources(results: Any, start_index: int = 1) -> list[dict[str, Any]]:
+    """Numbered citation entries for ``web_search`` results (``SourcesPanel``'s web shape)."""
+    sources: list[dict[str, Any]] = []
+    for item in results if isinstance(results, list) else []:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if not url:
+            continue
+        sources.append({"index": start_index + len(sources), "kind": "web",
+                        "title": str(item.get("title") or url), "url": url,
+                        "snippet": str(item.get("snippet") or "")})
+    return sources
+
+
 def _group_label(timestamp: float) -> str:
     from datetime import datetime
 
@@ -678,6 +693,8 @@ class TextPlayground(QWidget):
             self._toggle_voice()
 
     def _stream_messages_voice(self, audio_path: str) -> None:
+        self._last_sources = []
+        self.sources.set_sources([])
         self.voice_status.setText(tr("voice.transcribing"))
         system_prompt = self.system_prompt.toPlainText().strip() or None
         history = tool_registry.normalize_tool_messages(self.history, native=False)  # voice runs without tools
@@ -760,6 +777,8 @@ class TextPlayground(QWidget):
         text = self.composer.toPlainText().strip()
         if not text:
             return
+        self._last_sources = []  # citations belong to one answer; a new turn starts a fresh list
+        self.sources.set_sources([])
         self.composer.clear()
         self.canvas.add_message("user", text)
         self.history.append({"role": "user", "content": text})
@@ -1127,10 +1146,21 @@ class TextPlayground(QWidget):
                           f"{'✓' if ok else '✗'} {summary}")
             payload_data = data.get("data") if isinstance(data.get("data"), dict) else {}
             hits = payload_data.get("hits") if isinstance(payload_data, dict) else None
+            results = payload_data.get("results") if isinstance(payload_data, dict) else None
+            start = max((int(source.get("index") or 0) for source in self._last_sources
+                         if isinstance(source, dict)), default=0) + 1
             if call.name == "knowledge_search" and hits:
-                self._last_sources = hits
-                self.sources.set_sources(hits)
-                card.set_sources(hits)
+                numbered = [{**hit, "index": start + offset}
+                            for offset, hit in enumerate(item for item in hits if isinstance(item, dict))]
+                self._last_sources.extend(numbered)
+                self.sources.set_sources(self._last_sources)
+                card.set_sources(numbered)
+            elif call.name == "web_search":
+                found = web_sources(results, start)
+                if found:
+                    self._last_sources.extend(found)
+                    self.sources.set_sources(self._last_sources)
+                    card.set_sources(found)
             self._record_tool(call, ok=ok, summary=summary)
             self._run_next_tool()
 

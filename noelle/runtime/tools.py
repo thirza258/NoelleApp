@@ -117,6 +117,8 @@ def _safe_number(node: ast.AST) -> float:
         if isinstance(node.op, ast.Pow) and abs(right) > _MAX_EXPONENT:
             raise ToolError("Exponent is too large.")
         value = _BIN_OPS[type(node.op)](left, right)
+        if isinstance(value, complex) or not isinstance(value, (int, float)):
+            raise ToolError("Result is not a real number.")
         if not math.isfinite(value):
             raise ToolError("Result is not a finite number.")
         return value

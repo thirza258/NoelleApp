@@ -53,12 +53,12 @@ class Edge:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, str]) -> Edge:
+    def from_dict(cls, data: dict[str, Any]) -> Edge:
         return cls(
-            from_node=data["from_node"],
-            from_port=data["from_port"],
-            to_node=data["to_node"],
-            to_port=data["to_port"],
+            from_node=str(data["from_node"]),
+            from_port=str(data["from_port"]),
+            to_node=str(data["to_node"]),
+            to_port=str(data["to_port"]),
         )
 
 
@@ -184,19 +184,45 @@ class WorkflowGraph:
 
         return order
 
-    def validate(self) -> list[str]:
-        """Validate integrity of node connections and provider configurations."""
+    def connection_issues(self) -> list[str]:
+        """Structural problems that make a graph unexecutable: endpoints, ports, duplicate inputs, cycles.
+
+        This is what the runner needs: :meth:`validate` adds the privacy/provider rules on top.
+        """
         issues: list[str] = []
         for edge in self.edges:
             if edge.from_node not in self.nodes:
                 issues.append(f"Edge references nonexistent source node '{edge.from_node}'")
+                continue
             if edge.to_node not in self.nodes:
                 issues.append(f"Edge references nonexistent destination node '{edge.to_node}'")
-
+                continue
+            src, dst = self.nodes[edge.from_node], self.nodes[edge.to_node]
+            if edge.from_port not in src.output_ports():
+                issues.append(f"Edge from '{edge.from_node}' uses unknown output port '{edge.from_port}'")
+            if edge.to_port not in dst.input_ports():
+                issues.append(f"Edge into '{edge.to_node}' uses unknown input port '{edge.to_port}'")
+        seen_edges: set[tuple[str, str, str, str]] = set()
+        seen_inputs: set[tuple[str, str]] = set()
+        for edge in self.edges:
+            key = (edge.from_node, edge.from_port, edge.to_node, edge.to_port)
+            if key in seen_edges:
+                issues.append(f"Duplicate edge '{edge.from_node}.{edge.from_port}' -> "
+                              f"'{edge.to_node}.{edge.to_port}'")
+            seen_edges.add(key)
+            input_key = (edge.to_node, edge.to_port)
+            if input_key in seen_inputs:
+                issues.append(f"Input '{edge.to_port}' of '{edge.to_node}' has more than one incoming edge")
+            seen_inputs.add(input_key)
         try:
             self.topological_sort()
         except ValueError as exc:
             issues.append(str(exc))
+        return issues
+
+    def validate(self) -> list[str]:
+        """Validate integrity of node connections and provider configurations."""
+        issues = self.connection_issues()
 
         if self.privacy_mode == PrivacyMode.LOCAL_ONLY and self.has_cloud_nodes():
             cloud_names = [f"'{n.id}' ({n.provider_id})" for n in self.get_cloud_nodes()]
@@ -232,11 +258,24 @@ class WorkflowGraph:
             privacy_mode=PrivacyMode(data.get("privacy_mode", "hybrid")),
         )
         for nd in data.get("nodes", []):
-            ntype = nd.get("node_type", "base")
-            node_cls = NODE_REGISTRY.get(ntype, BaseNode)
-            node = node_cls.from_dict(nd)
+            if not isinstance(nd, dict):
+                raise ValueError("every node must be an object")
+            if "id" not in nd:
+                raise KeyError("'id'")
+            if nd.get("id") in (None, ""):
+                raise ValueError("every node needs a non-empty 'id'")
+            node_id = str(nd["id"])
+            if node_id in graph.nodes:
+                raise ValueError(f"duplicate node id '{node_id}'")
+            ntype = str(nd.get("node_type", "base"))
+            node_cls = NODE_REGISTRY.get(ntype)
+            if node_cls is None:
+                raise ValueError(f"unknown node type '{ntype}' for node '{node_id}'")
+            node = node_cls.from_dict({**nd, "id": node_id})
             graph.add_node(node)
         for ed in data.get("edges", []):
+            if not isinstance(ed, dict):
+                raise ValueError("every edge must be an object")
             graph.edges.append(Edge.from_dict(ed))
         return graph
 
@@ -284,10 +323,17 @@ class WorkflowGraph:
         if not isinstance(data, dict):
             raise ManifestError("The workflow file does not contain a workflow definition.")
         try:
+            # Accept the documented PRD shape (type/provider/model, nodes chained in order)
+            # in every loader, so the GUI and the headless CLI read the same manifests.
+            from noelle.workflow.batch import normalize_manifest
+
+            data, _extras = normalize_manifest(data)
             return cls.from_dict(data)
         except KeyError as exc:
             raise ManifestError(f"The workflow file is missing a required field: {exc}") from exc
         except (TypeError, ValueError, AttributeError) as exc:
+            raise ManifestError(f"The workflow file is invalid: {exc}") from exc
+        except Exception as exc:  # noqa: BLE001 - batch.ManifestError is an independent error class
             raise ManifestError(f"The workflow file is invalid: {exc}") from exc
 
     def save(self, path: str | os.PathLike[str]) -> Path:

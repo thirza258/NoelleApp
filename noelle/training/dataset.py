@@ -241,6 +241,12 @@ def _row_text(row: Mapping[str, Any]) -> str:
     return str(row.get("text") or "")
 
 
+def _content_key(row: Mapping[str, Any]) -> str:
+    """Duplicate key over the trained content only (no row id/source/feedback metadata)."""
+    content = row.get("messages") if isinstance(row.get("messages"), list) else str(row.get("text") or "")
+    return hashlib.sha1(json.dumps(content, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def _token_count(text: str, tokenizer: Callable[[str], Any] | None) -> int:
     if tokenizer is not None:
         try:
@@ -410,7 +416,7 @@ def _split_counts(report: DatasetReport, examples: int, validation_ratio: float)
 
 def _analyze_preference(raw: list[Any], report: DatasetReport, *, mode: str,
                         tokenizer: Callable[[str], Any] | None, max_seq_length: int,
-                        max_prompt_length: int, validation_ratio: float) -> None:
+                        max_prompt_length: int, validation_ratio: float, dedupe: bool = True) -> None:
     seen: set[str] = set()
     schema_counts: dict[str, int] = {}
     lengths: list[int] = []
@@ -433,7 +439,7 @@ def _analyze_preference(raw: list[Any], report: DatasetReport, *, mode: str,
         fresh = 0
         for example in examples:
             key = _example_key(example)
-            if key in seen:
+            if dedupe and key in seen:
                 report.duplicates += 1
                 continue
             seen.add(key)
@@ -511,14 +517,15 @@ def _preference_rows(raw: list[Any], mode: str, *, dedupe: bool) -> list[dict[st
 
 def analyze_dataset(path: str | Path, *, tokenizer: Callable[[str], Any] | None = None,
                     max_seq_length: int = 1024, validation_ratio: float = 0.1, mode: str = "sft",
-                    max_prompt_length: int = 512) -> DatasetReport:
+                    max_prompt_length: int = 512, dedupe: bool = True) -> DatasetReport:
     source = Path(path)
     raw, malformed = load_raw_rows(source)
     report = DatasetReport(source=str(source), sha256=file_sha256(source) if source.is_file() else None)
     if mode in PREFERENCE_MODES:
         report.mode = mode
         _analyze_preference(raw, report, mode=mode, tokenizer=tokenizer, max_seq_length=max_seq_length,
-                            max_prompt_length=max_prompt_length, validation_ratio=validation_ratio)
+                            max_prompt_length=max_prompt_length, validation_ratio=validation_ratio,
+                            dedupe=dedupe)
         if malformed:
             report.warnings.append(f"{malformed} malformed JSON line(s) could not be read")
         return report
@@ -536,8 +543,8 @@ def analyze_dataset(path: str | Path, *, tokenizer: Callable[[str], Any] | None 
                 report.errors.append(f"row {index + 1}: {error}")
             continue
         text = _row_text(normalized)
-        key = hashlib.sha1(json.dumps(normalized, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        if key in seen:
+        key = _content_key(normalized)
+        if dedupe and key in seen:
             report.duplicates += 1
             continue
         seen.add(key)
@@ -578,7 +585,7 @@ def _sft_rows(raw: list[Any], *, tokenizer: Callable[[str], Any] | None, max_seq
         if error or normalized is None:
             invalid += 1
             continue
-        key = hashlib.sha1(json.dumps(normalized, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        key = _content_key(normalized)
         if dedupe and key in seen:
             continue
         seen.add(key)
@@ -630,7 +637,8 @@ def prepare_dataset(path: str | Path, output_dir: str | Path, *, tokenizer: Call
     write(train_path, train_rows)
     write(validation_path, validation_rows)
     report = analyze_dataset(source, tokenizer=tokenizer, max_seq_length=max_seq_length,
-                             validation_ratio=validation_ratio, mode=mode, max_prompt_length=max_prompt_length)
+                             validation_ratio=validation_ratio, mode=mode, max_prompt_length=max_prompt_length,
+                             dedupe=dedupe)
     report.train = len(train_rows)
     report.validation = len(validation_rows)
     report.invalid = max(report.invalid, invalid)

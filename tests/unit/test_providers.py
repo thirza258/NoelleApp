@@ -100,6 +100,17 @@ def test_local_provider_uses_the_worker(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     tts_res = provider.execute(NodeRequest(modality=Modality.TTS, model="org/tts", prompt="Suara lokal Noelle"))
     assert tts_res.is_success and tts_res.output == b"RIFF-local-audio"
+    assert fake.calls[-1][1]["voice"] == "alloy"  # the NodeRequest default; the worker maps it to the engine default
+
+    # A named voice (Kokoro's "af_heart", OpenAI's "alloy") must reach the worker unchanged;
+    # int() coercion used to raise ValueError for any non-numeric name.
+    named = provider.execute(NodeRequest(modality=Modality.TTS, model="org/kokoro", prompt="Halo",
+                                        voice="af_heart"))
+    assert named.is_success and fake.calls[-1][1]["voice"] == "af_heart"
+    assert provider.synthesize("Halo", model="org/kokoro", voice="af_heart")["audio"] == b"RIFF-local-audio"
+    assert fake.calls[-1][1]["voice"] == "af_heart"
+    assert provider.synthesize("Halo", model="org/tts", voice=3)["audio"] == b"RIFF-local-audio"
+    assert fake.calls[-1][1]["voice"] == 3
 
     vision_res = provider.execute(NodeRequest(modality=Modality.VISION, model="org/vlm",
                                               image_bytes=b"\x89PNG\r\n\x1a\nfake"))

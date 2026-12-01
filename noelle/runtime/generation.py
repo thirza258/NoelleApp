@@ -128,11 +128,60 @@ def drop_oldest_turn(msgs: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
 
 
 def _apply_stop_strings(text: str, stops: list[str]) -> tuple[str, bool]:
-    for stop in stops:
-        index = text.find(stop)
-        if index != -1:
-            return text[:index], True
-    return text, False
+    """Cut at the earliest stop occurrence, regardless of the list order."""
+    positions = [(text.find(stop), stop) for stop in stops]
+    found = [(index, stop) for index, stop in positions if index >= 0]
+    if not found:
+        return text, False
+    index = min(index for index, _stop in found)
+    return text[:index], True
+
+
+class _StopStreamFilter:
+    """Withhold just enough streamed text that a stop sequence is never shown.
+
+    ``transformers`` evaluates stopping criteria before the streamer sees the token that
+    completes a stop, so without this the SSE stream would contain the stop and the text
+    after it while the non-streaming answer is trimmed. Up to ``longest stop - 1``
+    characters are buffered between deltas.
+    """
+
+    def __init__(self, stops: list[str]) -> None:
+        self.stops = [stop for stop in stops if stop]
+        self._buffer = ""
+        self.stopped = False
+
+    def feed(self, text: str, emit: Callable[[str], None]) -> None:
+        if self.stopped:
+            return
+        if not self.stops:
+            if text:
+                emit(text)
+            return
+        self._buffer += text
+        positions = [self._buffer.find(stop) for stop in self.stops]
+        hits = [position for position in positions if position >= 0]
+        if hits:
+            cut = min(hits)
+            if cut:
+                emit(self._buffer[:cut])
+            self._buffer = ""
+            self.stopped = True
+            return
+        keep = 0
+        for stop in self.stops:
+            for size in range(min(len(stop) - 1, len(self._buffer)), 0, -1):
+                if self._buffer.endswith(stop[:size]):
+                    keep = max(keep, size)
+                    break
+        if len(self._buffer) > keep:
+            emit(self._buffer[:-keep] if keep else self._buffer)
+            self._buffer = self._buffer[-keep:] if keep else ""
+
+    def finish(self, emit: Callable[[str], None]) -> None:
+        if not self.stopped and self._buffer:
+            emit(self._buffer)
+            self._buffer = ""
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +498,9 @@ class TransformersTextEngine:
         from transformers import StoppingCriteriaList
 
         tokenizer = tokenizer or self.tokenizer
-        streamer = _streamer_class()(tokenizer, on_text, skip_prompt=True, skip_special_tokens=True)
+        stop_filter = _StopStreamFilter(params.stop)
+        streamer = _streamer_class()(tokenizer, lambda text: stop_filter.feed(text, on_text),
+                                     skip_prompt=True, skip_special_tokens=True)
         kwargs = _sampling_kwargs(params, getattr(tokenizer, "pad_token_id", None))
         kwargs.update(enc)
         kwargs.update(max_new_tokens=tuned.max_new_tokens, streamer=streamer,
@@ -468,6 +519,7 @@ class TransformersTextEngine:
             self.model.generate(**kwargs)
         devices.synchronize(self.device)
         end = time.perf_counter()
+        stop_filter.finish(on_text)  # flush a withheld suffix when no stop was reached
         ttft, rate = _rates(t0, streamer.first_token_at, end, streamer.generated)
         text = "".join(streamer.parts)
         if params.stop:
@@ -1101,6 +1153,8 @@ class VisionLanguageEngine:
         helper.model = self.model
         helper.tokenizer = tokenizer
         helper.device = self.device
+        helper.assistant_model = None  # _generate reads these; a VLM never uses speculation
+        helper.speculative = None
         return helper._generate(inputs, prompt_tokens, params, tuned, stop_event, on_text, tokenizer=tokenizer)
 
     def release(self) -> None:

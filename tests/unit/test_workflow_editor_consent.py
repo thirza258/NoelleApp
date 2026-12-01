@@ -135,6 +135,21 @@ def test_deny_stops_the_run_before_the_node_sends(providers: dict[str, Recording
     assert result.to_dict()["error_code"] == ERROR_CONSENT_DENIED
 
 
+def test_consent_review_time_is_not_counted_as_run_latency(providers: dict[str, RecordingProvider]) -> None:
+    """Time a human spends reviewing a payload is not workflow execution latency."""
+    import time
+
+    def slow_ask(_node: Any, _preview: Any) -> str:
+        time.sleep(0.12)
+        return "allow_once"
+
+    result = WorkflowRunner().execute(_graph(), consent_given=True, consent_callback=slow_ask)
+    assert result.is_success
+    assert result.consent_wait_ms >= 200.0  # two cloud nodes x 120 ms
+    assert result.total_latency_ms < 150.0
+    assert result.to_dict()["consent_wait_ms"] >= 200.0
+
+
 def test_allow_run_suppresses_later_prompts(providers: dict[str, RecordingProvider]) -> None:
     ask = Recorder(ConsentDecision.ALLOW_RUN)
     result = WorkflowRunner(consent_callback=ask).execute(_graph(), consent_given=True)

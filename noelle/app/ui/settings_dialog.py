@@ -582,7 +582,10 @@ class SettingsDialog(QDialog):
                         on_error=lambda msg: self.token_status.setText(f"Token rejected: {msg}"))
 
     def _remove_token(self) -> None:
-        hf_client.clear_token()
+        if not hf_client.clear_token():
+            QMessageBox.warning(self, "Token not removed",
+                                "The credential store refused to delete the token. Unlock it and try again.")
+            return
         self.token.clear()
         self.token_status.setText("Token removed from the credential store.")
 

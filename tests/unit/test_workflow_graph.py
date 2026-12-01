@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from noelle.workflow.graph import PrivacyMode, WorkflowGraph
+from noelle.workflow.graph import Edge, ManifestError, PrivacyMode, WorkflowGraph
 from noelle.workflow.nodes import create_node
 from noelle.workflow.runner import PrivacyViolationError, WorkflowRunner
 
@@ -38,6 +38,35 @@ def test_cycle_detection() -> None:
 
     with pytest.raises(ValueError, match="Directed cycle"):
         graph.topological_sort()
+
+
+def test_connection_issues_reject_unknown_ports_and_invalid_nodes() -> None:
+    graph = WorkflowGraph()
+    graph.add_node(create_node("input", "in_1", parameters={"value": "hello"}))
+    graph.add_node(create_node("llm", "llm_1"))
+    graph.edges.append(Edge("in_1", "output", "llm_1", "promt"))  # typo: no such input port
+    issues = graph.connection_issues()
+    assert any("unknown input port 'promt'" in issue for issue in issues)
+    result = WorkflowRunner().execute(graph, initial_inputs={"in_1": "hello"}, consent_given=True)
+    assert not result.is_success and result.error_code == "INVALID_GRAPH"
+
+    with pytest.raises(ManifestError, match="duplicate node id"):
+        WorkflowGraph.loads('{"nodes": [{"id": "a", "node_type": "input"}, '
+                            '{"id": "a", "node_type": "input"}]}')
+
+
+def test_documented_manifest_shape_loads_in_any_loader() -> None:
+    """The PRD shape uses type/provider/model and no edges; loads() must chain it like the CLI."""
+    graph = WorkflowGraph.loads(
+        '{"workflow": {"name": "Voice", "privacy_mode": "hybrid"}, "nodes": ['
+        '{"id": "in_1", "type": "input"}, {"id": "stt_1", "type": "stt", "provider": "local"}]}')
+    assert graph.name == "Voice"
+    assert [node.node_type for node in graph.nodes.values()] == ["input", "stt"]
+    assert [(edge.from_node, edge.to_node) for edge in graph.edges] == [("in_1", "stt_1")]
+    assert graph.connection_issues() == []
+
+    with pytest.raises(ManifestError, match="unknown node type"):
+        WorkflowGraph.loads('{"nodes": [{"id": "x", "node_type": "not-a-node"}]}')
 
 
 def test_workflow_serialization() -> None:

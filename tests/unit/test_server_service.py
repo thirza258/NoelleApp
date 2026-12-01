@@ -334,6 +334,17 @@ def test_worker_error_mapping(client: TestClient, model: str, status: int, code:
     assert error["message"] and "Try a 4-bit build." in error["message"]
 
 
+@pytest.mark.parametrize(("extra", "param"), [
+    ({"n": True}, "n"), ({"n": 1.0}, "n"),
+    ({"stream": "false"}, "stream"),
+    ({"stream_options": {"include_usage": "false"}}, "stream_options.include_usage"),
+])
+def test_chat_rejects_json_types_openai_would_never_send(client: TestClient, extra: dict, param: str) -> None:
+    response = chat(client, "fake/chat", **extra)
+    assert response.status_code == 400
+    assert response.json()["error"]["param"] == param
+
+
 def test_error_after_stream_started_is_sent_as_event(client: TestClient) -> None:
     response = chat(client, model="fake/midstream", stream=True)
     assert response.status_code == 200

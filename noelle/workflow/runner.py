@@ -57,6 +57,8 @@ class WorkflowResult:
     telemetry: dict[str, TelemetryRecord] = field(default_factory=dict)
     error_message: str | None = None
     error_code: str | None = None
+    #: Time spent waiting for the user to review a cloud payload; excluded from ``total_latency_ms``.
+    consent_wait_ms: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -64,6 +66,7 @@ class WorkflowResult:
             "workflow_name": self.workflow_name,
             "is_success": self.is_success,
             "total_latency_ms": round(self.total_latency_ms, 2),
+            "consent_wait_ms": round(self.consent_wait_ms, 2),
             "total_cost_usd": round(self.total_cost_usd, 6),
             "total_tokens": self.total_tokens,
             "node_outputs": {
@@ -86,6 +89,7 @@ class WorkflowExecutionContext:
         self.privacy_mode = privacy_mode
         self.node_outputs: dict[str, dict[str, Any]] = {}
         self.telemetry_records: dict[str, TelemetryRecord] = {}
+        self.consent_wait_ms = 0.0
 
     def record_telemetry(self, node_id: str, record: TelemetryRecord) -> None:
         self.telemetry_records[node_id] = record
@@ -148,9 +152,10 @@ class WorkflowRunner:
             raise PermissionError(err_msg)
 
         # 2. Validation & Ordering
-        try:
-            exec_order = graph.topological_sort()
-        except Exception as exc:
+        connection_issues = graph.connection_issues()
+        if connection_issues:
+            message = "Invalid graph: " + "; ".join(connection_issues)
+            log.error(message)
             return WorkflowResult(
                 workflow_id=graph.id,
                 workflow_name=graph.name,
@@ -158,9 +163,10 @@ class WorkflowRunner:
                 total_latency_ms=0.0,
                 total_cost_usd=0.0,
                 total_tokens=0,
-                error_message=f"Invalid graph topology: {exc}",
+                error_message=message,
                 error_code=ERROR_INVALID_GRAPH,
             )
+        exec_order = graph.topological_sort()
 
         ctx = WorkflowExecutionContext(graph.privacy_mode)
         if initial_inputs:
@@ -198,7 +204,9 @@ class WorkflowRunner:
                             ERROR_LOCAL_ONLY_NODE)
                     if ask is not None and not run_approved and not node.cloud_approved:
                         preview = build_preview(node, resolved_inputs, node.build_request(resolved_inputs))
+                        wait_started = time.perf_counter()
                         decision = self._ask_consent(ask, node, preview)
+                        ctx.consent_wait_ms += (time.perf_counter() - wait_started) * 1000.0
                         if decision is ConsentDecision.DENY:
                             self._notify(node_id, "denied")
                             log.info("cloud dispatch denied: node=%s provider=%s", node_id, node.provider_id)
@@ -219,7 +227,7 @@ class WorkflowRunner:
                 return self._failure(graph, ctx, start_time, f"Node '{node_id}' failed: {exc}",
                                      ERROR_NODE_FAILED)
 
-        total_latency = (time.perf_counter() - start_time) * 1000.0
+        total_latency = max(0.0, (time.perf_counter() - start_time) * 1000.0 - ctx.consent_wait_ms)
         return WorkflowResult(
             workflow_id=graph.id,
             workflow_name=graph.name,
@@ -229,6 +237,7 @@ class WorkflowRunner:
             total_tokens=ctx.total_tokens,
             node_outputs=ctx.node_outputs,
             telemetry=ctx.telemetry_records,
+            consent_wait_ms=ctx.consent_wait_ms,
         )
 
     # ------------------------------------------------------------ helpers
@@ -257,13 +266,14 @@ class WorkflowRunner:
             workflow_id=graph.id,
             workflow_name=graph.name,
             is_success=False,
-            total_latency_ms=(time.perf_counter() - start_time) * 1000.0,
+            total_latency_ms=max(0.0, (time.perf_counter() - start_time) * 1000.0 - ctx.consent_wait_ms),
             total_cost_usd=ctx.total_cost_usd,
             total_tokens=ctx.total_tokens,
             node_outputs=ctx.node_outputs,
             telemetry=ctx.telemetry_records,
             error_message=message,
             error_code=code,
+            consent_wait_ms=ctx.consent_wait_ms,
         )
 
 

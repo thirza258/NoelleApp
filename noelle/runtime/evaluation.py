@@ -82,15 +82,19 @@ class EvalCase:
     def from_dict(cls, data: dict[str, Any], index: int = 0) -> EvalCase:
         if not isinstance(data, dict):
             raise DatasetError(f"case {index + 1}: expected an object")
-        prompt, messages = data.get("prompt"), data.get("messages")
-        if not (isinstance(prompt, str) and prompt.strip()) and not (isinstance(messages, list) and messages):
+        prompt = data.get("prompt")
+        messages = _case_messages(data.get("messages"), index)
+        if not (isinstance(prompt, str) and prompt.strip()) and not messages:
             raise DatasetError(f"case {index + 1}: needs a non-empty 'prompt' or 'messages'")
+        if prompt is not None and not isinstance(prompt, str):
+            raise DatasetError(f"case {index + 1}: 'prompt' must be a string")
         scorer = str(data.get("scorer") or ("none" if data.get("expected") is None else "contains"))
         if scorer not in SCORERS:
             raise DatasetError(f"case {index + 1}: unknown scorer '{scorer}' (use one of {', '.join(SCORERS)})")
         if scorer not in ("none",) and data.get("expected") is None:
             raise DatasetError(f"case {index + 1}: scorer '{scorer}' needs 'expected'")
-        if scorer == "choice" and not data.get("choices"):
+        choices = _case_list(data, "choices", index)
+        if scorer == "choice" and not choices:
             raise DatasetError(f"case {index + 1}: scorer 'choice' needs 'choices'")
         if scorer == "regex":
             for pattern in _as_list(data.get("expected")) + _as_list(data.get("forbid")):
@@ -99,6 +103,19 @@ class EvalCase:
                 except re.error as exc:
                     raise DatasetError(f"case {index + 1}: invalid regex {pattern!r}: {exc}") from exc
         max_new = data.get("max_new_tokens")
+        try:
+            max_new_tokens = int(max_new) if max_new is not None else None
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise DatasetError(f"case {index + 1}: 'max_new_tokens' must be an integer") from exc
+        if max_new_tokens is not None and max_new_tokens < 1:
+            raise DatasetError(f"case {index + 1}: 'max_new_tokens' must be at least 1")
+        tolerance = data.get("tolerance")
+        try:
+            tolerance = float(tolerance) if tolerance is not None else None
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise DatasetError(f"case {index + 1}: 'tolerance' must be a number") from exc
+        if tolerance is not None and not math.isfinite(tolerance):
+            raise DatasetError(f"case {index + 1}: 'tolerance' must be finite")
         context = data.get("context")
         if context is not None and not (isinstance(context, str) or (
                 isinstance(context, list) and all(isinstance(item, str) for item in context))):
@@ -109,19 +126,25 @@ class EvalCase:
         hallucination_check = data.get("hallucination_check")
         if hallucination_check is not None and not isinstance(hallucination_check, bool):
             raise DatasetError(f"case {index + 1}: 'hallucination_check' must be true or false")
+        flags = _case_list(data, "flags", index, default=["i", "m"])
+        tags = _case_list(data, "tags", index)
+        if not all(isinstance(item, str) for item in flags):
+            raise DatasetError(f"case {index + 1}: every 'flags' entry must be a string")
+        if not all(isinstance(item, str) for item in tags):
+            raise DatasetError(f"case {index + 1}: every 'tags' entry must be a string")
         return cls(
             id=str(data.get("id") or f"case-{index + 1}"),
             prompt=prompt if isinstance(prompt, str) else None,
-            messages=messages if isinstance(messages, list) else None,
+            messages=messages,
             system=data.get("system") if isinstance(data.get("system"), str) else None,
             expected=data.get("expected"),
             scorer=scorer,
-            choices=[str(c) for c in data.get("choices") or []],
+            choices=[str(c) for c in choices],
             forbid=[str(f) for f in _as_list(data.get("forbid"))],
-            flags=[str(f) for f in data.get("flags", ["i", "m"])],
-            tolerance=float(data["tolerance"]) if data.get("tolerance") is not None else None,
-            tags=[str(t) for t in data.get("tags") or []],
-            max_new_tokens=int(max_new) if max_new is not None else None,
+            flags=list(flags),
+            tolerance=tolerance,
+            tags=list(tags),
+            max_new_tokens=max_new_tokens,
             context=[context] if isinstance(context, str) else list(context or []),
             perplexity_text=perplexity_text or None,
             hallucination_check=hallucination_check,
@@ -337,37 +360,56 @@ _JSON_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean":
                "null": type(None)}
 
 
+def _json_equal(actual: Any, expected: Any, *, case_insensitive: bool = False) -> bool:
+    """JSON-type-aware equality: ``true`` is not ``1``, and lists/objects compare recursively."""
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return isinstance(actual, bool) and isinstance(expected, bool) and actual == expected
+    if isinstance(expected, (int, float)) or isinstance(actual, (int, float)):
+        return (isinstance(actual, (int, float)) and isinstance(expected, (int, float))
+                and actual == expected)
+    if isinstance(expected, str) or isinstance(actual, str):
+        if not (isinstance(actual, str) and isinstance(expected, str)):
+            return False
+        return actual.strip().lower() == expected.strip().lower() if case_insensitive else actual == expected
+    if isinstance(expected, list) or isinstance(actual, list):
+        return (isinstance(actual, list) and isinstance(expected, list) and len(actual) == len(expected)
+                and all(_json_equal(a, e, case_insensitive=case_insensitive) for a, e in zip(actual, expected)))
+    if isinstance(expected, dict) or isinstance(actual, dict):
+        return (isinstance(actual, dict) and isinstance(expected, dict) and actual.keys() == expected.keys()
+                and all(_json_equal(actual[key], expected[key], case_insensitive=case_insensitive)
+                        for key in expected))
+    return actual is expected
+
+
 def _score_json(text: str, spec: Any) -> CaseScore:
     try:
         value = extract_json(text)
     except ValueError:
         return CaseScore(0.0, False, "output is not valid JSON")
     if not isinstance(spec, dict):
-        ok = value == spec
+        ok = _json_equal(value, spec)
         return _binary(ok, "JSON equals the expected value" if ok else "JSON differs from the expected value")
     checks: list[tuple[bool, str]] = [(True, "valid JSON")]
     if "type" in spec:
         checks.append((_is_type(value, spec["type"]), f"type {spec['type']}"))
     if "value" in spec:
-        checks.append((value == spec["value"], "exact value"))
+        checks.append((_json_equal(value, spec["value"]), "exact value"))
     obj = value if isinstance(value, dict) else {}
     for key in spec.get("required") or []:
         checks.append((key in obj, f"has '{key}'"))
     for key, kind in (spec.get("types") or {}).items():
         checks.append((key in obj and _is_type(obj[key], kind), f"'{key}' is {kind}"))
     for key, expected in (spec.get("equals") or {}).items():
-        actual = obj.get(key)
-        same = (isinstance(actual, str) and isinstance(expected, str) and actual.strip().lower() == expected.lower()) \
-            or actual == expected
-        checks.append((key in obj and same, f"'{key}' == {expected!r}"))
+        same = key in obj and _json_equal(obj.get(key), expected, case_insensitive=True)
+        checks.append((same, f"'{key}' == {expected!r}"))
     for key, pattern in (spec.get("patterns") or {}).items():
         checks.append((key in obj and isinstance(obj[key], str) and re.search(pattern, obj[key]) is not None,
                        f"'{key}' matches {pattern}"))
     if "items" in spec:
         items = value if isinstance(value, list) else []
-        lowered = [str(i).strip().lower() for i in items]
         for item in spec["items"]:
-            checks.append((str(item).lower() in lowered, f"contains {item!r}"))
+            checks.append((any(_json_equal(actual, item, case_insensitive=True) for actual in items),
+                           f"contains {item!r}"))
     passed = sum(1 for ok, _ in checks if ok)
     failed = [label for ok, label in checks if not ok]
     return CaseScore(passed / len(checks), not failed, "all checks passed" if not failed else "failed: " + ", ".join(failed))
@@ -392,6 +434,30 @@ def _as_list(value: Any) -> list[Any]:
     if value is None:
         return []
     return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def _case_list(data: dict[str, Any], field: str, index: int, *,
+               default: list[Any] | None = None) -> list[Any]:
+    """A list-valued case field, or a DatasetError naming the case rather than a raw TypeError."""
+    value = data.get(field)
+    if value is None:
+        return list(default or [])
+    if not isinstance(value, list):
+        raise DatasetError(f"case {index + 1}: '{field}' must be a list")
+    return value
+
+
+def _case_messages(value: Any, index: int) -> list[dict[str, Any]] | None:
+    """Validated OpenAI-style messages (role + text content), or None when absent."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value:
+        raise DatasetError(f"case {index + 1}: 'messages' must be a non-empty list")
+    for position, message in enumerate(value):
+        if not isinstance(message, dict) or not isinstance(message.get("role"), str) \
+                or not message["role"].strip() or not isinstance(message.get("content"), (str, list)):
+            raise DatasetError(f"case {index + 1}: messages[{position}] needs a string 'role' and text content")
+    return [dict(message) for message in value]
 
 
 def _normalize(text: str) -> str:

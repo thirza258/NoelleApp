@@ -40,7 +40,7 @@ from noelle.evaluation.labs.common import (
     resolve_provider,
     timed_call,
 )
-from noelle.evaluation.scoring import extract_json_object, normalize_text, parse_number, values_match
+from noelle.evaluation.scoring import extract_json_object, normalize_text, number_candidates, values_match
 from noelle.providers.base import Modality, NodeRequest
 
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
@@ -158,15 +158,17 @@ def compare_fields(predicted: dict[str, Any] | None, truth: dict[str, Any], *, f
     exact = fuzzy = missing = numeric_total = numeric_exact = 0
     for key, want in expected.items():
         got = actual.get(key)
-        numeric = parse_number(want) is not None and not isinstance(want, bool) and (
-            isinstance(want, (int, float)) or normalize_text(want).replace(".", "").replace(",", "").isdigit())
+        # Any single-number ground truth is numeric, including currency-formatted values
+        # ("Rp 1.250.000"): every documented locale reading may match the prediction.
+        candidates = [] if isinstance(want, bool) else number_candidates(want)
+        numeric = bool(candidates)
         if _empty(got):
             missing += 1
             is_exact = is_fuzzy = False
             similarity = 0.0
         else:
-            target = parse_number(want) if numeric and not isinstance(want, (int, float)) else want
-            is_exact = values_match(got, target, tolerance)
+            is_exact = (any(values_match(got, candidate, tolerance) for candidate in candidates)
+                        if numeric else values_match(got, want, tolerance))
             similarity = 1.0 if is_exact else (0.0 if numeric else _similarity(got, want))
             is_fuzzy = is_exact or (not numeric and similarity >= fuzzy_threshold)
         if numeric:

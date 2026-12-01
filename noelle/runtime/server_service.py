@@ -97,6 +97,9 @@ IMAGE_SIDE_MIN, IMAGE_SIDE_MAX = 256, 2048
 IMAGE_MAX_STEPS = 150
 IMAGE_MAX_SEED = 2**32 - 1
 KNOWLEDGE_TOP_K, KNOWLEDGE_MAX_TOP_K = 4, 20
+KNOWLEDGE_MODES = ("dense", "keyword", "hybrid")
+KNOWLEDGE_MODE_ALIASES = {"semantic": "dense", "vector": "dense", "embedding": "dense", "bm25": "keyword",
+                          "fts": "keyword", "lexical": "keyword", "fusion": "hybrid", "rrf": "hybrid"}
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 _URL_SAFE = "/:@-._~!$&'()*+,;="
 
@@ -1046,9 +1049,17 @@ def create_app(worker_endpoint: str | None, token: str | None, *, registry: Mode
         body = await _json_body(request)
         messages = chat_messages(body.get("messages"))
         params = sampling_params(body)
-        if body.get("n") not in (None, 1):
+        n = body.get("n")
+        if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n != 1):
             raise ApiError(400, "Only n=1 is supported.", param="n")
+        stream_value = body.get("stream")
+        if stream_value is not None and not isinstance(stream_value, bool):
+            raise ApiError(400, "'stream' must be true or false.", param="stream")
         stream_options = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
+        include_usage = stream_options.get("include_usage", False)
+        if not isinstance(include_usage, bool):
+            raise ApiError(400, "'stream_options.include_usage' must be true or false.",
+                           param="stream_options.include_usage")
         # "auto" reads every user turn, so a coding conversation stays on one model instead of swapping per turn.
         asked = "\n".join(m["content"] for m in messages if m["role"] == "user")
         resolved = await state.resolve(body.get("model"), (tasks.TEXT,), "chat completions", route="chat",
@@ -1057,10 +1068,10 @@ def create_app(worker_endpoint: str | None, token: str | None, *, registry: Mode
         call = state.call(Command.GENERATE_STREAM, {**record.worker_payload(state.settings()), "messages": messages,
                                                     "params": params})
         meta = _ChatMeta(id=f"chatcmpl-{call.request_id}", model=record.api_name, created=int(time.time()),
-                         include_usage=bool(stream_options.get("include_usage")))
+                         include_usage=include_usage)
         handed_off = False
         try:
-            if body.get("stream"):
+            if stream_value:
                 # Wait for the first token so errors before it (unknown model, OOM, load failure) keep their status.
                 first = await watch_disconnect(request, call, call.first_output)
                 handed_off = True
@@ -1170,7 +1181,7 @@ def create_app(worker_endpoint: str | None, token: str | None, *, registry: Mode
         if not isinstance(prompt, str) or not prompt.strip():
             raise ApiError(400, "'prompt' must be a non-empty string.", param="prompt")
         n = body.get("n")
-        if n is not None and (isinstance(n, bool) or n != 1):
+        if n is not None and (isinstance(n, bool) or not isinstance(n, int) or n != 1):
             raise ApiError(400, "Only n=1 is supported.", param="n")
         response_format = body.get("response_format")
         if response_format == "url":
@@ -1214,14 +1225,27 @@ def create_app(worker_endpoint: str | None, token: str | None, *, registry: Mode
         if not isinstance(query, str) or not query.strip():
             raise ApiError(400, "'query' must be a non-empty string.", param="query")
         top_k = _integer(body, "top_k", 1, KNOWLEDGE_MAX_TOP_K)
+        retrieval_mode = body.get("retrieval_mode")
+        if retrieval_mode is not None:
+            if not isinstance(retrieval_mode, str):
+                raise ApiError(400, "'retrieval_mode' must be 'dense', 'keyword' or 'hybrid'.",
+                               param="retrieval_mode")
+            mode = KNOWLEDGE_MODE_ALIASES.get(retrieval_mode.strip().lower(), retrieval_mode.strip().lower())
+            if mode not in KNOWLEDGE_MODES:
+                raise ApiError(400, "'retrieval_mode' must be one of: dense, keyword, hybrid.",
+                               param="retrieval_mode")
+            retrieval_mode = mode
         name = name.strip()
         known = [str(c.get("name")) for c in await collections(request)]
         if name not in known:  # the worker would say 400; a 404 that lists the choices helps tools pick again
             raise ApiError(404, f"The collection '{name}' does not exist. Available collections: "
                                 f"{', '.join(known) if known else '(none)'}.", code="collection_not_found",
                            param="collection")
-        result = await _result(request, state.call(Command.RAG_QUERY, {
-            "collection": name, "query": query, "top_k": KNOWLEDGE_TOP_K if top_k is None else top_k}))
+        payload: dict[str, Any] = {"collection": name, "query": query,
+                                   "top_k": KNOWLEDGE_TOP_K if top_k is None else top_k}
+        if retrieval_mode is not None:
+            payload["retrieval_mode"] = retrieval_mode
+        result = await _result(request, state.call(Command.RAG_QUERY, payload))
         hits = result.get("hits")
         return {"object": "list", "collection": name, "data": hits if isinstance(hits, list) else []}
 

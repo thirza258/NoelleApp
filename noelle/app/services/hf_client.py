@@ -127,14 +127,24 @@ def set_token(token: str) -> None:
             "on Windows/macOS, check that the app is allowed to use the credential store.")
 
 
-def clear_token() -> None:
+def clear_token() -> bool:
+    """Remove the stored token; True when it is gone (a missing credential is already removed)."""
     try:
         _ensure_backend()
         import keyring
 
         keyring.delete_password(KEYRING_SERVICE, KEYRING_USER)
-    except Exception as exc:  # noqa: BLE001 - deleting a missing credential is not an error
-        log.debug("Could not remove the Hugging Face token: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - missing is success; a locked vault is a real failure
+        try:
+            from keyring.errors import PasswordDeleteError
+
+            if isinstance(exc, PasswordDeleteError):
+                return True
+        except Exception:  # noqa: BLE001 - keyring may not be importable at all
+            pass
+        log.warning("Could not remove the Hugging Face token: %s", exc)
+        return False
+    return True
 
 
 # ------------------------------------------------------------------ data model

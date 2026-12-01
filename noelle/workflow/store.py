@@ -303,8 +303,10 @@ class WorkflowRunStore:
         result = []
         for row in rows:
             item = dict(row)
-            for key in ("input_json", "expected_json", "output_text", "result_json"):
-                item[key.replace("_json", "") if key.endswith("_json") else key] = _loads(item.pop(key))
+            # output_text is stored verbatim (not JSON), so it must be read back as text:
+            # json.loads("42") would turn an answer into an int and change its type.
+            for key in ("input_json", "expected_json", "result_json"):
+                item[key.removesuffix("_json")] = _loads(item.pop(key))
             item["passed"] = None if item["passed"] is None else bool(item["passed"])
             item["cost_known"] = bool(item["cost_known"])
             result.append(item)

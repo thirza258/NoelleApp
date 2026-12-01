@@ -96,7 +96,8 @@ class JobContext:
 class Worker:
     def __init__(self, *, host: str = "127.0.0.1", port: int = 0, auth_token: str | None = None,
                  device: str = "auto", memory_budget_gb: float | None = None, headroom: float = 0.15,
-                 keep_loaded: bool = True, parent_pid: int | None = None) -> None:
+                 keep_loaded: bool = True, parent_pid: int | None = None,
+                 publish_discovery: bool = True) -> None:
         self.ctx = zmq.Context.instance()
         self.router = self.ctx.socket(zmq.ROUTER)
         self.router.setsockopt(zmq.LINGER, 0)
@@ -122,6 +123,9 @@ class Worker:
         self.headroom = headroom
         self.keep_loaded = keep_loaded
         self.parent_pid = parent_pid
+        # Transient helpers (evaluation, training, MCP, auto-spawn) know their endpoint; only the
+        # long-lived desktop/standalone worker may publish worker.json for discovery-mode servers.
+        self.publish_discovery = publish_discovery
 
         self.jobs: queue.Queue[Job | None] = queue.Queue()
         self._jobs_lock = threading.Lock()
@@ -456,6 +460,8 @@ class Worker:
                 os._exit(0)
 
     def _write_discovery_file(self) -> None:
+        if not self.publish_discovery:
+            return
         try:
             paths.runtime_dir().mkdir(parents=True, exist_ok=True)
             (paths.runtime_dir() / "worker.json").write_text(
@@ -1231,6 +1237,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--memory-budget-gb", type=float, default=None)
     parser.add_argument("--headroom", type=float, default=0.15)
     parser.add_argument("--no-keep-loaded", action="store_true")
+    parser.add_argument("--no-discovery", action="store_true",
+                        help="do not publish runtime/worker.json (transient helper workers)")
 
 
 def main(args: argparse.Namespace) -> int:
@@ -1243,7 +1251,8 @@ def main(args: argparse.Namespace) -> int:
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     worker = Worker(host=args.host, port=args.port, auth_token=os.environ.get(AUTH_ENV) or None, device=args.device,
                     memory_budget_gb=args.memory_budget_gb, headroom=args.headroom,
-                    keep_loaded=not args.no_keep_loaded, parent_pid=args.parent_pid)
+                    keep_loaded=not args.no_keep_loaded, parent_pid=args.parent_pid,
+                    publish_discovery=not getattr(args, "no_discovery", False))
 
     def _terminate(signum: int, _frame: Any) -> None:
         worker.running = False

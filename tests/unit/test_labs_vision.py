@@ -78,6 +78,9 @@ def test_field_accuracy_exact_fuzzy_missing_extra(tmp_path: Path) -> None:
 def test_compare_fields_and_schema_helpers() -> None:
     result = vision_lab.compare_fields({"total": "1,250,000.00", "name": "acme"}, {"total": 1250000, "name": "ACME"})
     assert result.exact == 2 and result.missing == 0
+    # A currency-formatted ground truth is numeric, not text.
+    formatted = vision_lab.compare_fields({"total": 1250000}, {"total": "Rp 1.250.000"})
+    assert formatted.exact == 1 and formatted.numeric_exact == 1
     assert vision_lab.compare_fields(None, {"a": 1}).parsed is False
     assert vision_lab.flatten({"a": {"b": 1}, "items": [{"x": 2}], "tags": ["t1", "t2"]}) == {
         "a.b": 1, "items[0].x": 2, "tags": ["t1", "t2"]}

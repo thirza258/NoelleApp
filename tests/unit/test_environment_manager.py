@@ -308,7 +308,10 @@ def test_remove_refuses_unsafe_targets(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "pyvenv.cfg").write_text("")
-    (paths.environments_dir() / "link").symlink_to(outside, target_is_directory=True)
+    try:
+        (paths.environments_dir() / "link").symlink_to(outside, target_is_directory=True)
+    except OSError as exc:  # Windows without Developer Mode/SeCreateSymbolicLinkPrivilege
+        pytest.skip(f"symlinks are not available here: {exc}")
     with pytest.raises(em.EnvironmentManagerError, match="not inside"):
         em.remove_environment("link")
     assert (outside / "pyvenv.cfg").exists()

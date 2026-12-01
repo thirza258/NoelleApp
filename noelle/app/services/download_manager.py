@@ -204,6 +204,9 @@ class DownloadManager(QObject):
         job = self.jobs.get(repo_id)
         if job is None:
             return
+        if job.status in ("done", "error", "cancelled"):
+            # A late Pause/Cancel click must not rewrite a finished download or suppress its signal.
+            return
         log.debug("terminating the download child for %s (target status %s, force=%s)", repo_id, status, force)
         process = self._processes.get(repo_id)
         running = False

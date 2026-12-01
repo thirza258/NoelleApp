@@ -107,6 +107,20 @@ def test_recipes_round_trip_through_the_form(qtbot: Any, tmp_path: Path, monkeyp
     recipe = TrainingConfig(name="kto-run", output_name="kto-run", mode="kto", model=ModelConfig(id="org/model"),
                             dataset=DatasetConfig(path=str(_dataset(tmp_path))), lora=LoRAConfig(rank=8, alpha=16))
     recipe.params.batch_size = 4
+    recipe.params.max_steps = 77
+    recipe.params.eval_samples = 41
+    recipe.params.seed = 7
+    recipe.params.warmup_ratio = 0.11
+    recipe.params.weight_decay = 0.013
+    recipe.params.scheduler = "linear"
+    recipe.params.optimizer = "adamw_torch"
+    recipe.params.save_total_limit = 1
+    recipe.params.logging_steps = 3
+    recipe.params.gpu_ids = [1, 2]
+    recipe.params.num_gpus = 2
+    recipe.dataset.drop_invalid = False
+    recipe.mlx.mask_prompt = True
+    recipe.seed = 9
     recipe.preference.loss_type = "apo_zero_unpaired"
     recipe.preference.desirable_weight = 1.3
     recipe.preference.adapter = "qlora"
@@ -115,6 +129,13 @@ def test_recipes_round_trip_through_the_form(qtbot: Any, tmp_path: Path, monkeyp
     assert rebuilt.mode == "kto" and rebuilt.preference.loss_type == "apo_zero_unpaired"
     assert rebuilt.preference.desirable_weight == 1.3 and rebuilt.preference.adapter == "qlora"
     assert rebuilt.params.batch_size == 4 and rebuilt.lora.rank == 8
+    # Values the form does not expose survive a load -> start round trip.
+    assert (rebuilt.params.max_steps, rebuilt.params.eval_samples) == (77, 41)
+    assert rebuilt.params.seed == 7 and rebuilt.params.warmup_ratio == 0.11
+    assert rebuilt.params.scheduler == "linear" and rebuilt.params.optimizer == "adamw_torch"
+    assert rebuilt.params.save_total_limit == 1 and rebuilt.params.logging_steps == 3
+    assert rebuilt.params.gpu_ids == [1, 2] and rebuilt.dataset.drop_invalid is False
+    assert rebuilt.mlx.mask_prompt is True and rebuilt.seed == 9 and rebuilt.name == "kto-run"
     page.shutdown()
 
 

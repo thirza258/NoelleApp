@@ -574,6 +574,14 @@ def test_knowledge_query(client: TestClient, worker: GatewayWorker) -> None:
     response = client.post("/v1/knowledge/query", json={"collection": "notes", "query": "x", "top_k": 20})
     assert response.json()["data"] == HITS
 
+    assert client.post("/v1/knowledge/query", json={"collection": "notes", "query": "x",
+                                                    "retrieval_mode": "BM25"}).status_code == 200
+    assert worker.of(Command.RAG_QUERY)[-1]["payload"]["retrieval_mode"] == "keyword"
+    before = len(worker.of(Command.RAG_QUERY))
+    bad = client.post("/v1/knowledge/query", json={"collection": "notes", "query": "x", "retrieval_mode": "magic"})
+    assert bad.status_code == 400 and bad.json()["error"]["param"] == "retrieval_mode"
+    assert len(worker.of(Command.RAG_QUERY)) == before  # rejected before the worker
+
 
 @pytest.mark.parametrize(("body", "param"), [
     ({"query": "x"}, "collection"),

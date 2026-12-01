@@ -49,6 +49,23 @@ def test_synth_refuses_cloud_without_consent(tmp_path: Path, capsys: pytest.Capt
     assert code == 2 and "--model" in capsys.readouterr().err
 
 
+def test_run_config_marks_a_started_run_as_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                  capsys: pytest.CaptureFixture[str]) -> None:
+    """A run row created as 'preparing' must not survive a crash before the trainer starts."""
+    import noelle.training.trainer as trainer
+    from noelle.training.store import TrainingStore
+
+    def boom(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("dataset vanished")
+
+    monkeypatch.setattr(trainer, "run_training", boom)
+    config = TrainingConfig(name="cli", output_name="broken-run", mode="lora", model=ModelConfig(id="org/m"),
+                            dataset=DatasetConfig(path=str(tmp_path / "missing.jsonl")))
+    assert cli._run_config(config, json_output=False) == 1
+    (run,) = TrainingStore().list()
+    assert run["status"] == "failed" and "dataset vanished" in (run["error"] or "")
+
+
 def _recipe(tmp_path: Path) -> Path:
     data = tmp_path / "data.jsonl"
     data.write_text("\n".join(json.dumps({"instruction": f"Q{i}", "output": f"A{i}"}) for i in range(10)) + "\n",

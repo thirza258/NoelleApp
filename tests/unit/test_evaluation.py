@@ -25,6 +25,23 @@ def test_builtin_catalog_loads_every_dataset() -> None:
         assert dataset.cases and len(dataset.digest) == 64 and dataset.source == f"builtin:{name}"
 
 
+@pytest.mark.parametrize(("payload", "needle"), [
+    ({"flags": "im"}, "flags"),
+    ({"tags": "math"}, "tags"),
+    ({"tolerance": "x"}, "tolerance"),
+    ({"max_new_tokens": "many"}, "max_new_tokens"),
+    ({"scorer": "choice", "expected": "negative", "choices": "negative"}, "choices"),
+    ({"messages": ["hello"]}, "messages"),
+])
+def test_malformed_case_fields_raise_dataset_errors(payload: dict, needle: str) -> None:
+    with pytest.raises(E.DatasetError, match=needle):
+        E.EvalCase.from_dict({"prompt": "q", **payload})
+
+
+def test_null_flags_use_the_default() -> None:
+    assert case(flags=None).flags == ["i", "m"]
+
+
 def test_dataset_errors_point_at_the_line(tmp_path: Path) -> None:
     with pytest.raises(E.DatasetError, match="line 2: not valid JSON"):
         E.parse_dataset('{"prompt": "a"}\n{oops', source="x")
@@ -89,6 +106,12 @@ def test_json_scorer_partial_credit() -> None:
     assert E.score_case(case(expected={"type": "array", "value": [2, 3, 5]}, scorer="json"), "[2, 3, 5]").passed
     assert E.score_case(case(expected={"items": ["Saturday", "Sunday"]}, scorer="json"), '["sunday", "Saturday"]').passed
     assert not E.score_case(case(expected={"types": {"n": "integer"}}, scorer="json"), '{"n": true}').passed
+    # JSON types are not interchangeable: true is not 1, "1" is not 1.
+    assert not E.score_case(case(expected={"value": 1}, scorer="json"), "true").passed
+    assert not E.score_case(case(expected={"value": True}, scorer="json"), "1").passed
+    assert not E.score_case(case(expected={"equals": {"v": 0}}, scorer="json"), '{"v": false}').passed
+    assert not E.score_case(case(expected={"items": [1, 2]}, scorer="json"), '["1", "2"]').passed
+    assert not E.score_case(case(expected={"equals": {"a": None}}, scorer="json"), "{}").passed
 
 
 def test_unscored_cases() -> None:

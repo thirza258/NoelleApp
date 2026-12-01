@@ -14,6 +14,20 @@ from noelle.evaluation.generators.rag_generator import generate_rag_suite
 from noelle.evaluation.generators.stt_generator import STT_CATEGORIES, generate_stt_suite
 
 
+def test_numeric_rule_accepts_every_locale_reading() -> None:
+    assert scoring.score_output("50000", "50.000", "numeric").passed
+    assert scoring.score_output("1234", "1.234", "numeric").passed
+    assert not scoring.score_output("49", "50.000", "numeric").passed
+
+
+def test_json_fields_requires_present_keys_and_a_positive_score() -> None:
+    assert scoring.score_output("{}", {"a": None}, {"type": "json_fields"}).passed is False
+    empty = scoring.score_output("{}", {}, {"type": "json_fields"})
+    assert empty.passed is True and empty.score == 1.0
+    partial = scoring.score_output('{"a": 1}', {"a": 1, "b": 2}, {"type": "json_fields"})
+    assert partial.passed is False and partial.score == 0.5
+
+
 # ----------------------------------------------------------------- LLM suite
 def test_llm_suite_is_deterministic_and_cycles_categories() -> None:
     first = [c.to_dict() for c in generate_llm_suite(count=9, seed=42)]

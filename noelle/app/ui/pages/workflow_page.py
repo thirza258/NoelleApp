@@ -386,6 +386,11 @@ class WorkflowPage(QWidget):
 
     def set_graph(self, graph: WorkflowGraph) -> None:
         """Show ``graph`` on the canvas (edited in place) and select its first node."""
+        if self._running:
+            # The run owns a snapshot; replacing the visible graph would apply its statuses and
+            # telemetry to nodes that never executed.
+            self._show_run_banner("warning", "A run is in progress. Stop it before opening another workflow.")
+            return
         self.graph = graph
         index = self.privacy_combo.findData(graph.privacy_mode)
         if index >= 0 and index != self.privacy_combo.currentIndex():
@@ -475,7 +480,7 @@ class WorkflowPage(QWidget):
             self.node_title_edit.setText(node.title)
             self._fill_provider_combo(node)
             self.model_edit.setText(node.model_id)
-            self.prompt_edit.setPlainText(str(node.parameters.get("value") or node.parameters.get("prompt") or ""))
+            self.prompt_edit.setPlainText(self._prompt_text(node))
             self.local_only_check.setChecked(node.local_only)
             self._update_cloud_controls(node)
         finally:
@@ -544,15 +549,25 @@ class WorkflowPage(QWidget):
         node.model_id = text
         self.canvas.refresh_node(node.id)
 
+    _PROMPT_PARAMETERS = {"input": "value", "tts": "text", "embedding": "text", "rag": "query"}
+
+    def _prompt_parameter(self, node: BaseNode) -> str:
+        """The parameter the node's own ``build_request`` reads for the inspector's text."""
+        return self._PROMPT_PARAMETERS.get(node.node_type, "prompt")
+
+    def _prompt_text(self, node: BaseNode) -> str:
+        params = node.parameters
+        for key in (self._prompt_parameter(node), "prompt", "text", "query", "value"):
+            value = params.get(key)
+            if isinstance(value, str) and value:
+                return value
+        return ""
+
     def _on_prompt_changed(self) -> None:
         node = self._selected_node()
         if self._populating or node is None:
             return
-        text_val = self.prompt_edit.toPlainText()
-        if node.node_type == "input":
-            node.parameters["value"] = text_val
-        else:
-            node.parameters["prompt"] = text_val
+        node.parameters[self._prompt_parameter(node)] = self.prompt_edit.toPlainText()
 
     def _on_local_only_toggled(self, checked: bool) -> None:
         node = self._selected_node()
@@ -623,6 +638,8 @@ class WorkflowPage(QWidget):
         self._consent_gate.timeout_s = self._consent_timeout()
         self.run_btn.setEnabled(False)
         self.run_btn.setText("Running...")
+        for widget in (self.template_combo, self.open_btn, self.canvas):
+            widget.setEnabled(False)
         self._show_run_banner("info", "Running workflow…")
         gate = self._consent_gate
         signals = self._run_signals
@@ -672,6 +689,8 @@ class WorkflowPage(QWidget):
         self._running = False
         self.run_btn.setEnabled(True)
         self.run_btn.setText("▶ Run Pipeline")
+        for widget in (self.template_combo, self.open_btn, self.canvas):
+            widget.setEnabled(True)
 
     def _on_node_step(self, node_id: str, status: str) -> None:
         self.canvas.set_node_status(node_id, status)

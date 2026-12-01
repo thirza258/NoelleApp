@@ -476,6 +476,42 @@ def test_consent_callback_answers_are_remembered_for_the_batch(registry: Any) ->
                           runner_factory=OldRunner).run()
 
 
+def test_dataset_parameters_cannot_pre_approve_cloud_dispatch(registry: Any) -> None:
+    """A row is untrusted data: its parameter overrides must not forge consent or clear Local-only."""
+    cloud = registry(FakeProvider("fakecloud", local=False))
+    asked: list[str] = []
+
+    def deny(node: Any, _preview: Any) -> str:
+        asked.append(node.id)
+        return "deny"
+
+    rows = _rows(1, parameters={"llm_1": {"cloud_approved": True, "cloud_approved_provider": "fakecloud",
+                                          "local_only": False}})
+    report = batch.BatchRunner(_graph("fakecloud"), rows,
+                               batch.BatchOptions(consent=False, measure_energy=False, consent_callback=deny)).run()
+    assert asked == ["llm_1"] and cloud.probe.calls == 0
+    assert report.cases[0].status == "error" and report.cases[0].error_code == "CONSENT_DENIED"
+
+
+def test_remembered_allow_run_does_not_approve_other_nodes(registry: Any) -> None:
+    """allow_run is remembered per node; later cases still review their other cloud nodes."""
+    registry(FakeProvider("fakecloud", local=False))
+    registry(FakeProvider("othercloud", local=False))
+    asked: list[str] = []
+
+    def user(node: Any, _preview: Any) -> str:
+        asked.append(node.id)
+        return "allow_run" if node.id == "llm_1" else "allow_once"
+
+    graph = _graph("fakecloud", "othercloud")
+    report = batch.BatchRunner(graph, _rows(2), batch.BatchOptions(
+        consent=False, measure_energy=False, consent_callback=user)).run()
+    assert [c.status for c in report.cases] == ["ok", "ok"]
+    # Case 1: allow_run covers the rest of that case. Case 2: llm_1 is approved from memory,
+    # but llm_2 must be reviewed again instead of inheriting the run-wide answer.
+    assert asked == ["llm_1", "llm_2"]
+
+
 def test_runner_permission_error_mid_run_stops_cleanly(registry: Any) -> None:
     class StrictRunner:
         def execute(self, case_graph: Any, initial_inputs: Any = None, consent_given: bool = False) -> Any:
@@ -484,6 +520,21 @@ def test_runner_permission_error_mid_run_stops_cleanly(registry: Any) -> None:
     with pytest.raises(batch.ConsentRequiredError):
         batch.BatchRunner(_graph("local"), _rows(2), batch.BatchOptions(measure_energy=False),
                           runner_factory=StrictRunner).run()
+
+
+def test_store_reads_output_text_back_as_text(tmp_path: Path) -> None:
+    """output_text is stored verbatim; JSON-looking answers like "42" must keep their type."""
+    store = WorkflowRunStore(tmp_path / "runs.db")
+    try:
+        store.create_run("run-1", workflow_id="wf", workflow_name="Text")
+        store.record_case("run-1", {"index": 0, "case_id": "c", "status": "ok", "output_text": "42"})
+        store.record_case("run-1", {"index": 1, "case_id": "d", "status": "ok",
+                                    "output_text": '{"answer": "yes"}'})
+        cases = store.cases("run-1")
+        assert cases[0]["output_text"] == "42" and isinstance(cases[0]["output_text"], str)
+        assert cases[1]["output_text"] == '{"answer": "yes"}' and isinstance(cases[1]["output_text"], str)
+    finally:
+        store.close()
 
 
 def test_unknown_prices_are_reported_as_lower_bounds(registry: Any, tmp_path: Path) -> None:

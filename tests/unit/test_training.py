@@ -73,6 +73,30 @@ def test_analyze_dataset_normalizes_and_counts(tmp_path: Path) -> None:
     assert report.sha256
 
 
+def test_duplicate_detection_ignores_row_metadata(tmp_path: Path) -> None:
+    """The same ChatML turns are one duplicate even when exports attach different ids/feedback."""
+    messages = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
+    path = _rows(tmp_path / "data.jsonl", [
+        {"id": "a", "messages": messages},
+        {"id": "b", "messages": messages, "source": "import", "feedback": "good", "rating": 5},
+    ])
+    report = analyze_dataset(path)
+    assert report.valid == 1 and report.duplicates == 1
+
+
+def test_prepare_without_dedupe_reports_the_rows_it_wrote(tmp_path: Path) -> None:
+    path = _rows(tmp_path / "data.jsonl", [
+        {"instruction": "same", "output": "answer"},
+        {"instruction": "same", "output": "answer"},
+        {"instruction": "other", "output": "answer"},
+    ])
+    prepared = prepare_dataset(path, tmp_path / "prepared", dedupe=False, validation_ratio=0.0, seed=7)
+    report = prepared.report
+    train = prepared.train_path.read_text(encoding="utf-8").splitlines()
+    assert len(train) == 3
+    assert report.valid == 3 and report.train + report.validation == report.valid
+
+
 def test_analyze_csv_and_markdown(tmp_path: Path) -> None:
     csv = tmp_path / "data.csv"
     csv.write_text("instruction,output\nSay hi,Hello\n", encoding="utf-8")

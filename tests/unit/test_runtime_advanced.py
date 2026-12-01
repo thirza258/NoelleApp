@@ -23,6 +23,60 @@ def test_provider_error_is_structured() -> None:
     assert data["category"] == "runtime" and data["model_id"] == "org/m"
 
 
+def test_stop_strings_cut_at_the_earliest_match() -> None:
+    from noelle.runtime.generation import _apply_stop_strings
+
+    assert _apply_stop_strings("Hello STOP world\n", ["\n", "STOP"]) == ("Hello ", True)
+    assert _apply_stop_strings("Hello STOP world\n", ["STOP", "\n"]) == ("Hello ", True)
+    assert _apply_stop_strings("Nothing here", ["STOP"]) == ("Nothing here", False)
+
+
+def test_streamed_text_never_contains_a_stop_sequence() -> None:
+    from noelle.runtime.generation import _StopStreamFilter
+
+    out: list[str] = []
+    stream = _StopStreamFilter(["END"])
+    stream.feed("Hello E", out.append)
+    stream.feed("ND world", out.append)
+    stream.finish(out.append)
+    assert "".join(out) == "Hello " and "END" not in "".join(out)
+
+    out.clear()  # a stop prefix at the very end is ordinary text when generation ends
+    stream = _StopStreamFilter(["END"])
+    stream.feed("The E", out.append)
+    stream.finish(out.append)
+    assert "".join(out) == "The E"
+
+
+def test_vision_stream_initializes_the_generation_helper(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The VLM path reuses _generate(), which reads assistant_model/speculative off ``self``."""
+    import threading
+
+    from PIL import Image
+
+    from noelle.runtime import generation
+
+    image = tmp_path / "image.png"
+    Image.new("RGB", (4, 4), "white").save(image)
+    engine = generation.VisionLanguageEngine.__new__(generation.VisionLanguageEngine)
+    engine.model, engine.processor, engine.device = object(), object(), "cpu"
+    engine.config, engine.encoder_decoder, engine.context_window = {}, False, 2048
+    monkeypatch.setattr(engine, "_inputs", lambda _image, _prompt: {})
+    seen: dict[str, Any] = {}
+
+    def fake_generate(self: Any, _enc: Any, _prompt_tokens: int, _params: Any, _tuned: Any, _stop: Any,
+                      _on_text: Any, tokenizer: Any = None) -> Any:
+        seen["assistant_model"] = getattr(self, "assistant_model", "missing")
+        seen["speculative"] = getattr(self, "speculative", "missing")
+        return generation.GenerationResult("a white square", 1, 4, 1.0, 1.0, 1.0, None, "stop")
+
+    monkeypatch.setattr(generation.TransformersTextEngine, "_generate", fake_generate)
+    result = engine.stream(str(image), "Describe", generation.GenerationParams(),
+                           stop_event=threading.Event(), on_text=lambda _text: None)
+    assert result.text == "a white square"
+    assert seen == {"assistant_model": None, "speculative": None}
+
+
 def test_local_provider_without_runtime_fails_structured() -> None:
     provider = LocalProvider()
     with pytest.raises(ProviderError) as info:
@@ -144,8 +198,8 @@ def test_calculator_is_safe_and_exact() -> None:
     result = tools.calculator("1234*5678")
     assert result.ok and result.summary == "7006652"
     assert tools.calculator("3.5 + 2").summary == "5.5"
-    for expression in ("__import__('os')", "x + 1", "2**999", "open('x')"):
-        assert not tools.calculator(expression).ok
+    for expression in ("__import__('os')", "x + 1", "2**999", "open('x')", "(-8)**(1/3)"):
+        assert not tools.calculator(expression).ok  # complex results are a tool error, not a TypeError
 
 
 def test_datetime_and_argument_validation() -> None:

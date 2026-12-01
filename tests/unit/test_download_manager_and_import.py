@@ -177,7 +177,10 @@ def test_task_inference_rules(tmp_path: Path) -> None:
     for arch, expected in (("WhisperForConditionalGeneration", "automatic-speech-recognition"),
                            ("VitsModel", "text-to-speech"), ("YolosForObjectDetection", "object-detection"),
                            ("ViTForImageClassification", "image-classification"),
-                           ("Idefics3ForConditionalGeneration", "image-text-to-text")):
+                           ("Idefics3ForConditionalGeneration", "image-text-to-text"),
+                           ("T5ForConditionalGeneration", "text-generation"),
+                           ("BartForConditionalGeneration", "text-generation"),
+                           ("MarianMTModel", "text-generation")):
         snap = tmp_path / arch
         snap.mkdir()
         config = {"architectures": [arch]}

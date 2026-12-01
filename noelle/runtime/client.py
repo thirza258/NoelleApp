@@ -124,8 +124,14 @@ class WorkerProcess:
 def spawn_worker(*, python: str | None = None, port: int = 0, device: str | None = None,
                  memory_budget_gb: float | None = None, parent_pid: int | None = None, hf_home: str | None = None,
                  offline: bool = True, extra_env: dict[str, str] | None = None, log_path: Path | None = None,
-                 ready_timeout: float = 120.0, keep_loaded: bool = True) -> WorkerProcess:
-    """Start a worker subprocess and block until it reports its port."""
+                 ready_timeout: float = 120.0, keep_loaded: bool = True,
+                 publish_discovery: bool = False) -> WorkerProcess:
+    """Start a worker subprocess and block until it reports its port.
+
+    Helper workers do not publish ``runtime/worker.json`` by default: the caller already has
+    the endpoint, and overwriting the long-lived worker's discovery file would point a
+    standalone API server at a transient process whose token it does not know.
+    """
     token = secrets.token_hex(16)
     args = worker_command(python) + ["worker", "--port", str(port)]
     if device:
@@ -136,6 +142,8 @@ def spawn_worker(*, python: str | None = None, port: int = 0, device: str | None
         args += ["--parent-pid", str(parent_pid)]
     if not keep_loaded:
         args.append("--no-keep-loaded")
+    if not publish_discovery:
+        args.append("--no-discovery")
     env = build_worker_env(token, hf_home=hf_home, offline=offline, extra=extra_env)
     log_path = log_path or (paths.logs_dir() / "worker-stderr.log")
     log_path.parent.mkdir(parents=True, exist_ok=True)

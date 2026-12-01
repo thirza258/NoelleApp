@@ -20,6 +20,20 @@ def qt_app(qtbot: Any) -> Any:
     return qtbot
 
 
+def test_web_search_results_become_numbered_citations() -> None:
+    """The chat's Sources panel promises web citations; web_search results must reach it."""
+    from noelle.app.ui.widgets.playgrounds.text_playground import web_sources
+
+    found = web_sources([{"title": "Docs", "url": "https://example.com/a", "snippet": "A"},
+                         {"title": "", "url": ""},
+                         "not a result",
+                         {"url": "https://example.com/b"}], start_index=3)
+    assert found == [{"index": 3, "kind": "web", "title": "Docs", "url": "https://example.com/a", "snippet": "A"},
+                     {"index": 4, "kind": "web", "title": "https://example.com/b",
+                      "url": "https://example.com/b", "snippet": ""}]
+    assert web_sources(None) == []
+
+
 def test_toast_after_dismissal_does_not_touch_a_deleted_wrapper(qtbot: Any) -> None:
     from PySide6.QtCore import QCoreApplication, QEvent
     from PySide6.QtWidgets import QApplication, QMainWindow, QWidget

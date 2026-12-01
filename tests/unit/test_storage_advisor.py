@@ -36,6 +36,15 @@ def test_advice_splits_active_and_unused() -> None:
     assert advice.derived_bytes == 42 and advice.potential_bytes == 378 and advice.total_bytes == 1000
 
 
+def test_a_repository_is_active_when_any_precision_was_used_recently() -> None:
+    """Several precision records exist per repo; the newest use decides (never mark active data unused)."""
+    report = SimpleNamespace(total_size=100, incomplete_bytes=0, detached_bytes=0,
+                             repos=[repo("a/multi", 100, 300)])
+    records = [record("a/multi", used_days_ago=2), record("a/multi", used_days_ago=200)]
+    advice = advise(report, records, now=NOW)
+    assert advice.active_bytes == 100 and advice.unused_bytes == 0 and advice.unused == []
+
+
 def test_empty_report() -> None:
     advice = advise(SimpleNamespace(repos=[], total_size=0, incomplete_bytes=0, detached_bytes=0), [], now=NOW)
     assert advice.potential_bytes == 0 and advice.unused == []

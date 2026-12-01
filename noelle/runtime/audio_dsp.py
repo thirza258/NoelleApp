@@ -23,7 +23,15 @@ def load_audio(path: str | Path, target_sr: int | None = None) -> tuple[np.ndarr
 def resample(audio: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
     if orig_sr == target_sr or audio.size == 0:
         return audio.astype(np.float32)
-    from scipy.signal import resample_poly
+    try:
+        from scipy.signal import resample_poly
+    except ImportError:
+        # scipy is optional in the runtime extra; linear interpolation keeps ASR working
+        # when it is absent (the exported inference script has the same fallback).
+        duration = audio.shape[0] / float(orig_sr)
+        target = np.linspace(0.0, duration, int(round(duration * target_sr)), endpoint=False)
+        source = np.linspace(0.0, duration, audio.shape[0], endpoint=False)
+        return np.interp(target, source, audio).astype(np.float32)
 
     g = math.gcd(int(orig_sr), int(target_sr))
     return resample_poly(audio, int(target_sr) // g, int(orig_sr) // g).astype(np.float32)

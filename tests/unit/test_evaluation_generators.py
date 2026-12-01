@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from noelle.evaluation.generators.stt_generator import calculate_wer, normalize_transcript
+import pytest
+
+from noelle.evaluation.generators.stt_generator import calculate_wer, generate_stt_suite, normalize_transcript
 from noelle.evaluation.generators.tts_generator import generate_tts_suite
 from noelle.evaluation.labs.audio_ab_lab import AudioABLab
 from noelle.evaluation.labs.embedding_lab import EmbeddingEvaluationLab
@@ -25,6 +27,19 @@ def test_tts_generator_categories() -> None:
 
     tech_cases = [tc for tc in suite if tc.category == "technical"]
     assert any("CUDA" in tc.text for tc in tech_cases)
+
+
+def test_english_tts_and_stt_suites_use_english_text() -> None:
+    tts = generate_tts_suite(count=8, language="en")
+    assert tts and all(case.language == "en" for case in tts)
+    assert any("$17,845,230.50" in case.text for case in tts)
+    assert not any("Rp17.845.230,50" in case.text for case in tts)
+
+    stt = generate_stt_suite(count=6, language="en", seed=3)
+    assert stt and all(case.language == "en" for case in stt)
+    assert any("REST API" in case.reference or "PyTorch" in case.reference for case in stt)
+    with pytest.raises(ValueError, match="unsupported"):
+        generate_tts_suite(count=1, language="fr")
 
 
 def test_stt_wer_and_cer_metric() -> None:

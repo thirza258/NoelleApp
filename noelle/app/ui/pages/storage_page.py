@@ -33,6 +33,7 @@ from noelle.runtime.preflight import format_bytes
 ROLE_KIND = Qt.ItemDataRole.UserRole
 ROLE_ID = Qt.ItemDataRole.UserRole + 1
 ROLE_PATH = Qt.ItemDataRole.UserRole + 2
+ROLE_TYPE = Qt.ItemDataRole.UserRole + 3
 
 
 class DownloadRow(QWidget):
@@ -271,6 +272,7 @@ class StoragePage(QWidget):
             item.setData(0, ROLE_KIND, "repo")
             item.setData(0, ROLE_ID, repo.repo_id)
             item.setData(0, ROLE_PATH, str(repo.path))
+            item.setData(0, ROLE_TYPE, repo.repo_type)
             item.setToolTip(0, f"{repo.repo_type} · {repo.path}")
             for revision in repo.revisions:
                 refs = ", ".join(revision.refs) if revision.refs else "detached"
@@ -340,8 +342,18 @@ class StoragePage(QWidget):
     def _run_storage_op(self, fn: Any, *args: Any, describe: Any, **kwargs: Any) -> None:
         """Run a (possibly slow) delete/prune on the thread pool, then refresh."""
         self.spinner.start()
-        runner().submit(fn, *args, **kwargs, on_result=lambda result: (self.spinner.stop(),
-                                                                       self._after_delete(describe(result))),
+
+        def done(result: Any) -> None:
+            self.spinner.stop()
+            warnings = [str(item) for item in (getattr(result, "warnings", None) or []) if item]
+            if warnings:  # e.g. a locked file on Windows: never claim a clean deletion
+                QMessageBox.warning(self, "Storage", "The operation finished with warnings:\n\n" +
+                                    "\n".join(warnings[:10]))
+                self.rescan()
+                return
+            self._after_delete(describe(result))
+
+        runner().submit(fn, *args, **kwargs, on_result=done,
                         on_error=lambda message: (self.spinner.stop(),
                                                   QMessageBox.warning(self, "Storage", f"Operation failed: {message}")))
 
@@ -441,7 +453,8 @@ class StoragePage(QWidget):
             if self.ctx.registry.get_model(repo_id) is not None:
                 menu.addAction("Open in Workspace", lambda: self.ctx.open_model(repo_id))
             menu.addSeparator()
-            menu.addAction("Delete repository…", lambda: self._delete_repo(repo_id))
+            menu.addAction("Delete repository…", lambda: self._delete_repo(
+                    repo_id, item.data(0, ROLE_TYPE) or "model"))
         else:
             menu.addSeparator()
             menu.addAction("Delete this revision…", lambda: self._delete_revision(item.data(1, ROLE_ID),
@@ -453,28 +466,33 @@ class StoragePage(QWidget):
         if path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
-    def _delete_repo(self, repo_id: str) -> None:
+    def _delete_repo(self, repo_id: str, repo_type: str = "model") -> None:
         from noelle.app.services import storage_service
 
         if repo_id in self.ctx.downloads.active_repos():
             self.ctx.toast("Pause or cancel its download first.", "warning")
             return
-        repo = next((r for r in self.report.repos if r.repo_id == repo_id), None) if self.report else None
+        repo = next((r for r in self.report.repos
+                     if r.repo_id == repo_id and r.repo_type == repo_type), None) if self.report else None
         size = format_bytes(repo.size_bytes) if repo else "?"
-        if not self._confirm("Delete repository", f"Permanently delete {repo_id} ({size}) from the Hugging Face cache? "
-                                                  "Other tools that use this cache will need to download it again."):
+        if not self._confirm("Delete repository", f"Permanently delete {repo_type}/{repo_id} ({size}) from the "
+                                                  "Hugging Face cache? Other tools that use this cache will need to "
+                                                  "download it again."):
             return
         for loaded in self.ctx.runtime.loaded_models:
             if loaded.get("model_id") == repo_id:
                 from noelle.runtime.protocol import Command
 
                 self.ctx.runtime.request(Command.UNLOAD_MODEL, {"key": loaded["key"]})
-        self._run_storage_op(storage_service.delete_repo, repo_id, self.cache_dir(),
-                             describe=lambda freed: f"Deleted {repo_id} · freed {format_bytes(freed)}")
+        self._run_storage_op(storage_service.delete_repo, repo_id, self.cache_dir(), repo_type=repo_type,
+                             describe=lambda freed: f"Deleted {repo_type}/{repo_id} · freed {format_bytes(freed)}")
 
     def _delete_revision(self, repo_id: str, commit: str) -> None:
         from noelle.app.services import storage_service
 
+        if repo_id in self.ctx.downloads.active_repos():
+            self.ctx.toast("Pause or cancel its download first.", "warning")
+            return
         if not self._confirm("Delete revision", f"Delete revision {commit[:10]} of {repo_id}? Files shared with other "
                                                 "revisions are kept."):
             return
@@ -487,6 +505,13 @@ class StoragePage(QWidget):
 
         if self.ctx.downloads.active_repos():
             self.ctx.toast("Pause running downloads before moving the cache.", "warning")
+            return
+        if not self.ctx.settings.get("storage.hf_home") and os.environ.get("HF_HUB_CACHE"):
+            # HF_HUB_CACHE points at the cache directory itself; its parent is not an HF_HOME.
+            QMessageBox.information(
+                self, "Relocate cache",
+                "This cache is configured with the HF_HUB_CACHE environment variable, which names the cache "
+                "directory itself. Move it manually, or clear HF_HUB_CACHE and set an HF_HOME folder first.")
             return
         current_home = self.cache_dir().parent
         target_parent = QFileDialog.getExistingDirectory(self, "Choose the drive or folder for the model cache")

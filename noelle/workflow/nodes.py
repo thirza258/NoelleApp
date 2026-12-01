@@ -20,6 +20,17 @@ log = logging.getLogger("noelle.workflow.nodes")
 LOCAL_PROVIDER_ID = "local"
 _BYTES_KEY = "$bytes"
 
+#: Node parameters owned by the privacy/consent system. Dataset rows may override ordinary
+#: node parameters, but never these: a row must not be able to pre-approve cloud dispatch
+#: or clear a node's Local-only flag.
+RESERVED_PARAMETERS = frozenset({"cloud_approved", "cloud_approved_provider", "local_only"})
+
+
+def without_reserved_parameters(params: dict[str, Any]) -> dict[str, Any]:
+    """``params`` minus the consent/privacy keys (key matching is case-insensitive)."""
+    return {key: value for key, value in params.items()
+            if str(key).strip().lower() not in RESERVED_PARAMETERS}
+
 
 def provider_is_cloud(provider_id: str) -> bool:
     """Every provider except the on-device engine is treated as cloud egress (fails closed)."""
@@ -241,7 +252,8 @@ class EmbeddingNode(BaseNode):
 
     def build_request(self, inputs: dict[str, Any]) -> NodeRequest:
         texts_input = inputs.get("texts")
-        single_text = inputs.get("text") or inputs.get("input") or self.parameters.get("text", "")
+        single_text = (inputs.get("text") or inputs.get("input") or self.parameters.get("text")
+                       or self.parameters.get("prompt", ""))
 
         texts = texts_input if isinstance(texts_input, list) else [str(single_text)]
         return NodeRequest(
@@ -316,7 +328,8 @@ class TTSNode(BaseNode):
         return ["audio", "audio_bytes"]
 
     def build_request(self, inputs: dict[str, Any]) -> NodeRequest:
-        text = inputs.get("text") or inputs.get("input") or self.parameters.get("text", "")
+        text = (inputs.get("text") or inputs.get("input") or self.parameters.get("text")
+                or self.parameters.get("prompt", ""))
         return NodeRequest(
             modality=Modality.TTS,
             prompt=str(text),
@@ -386,7 +399,8 @@ class RAGNode(BaseNode):
         return ["context", "passages"]
 
     def execute(self, inputs: dict[str, Any], ctx: Any) -> dict[str, Any]:
-        query = str(inputs.get("query") or inputs.get("input") or self.parameters.get("query", ""))
+        query = str(inputs.get("query") or inputs.get("input") or self.parameters.get("query")
+                or self.parameters.get("prompt") or "")
         docs = inputs.get("documents") or self.parameters.get("documents", [])
         top_k = int(self.parameters.get("top_k", 3))
 

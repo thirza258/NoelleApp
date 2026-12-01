@@ -23,7 +23,7 @@ def test_token_lives_in_keyring_only(memory_keyring: Any, tmp_path: Any) -> None
     assert memory_keyring.get_password(hf_client.KEYRING_SERVICE, hf_client.KEYRING_USER) == "hf_secret"
     settings_file = paths.settings_path()
     assert not settings_file.exists() or "hf_secret" not in settings_file.read_text()
-    hf_client.clear_token()
+    assert hf_client.clear_token() is True
     assert hf_client.get_token() is None
 
 
@@ -99,6 +99,16 @@ def test_audio_dsp_lengths() -> None:
     envelope = audio_dsp.waveform_envelope(tone, 100)
     assert len(envelope) == 100 and max(envelope) <= 1.0
     assert np.isclose(np.max(np.abs(audio_dsp.peak_normalize(tone * 0.1))), 0.95, atol=1e-3)
+
+
+def test_audio_resample_without_scipy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runtime extra does not install scipy; ASR resampling must still work (linear fallback)."""
+    monkeypatch.setitem(sys.modules, "scipy", None)
+    monkeypatch.setitem(sys.modules, "scipy.signal", None)
+    sr = 16000
+    tone = np.sin(2 * np.pi * 220 * np.arange(sr) / sr).astype(np.float32)
+    resampled = audio_dsp.resample(tone, sr, 8000)
+    assert len(resampled) == 8000 and np.isfinite(resampled).all()
 
 
 # ---------------------------------------------------------------- hardware

@@ -35,6 +35,10 @@ _ARCH_RULES: tuple[tuple[str, str], ...] = (
     ("ForVision2Seq", "image-text-to-text"),
     ("VisionEncoderDecoderModel", "image-text-to-text"),
     ("ForSequenceClassification", "text-classification"),
+    # Seq2seq checkpoints: T5/BART/Marian use architecture names that never contain
+    # "ForSeq2SeqLM". The vision multimodal check above runs before this generic rule.
+    ("ForConditionalGeneration", "text-generation"),
+    ("MarianMTModel", "text-generation"),
 )
 _VISION_HINTS = ("vision_config", "visual", "image_token_index", "image_token_id")
 

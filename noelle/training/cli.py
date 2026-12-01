@@ -172,16 +172,28 @@ def _run_config(config: TrainingConfig, *, json_output: bool) -> int:
 
     from noelle.training.trainer import TrainingDependencyError, run_training
 
+    def mark_failed(message: str) -> None:
+        """The run row was created as 'preparing'; never leave it there when the worker never starts."""
+        try:
+            store.update(run_id, status="failed", error=message, finished_at=time.time())
+        except Exception:  # noqa: BLE001 - reporting the original failure matters more
+            pass
+
     started = time.monotonic()
     try:
         manifest = run_training(config, run_id, store, emit, stop_event)
     except TrainingDependencyError as exc:
-        print("Missing training dependencies: " + ", ".join(exc.missing), file=sys.stderr)
+        message = "Missing training dependencies: " + ", ".join(exc.missing)
+        mark_failed(message)
+        print(message, file=sys.stderr)
         return 2
     except ConfigError as exc:
-        print(f"Invalid configuration: {exc}", file=sys.stderr)
+        message = f"Invalid configuration: {exc}"
+        mark_failed(message)
+        print(message, file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001 - the run is already recorded as failed
+        mark_failed(f"Training failed: {exc}")
         print(f"Training failed: {exc}", file=sys.stderr)
         return 1
     if not json_output:

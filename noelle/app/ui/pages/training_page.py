@@ -219,6 +219,7 @@ class TrainingPage(QWidget):
         self._dataset_report: DatasetReport | None = None
         self._studio_report: DatasetReport | None = None
         self._starting = False
+        self._loaded_config: TrainingConfig | None = None  # recipe values the form does not expose
         self._render_pending = False
         self._log_run_id: str | None = None
         self._autotune: Any = None  # AutotuneSession while trials run (and after, for the confirmation)
@@ -1403,6 +1404,9 @@ class TrainingPage(QWidget):
                             gpu_count=len(cuda), gpu_memory=tuple(int(item.total_memory) for item in cuda))
 
     def _config(self) -> TrainingConfig:
+        # A loaded recipe may carry values the form does not expose (scheduler, seed, max_steps,
+        # mask_prompt, ...). Keep them instead of silently resetting them to the dataclass defaults.
+        base = self._loaded_config
         model_text = self.model_id.text().strip()
         if not model_text:
             raise ConfigError(["Choose a base model or local model folder."])
@@ -1419,32 +1423,58 @@ class TrainingPage(QWidget):
         else:
             model = ModelConfig(id=model_text, revision=self.revision.text().strip() or None,
                                 trust_remote_code=self.trust_remote.isChecked())
-        name = self.output_name.text().strip()
-        if not name:
+        if base is not None and (base.model.id, base.model.local_path) == (model.id, model.local_path):
+            model.tokenizer = base.model.tokenizer
+        name_field = self.output_name.text().strip()
+        if not name_field:
             raise ConfigError(["Give the output a name."])
+        name = base.name if base is not None and base.output_name == name_field and base.name else name_field
         targets = [item.strip() for item in self.lora_targets.text().split(",") if item.strip()]
+        dataset = DatasetConfig(**(
+            {**vars(base.dataset), "path": str(Path(self.dataset_path.text().strip()).expanduser()),
+             "validation_ratio": self.validation_ratio.value(), "max_seq_length": self.max_seq.value(),
+             "dedupe": self.dedupe.isChecked(), "trim_long": self.trim_long.isChecked()}
+            if base is not None else
+            {"path": str(Path(self.dataset_path.text().strip()).expanduser()),
+             "validation_ratio": self.validation_ratio.value(), "max_seq_length": self.max_seq.value(),
+             "dedupe": self.dedupe.isChecked(), "trim_long": self.trim_long.isChecked()}))
+        if base is not None and dataset.path != base.dataset.path:
+            dataset.prepared_dir = None  # a prepared split belongs to the recipe's original dataset
+            dataset.sha256 = None
+        lora = LoRAConfig(**(
+            {**vars(base.lora), "rank": self.lora_rank.value(), "alpha": self.lora_alpha.value(),
+             "dropout": self.lora_dropout.value(), "target_modules": targets}
+            if base is not None else
+            {"rank": self.lora_rank.value(), "alpha": self.lora_alpha.value(),
+             "dropout": self.lora_dropout.value(), "target_modules": targets}))
+        gpu_ids = base.params.gpu_ids if base is not None and base.params.num_gpus == self.num_gpus.value() else []
+        params = TrainingParams(**(
+            {**vars(base.params), "epochs": self.epochs.value(), "learning_rate": self.learning_rate.value(),
+             "batch_size": self.batch_size.value(),
+             "gradient_accumulation_steps": self.grad_accum.value(),
+             "precision": str(self.precision.currentData()),
+             "gradient_checkpointing": self.grad_checkpoint.isChecked(),
+             "save_steps": self.save_steps.value(), "num_gpus": self.num_gpus.value(), "gpu_ids": gpu_ids}
+            if base is not None else
+            {"epochs": self.epochs.value(), "learning_rate": self.learning_rate.value(),
+             "batch_size": self.batch_size.value(),
+             "gradient_accumulation_steps": self.grad_accum.value(),
+             "precision": str(self.precision.currentData()),
+             "gradient_checkpointing": self.grad_checkpoint.isChecked(),
+             "save_steps": self.save_steps.value(), "num_gpus": self.num_gpus.value(), "gpu_ids": gpu_ids}))
         config = TrainingConfig(
-            name=name, output_name=name, mode=str(self.mode_combo.currentData()),
-            model=model,
-            dataset=DatasetConfig(path=str(Path(self.dataset_path.text().strip()).expanduser()),
-                                  validation_ratio=self.validation_ratio.value(),
-                                  max_seq_length=self.max_seq.value(), dedupe=self.dedupe.isChecked(),
-                                  trim_long=self.trim_long.isChecked()),
-            lora=LoRAConfig(rank=self.lora_rank.value(), alpha=self.lora_alpha.value(),
-                            dropout=self.lora_dropout.value(), target_modules=targets),
-            params=TrainingParams(epochs=self.epochs.value(), learning_rate=self.learning_rate.value(),
-                                  batch_size=self.batch_size.value(),
-                                  gradient_accumulation_steps=self.grad_accum.value(),
-                                  precision=str(self.precision.currentData()),
-                                  gradient_checkpointing=self.grad_checkpoint.isChecked(),
-                                  save_steps=self.save_steps.value(), num_gpus=self.num_gpus.value()),
+            name=name, output_name=name_field, mode=str(self.mode_combo.currentData()),
+            model=model, dataset=dataset, lora=lora, params=params,
+            seed=base.seed if base is not None else 42,
+            resume_from=base.resume_from if base is not None else None,
             backend=str(self.backend_combo.currentData() or "transformers"),
             preference=PreferenceConfig(adapter=str(self.pref_adapter.currentData() or "lora"),
                                         beta=self.pref_beta.value(), loss_type=str(self.pref_loss.currentData() or ""),
                                         max_prompt_length=self.pref_prompt.value(),
                                         desirable_weight=self.kto_desirable.value(),
                                         undesirable_weight=self.kto_undesirable.value()),
-            mlx=MLXConfig(num_layers=self.mlx_layers.value() or -1, fuse=self.mlx_fuse.isChecked()),
+            mlx=MLXConfig(num_layers=self.mlx_layers.value() or -1, fuse=self.mlx_fuse.isChecked(),
+                          mask_prompt=base.mlx.mask_prompt if base is not None else False),
         )
         return config
 
@@ -1654,6 +1684,7 @@ class TrainingPage(QWidget):
         self.ctx.toast(f"Recipe saved to {saved}", "success")
 
     def _populate_form(self, config: TrainingConfig) -> None:
+        self._loaded_config = config
         self.model_id.setText(config.model.local_path or config.model.id)
         self.revision.setText(config.model.revision or "")
         self.trust_remote.setChecked(config.model.trust_remote_code)

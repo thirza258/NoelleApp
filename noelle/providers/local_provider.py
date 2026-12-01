@@ -44,6 +44,22 @@ _RUNTIME_DOWN = frozenset({"WORKER_UNAVAILABLE", "WORKER_NOT_READY", "WORKER_CRA
 _OFFLINE_TOOLS = frozenset({"calculator", "current_datetime"})  # need neither models nor the network
 
 
+def _voice_argument(voice: int | str | None) -> int | str:
+    """Pass a speaker index or a voice name (e.g. Kokoro's ``af_heart``) to the worker unchanged.
+
+    The worker's ``voice_argument`` already maps numeric strings to indexes and unknown
+    names (OpenAI's ``alloy``) to the engine's default voice, so coercing with ``int()``
+    here would reject every named voice.
+    """
+    if isinstance(voice, bool) or voice is None:
+        return 0
+    if isinstance(voice, (int, float)):
+        return int(voice)
+    if isinstance(voice, str):
+        return voice.strip() or 0
+    return 0
+
+
 class LocalProvider(AIProvider, AsyncProviderMixin):
     id: str = "local"
     name: str = "Local On-Device Engine"
@@ -196,7 +212,7 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
 
     def synthesize(self, text: str, *, model: str | None = None, voice: int | str = 0, speed: float = 1.0,
                    pitch: float = 0.0, **options: Any) -> dict[str, Any]:
-        payload = self._payload(model, "text-to-speech", text=text, voice=int(voice or 0), speed=speed,
+        payload = self._payload(model, "text-to-speech", text=text, voice=_voice_argument(voice), speed=speed,
                                 pitch=pitch, **options)
         result = self._call(Command.SYNTHESIZE_SPEECH, payload)
         path = result.get("audio_path")
@@ -315,7 +331,7 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
                 telemetry = self._telemetry(start, request, output)
                 telemetry.audio_duration_s = float(result.get("duration_s") or 0.0)
             elif modality == Modality.TTS.value:
-                result = self.synthesize(request.prompt, model=model)
+                result = self.synthesize(request.prompt, model=model, voice=request.voice)
                 output = result.get("audio") or b""
                 telemetry = self._telemetry(start, request, "")
                 telemetry.audio_duration_s = float(result.get("duration_s") or 0.0)

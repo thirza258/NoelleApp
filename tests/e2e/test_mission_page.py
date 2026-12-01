@@ -115,3 +115,23 @@ def test_test_step_needs_the_model(page: Any) -> None:
     page.set_plan(plan)
     page.run_steps([plan.steps[1]])  # skip the download
     assert plan.steps[1].status == "failed" and "Download the language model first" in plan.steps[1].message
+
+
+def test_knowledge_step_reports_the_chunk_count(page: Any, tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    """The completion message reads the RAG_INGEST result keys actually returned by the worker."""
+    from PySide6.QtWidgets import QFileDialog
+
+    from noelle.app.services import mission
+
+    document = tmp_path / "contract.md"
+    document.write_text("The contract renews in March.", encoding="utf-8")
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames",
+                        staticmethod(lambda *args, **kwargs: ([str(document)], "")))
+    step = mission.Step(key="knowledge", title="Index documents", detail="")
+    page._current = step
+    page._step_knowledge(step)
+    assert page.requests[-1][0] == "RAG_INGEST"
+    page._handle.finished.emit({"documents_added": 1, "chunks_added": 4, "documents_replaced": 0})
+    assert step.status == "done"
+    assert "1 document(s), 4 chunks" in step.message
