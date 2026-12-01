@@ -9,6 +9,19 @@ Online documentation and release notes are also available at [https://noelle.nev
 
 ---
 
+## [1.5.1] - 2026-12-01
+
+### Fixed
+- **Workflow consent**: dataset rows can no longer pre-approve cloud dispatch or clear a node's Local-only flag, and a remembered "allow for this run" answer no longer skips review of other cloud nodes in later batch cases.
+- **Workflow validation**: unknown edge ports, duplicate node ids and unknown node types are rejected instead of silently running a different graph; the documented hand-written manifest shape now loads in the GUI too.
+- **Workflow UI/state**: the inspector's prompt field writes the parameter each node reads, consent review time is excluded from run latency, graph replacement is blocked during a run, and stored output text reads back as text.
+- **Runtime streaming**: stop sequences no longer leak into streamed output, stop lists cut at the earliest match, and VLM generation no longer crashes on a missing helper attribute.
+- **API/tools**: `/v1/knowledge/query` forwards `retrieval_mode`, chat rejects non-JSON `n`/`stream` types, and the calculator returns a tool error for complex results.
+- **Storage**: repository deletion honors the selected repository type, revision deletion is blocked during an active download, deletion warnings are shown, relocation refuses an ambiguous `HF_HUB_CACHE`, duplicate LM Studio roots are merged, an actively used precision keeps its repo active, and token-removal failures are reported.
+- **Training/evaluation**: recipes keep hyperparameters the form does not expose, duplicate detection ignores row metadata, `dedupe=false` reports match the written rows, CLI failures mark the run failed, malformed evaluation fields raise dataset errors, JSON/numeric scoring is type- and locale-correct, currency ground truth is numeric in the Vision Lab, and TTS/STT generators honor English.
+
+---
+
 ## [1.4.1] - 2026-11-28
 
 ### Fixed
