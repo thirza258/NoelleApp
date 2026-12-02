@@ -415,6 +415,19 @@ def test_delete_repo(cache: Path) -> None:
     assert_non_repo_entries_intact(cache)
 
 
+def test_delete_repo_honors_the_repository_type(cache: Path) -> None:
+    """A dataset and a model can share an id; deleting one must never remove the other."""
+    for repo_type, label in (("model", "same-model"), ("dataset", "same-data")):
+        repo = FakeRepo(cache, "org/same", repo_type)
+        blob = repo.blob(data(label, 100))
+        commit_hash = commit(label)
+        repo.snapshot(commit_hash, {"config.json": blob})
+        repo.ref("main", commit_hash)
+    assert ss.delete_repo("org/same", cache, repo_type="dataset") > 0
+    assert not (cache / "datasets--org--same").exists()
+    assert (cache / "models--org--same").is_dir()
+
+
 def test_delete_corrupted_and_missing_repos(cache: Path) -> None:
     assert ss.delete_repo("org/broken", cache) == 80
     assert not (cache / "models--org--broken").exists()

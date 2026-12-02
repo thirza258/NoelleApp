@@ -74,6 +74,16 @@ def test_error_event_sets_status(manager: DownloadManager) -> None:
     assert job.status == "error" and job.error_code == "DISK_FULL" and not job.active
 
 
+def test_pause_and_cancel_do_not_rewrite_a_finished_job(manager: DownloadManager, tmp_path: Path) -> None:
+    job = _seed(manager, "org/done")
+    manager._apply("org/done", {"type": "done", "path": str(tmp_path), "total_bytes": 1,
+                                "files": ["config.json"]})
+    assert job.status == "done"
+    manager.pause("org/done")
+    manager.cancel("org/done")
+    assert job.status == "done"  # a late click must not turn a completed download into "cancelled"
+
+
 def test_launch_keeps_the_token_out_of_argv(manager: DownloadManager, monkeypatch: pytest.MonkeyPatch) -> None:
     started: dict[str, Any] = {}
 

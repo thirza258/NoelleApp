@@ -578,6 +578,35 @@ def test_spawn_worker_rejects_a_malformed_handshake(tmp_path: Path, monkeypatch:
         client_module.spawn_worker(ready_timeout=5.0, log_path=tmp_path / "worker.log")
 
 
+def test_helper_workers_do_not_publish_the_discovery_file(tmp_path: Path,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transient workers know their endpoint; worker.json belongs to the long-lived worker."""
+    from noelle import paths
+    from noelle.runtime import worker_service
+
+    args_file = tmp_path / "args.txt"
+    _script(monkeypatch,
+            "import os, sys; open(os.environ['ARGS_FILE'], 'w').write(' '.join(sys.argv[1:])); "
+            "print('NOELLE_WORKER_READY port=4567', flush=True); import time; time.sleep(30)")
+    worker = client_module.spawn_worker(ready_timeout=5.0, log_path=tmp_path / "worker.log",
+                                        extra_env={"ARGS_FILE": str(args_file)})
+    try:
+        assert "--no-discovery" in args_file.read_text(encoding="utf-8").split()
+    finally:
+        worker.process.kill()
+        worker.process.wait(timeout=5)
+        if worker.process.stdout is not None:
+            worker.process.stdout.close()
+
+    direct = worker_service.Worker(publish_discovery=False)
+    try:
+        direct._write_discovery_file()
+        assert not (paths.runtime_dir() / "worker.json").exists()
+    finally:
+        direct.router.close(linger=0)
+        direct.outbox.close(linger=0)
+
+
 def test_spawn_worker_reads_a_valid_port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _script(monkeypatch, "print('NOELLE_WORKER_READY port=4567', flush=True); import time; time.sleep(30)")
     worker = client_module.spawn_worker(ready_timeout=5.0, log_path=tmp_path / "worker.log")

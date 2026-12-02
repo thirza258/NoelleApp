@@ -166,6 +166,12 @@ def test_model_update_compares_commit_hashes() -> None:
 
 
 # --------------------------------------------------------------- external models
+def test_lmstudio_roots_are_unique_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(external_models.sys, "platform", "win32")
+    roots = external_models.lmstudio_roots()
+    assert len(roots) == len(set(roots))  # the Windows default used to be listed twice
+
+
 def test_external_model_scan_and_register(tmp_path: Path) -> None:
     from noelle.app.services.model_registry import ModelRegistry
 

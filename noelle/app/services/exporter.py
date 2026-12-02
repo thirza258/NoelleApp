@@ -129,10 +129,20 @@ def _resolve(config: ExportConfig) -> _Plan:
             precision = "auto"
     if config.adapter_id and family not in _ADAPTER_FAMILIES:
         notes.append("Adapters are not applied for this task (the playground does not either).")
+    if config.adapter_id and family in _ADAPTER_FAMILIES and backend == "llama_cpp":
+        notes.append("A PEFT LoRA adapter cannot be applied to a GGUF llama.cpp export; this script runs the "
+                     "base GGUF weights. Merge the adapter and re-export to include it.")
     if backend == "mlx" and not (config.extra or {}).get("base_model") and config.model_id.startswith("mlx-community/"):
         notes.append("MODEL_ID is an MLX conversion: set BASE_MODEL_ID to its original FP16 repo for the "
                      "non-Apple fallback (Docker).")
     return _Plan(family, backend, precision, tuple(_one_line(n) for n in notes))
+
+
+def _adapter_used(plan: _Plan, config: ExportConfig) -> str | None:
+    """The adapter the generated code can actually apply (GGUF/llama.cpp cannot load PEFT LoRA)."""
+    if config.adapter_id and plan.family in _ADAPTER_FAMILIES and plan.backend != "llama_cpp":
+        return config.adapter_id
+    return None
 
 
 def _one_line(text: str) -> str:
@@ -519,13 +529,24 @@ def mlx_source() -> str:
     return MLX_DIR
 
 
+def adapter_source() -> str | None:
+    """Local path of the MLX adapter selected in Noelle, or None."""
+    if not ADAPTER_ID:
+        return None
+    if os.path.isdir(os.path.expanduser(ADAPTER_ID)):
+        return os.path.expanduser(ADAPTER_ID)
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(ADAPTER_ID)
+
+
 class MlxChat:
     """Apple Silicon backend (mlx-lm, Metal)."""
 
     def __init__(self, device: str | None = None) -> None:
         from mlx_lm import load
 
-        self.model, self.tokenizer = load(mlx_source())
+        self.model, self.tokenizer = load(mlx_source(), adapter_path=adapter_source())
 
     def encode(self, messages: list) -> list:
         tokenizer = self.tokenizer
@@ -1150,7 +1171,7 @@ def python_script(config: ExportConfig) -> str:
         "# --- Exported configuration -------------------------------------------------",
         f"MODEL_ID = {_literal(config.model_id)}",
         f"LOCAL_PATH = {_literal(config.local_path)}  # folder the app used; ignored when missing here",
-        f"ADAPTER_ID = {_literal(config.adapter_id if plan.family in _ADAPTER_FAMILIES else None)}",
+        f"ADAPTER_ID = {_literal(_adapter_used(plan, config))}",
         f"TASK = {_literal(config.task)}",
         f"PRECISION = {_literal(plan.precision)}",
         f"DEVICE = {_literal(config.device or 'auto')}",
@@ -1578,8 +1599,9 @@ def _download_script(config: ExportConfig, plan: _Plan) -> str:
             '        ignore.append("*.fp16.*")',
             "snapshot_download(repo_id, token=token, ignore_patterns=ignore)",
         ]
-    if config.adapter_id and plan.family in _ADAPTER_FAMILIES and plan.backend != "llama_cpp":
-        lines.append(f"snapshot_download({config.adapter_id!r}, token=token)")
+    adapter = _adapter_used(plan, config)
+    if adapter:
+        lines.append(f"snapshot_download({adapter!r}, token=token)")
     lines.append('print("Weights cached in", os.environ.get("HF_HOME"))')
     return "\n".join(lines)
 
@@ -1706,8 +1728,9 @@ def readme_markdown(config: ExportConfig) -> str:
         f"| Precision | `{plan.precision}` ({_backend_label(plan)}) |",
         f"| Device | `{_one_line(config.device or 'auto')}` (auto = CUDA, then Apple Metal, then CPU) |",
     ]
-    if config.adapter_id and plan.family in _ADAPTER_FAMILIES:
-        lines.append(f"| Adapter | `{_one_line(config.adapter_id)}` |")
+    adapter = _adapter_used(plan, config)
+    if adapter:
+        lines.append(f"| Adapter | `{_one_line(adapter)}` |")
     if plan.backend == "llama_cpp":
         lines.append(f"| GGUF file | `{_one_line(config.gguf_file or 'picked automatically (Q4_K_M preferred)')}` |")
     lines += [

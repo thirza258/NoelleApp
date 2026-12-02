@@ -153,6 +153,23 @@ def test_backend_selection() -> None:
     assert "torch_dtype" not in "".join(script(task=t) for t in TASKS)  # transformers 5 / diffusers: dtype=
 
 
+def test_adapter_is_applied_only_where_the_backend_can_use_it() -> None:
+    """A PEFT adapter cannot be loaded from a GGUF llama.cpp export; MLX and PyTorch can."""
+    gguf = ex.python_script(make_config(precision="gguf-q4_k_m"))
+    assert assignments(gguf)["ADAPTER_ID"] is None
+    assert "cannot be applied to a GGUF llama.cpp export" in gguf
+    assert "| Adapter |" not in ex.readme_markdown(make_config(precision="gguf-q4_k_m"))
+
+    mlx = ex.python_script(make_config(precision="mlx-4bit"))
+    assert assignments(mlx)["ADAPTER_ID"] == "org/lora-adapter"
+    assert "adapter_path=adapter_source()" in mlx
+    assert "def adapter_source()" in mlx
+
+    torch_script = ex.python_script(make_config(precision="fp16"))
+    assert assignments(torch_script)["ADAPTER_ID"] == "org/lora-adapter"
+    assert "def attach_adapter(model)" in torch_script
+
+
 def test_irrelevant_precision_falls_back_with_a_note() -> None:
     source = ex.python_script(make_config("text-to-image", "gguf-q4_k_m"))
     assert assignments(source)["PRECISION"] == "auto"

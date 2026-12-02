@@ -27,6 +27,16 @@ def test_token_lives_in_keyring_only(memory_keyring: Any, tmp_path: Any) -> None
     assert hf_client.get_token() is None
 
 
+def test_token_removal_reports_a_locked_vault(monkeypatch: pytest.MonkeyPatch) -> None:
+    import keyring
+
+    def locked(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("credential store is locked")
+
+    monkeypatch.setattr(keyring, "delete_password", locked)
+    assert hf_client.clear_token() is False  # the UI must not claim success
+
+
 # ----------------------------------------------------------- model summary
 def _fake_info(**overrides: Any) -> Any:
     base = dict(id="org/Cool-7B-Instruct", author="org", pipeline_tag="text-generation", library_name="transformers",
