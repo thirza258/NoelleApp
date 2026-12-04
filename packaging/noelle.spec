@@ -34,7 +34,8 @@ except Exception:
     pass
 
 datas = collect_data_files("noelle")
-for package in ("transformers", "diffusers", "tokenizers", "sqlite_vec", "huggingface_hub"):
+for package in ("transformers", "diffusers", "tokenizers", "sqlite_vec", "huggingface_hub",
+                "kernels"):  # kernels opens _internals/python_depends.json at import (pulled in by peft)
     try:
         datas += collect_data_files(package)
     except Exception:
@@ -44,7 +45,7 @@ if IS_MAC:
 # packages that read their own version metadata at import time
 for package in ("transformers", "huggingface_hub", "tokenizers", "safetensors", "accelerate", "torch", "tqdm",
                 "regex", "requests", "packaging", "filelock", "numpy", "pyyaml", "diffusers", "peft",
-                "sentence-transformers", "keyring", "trl", "datasets", "mlx", "mlx-lm"):
+                "sentence-transformers", "keyring", "trl", "datasets", "mlx", "mlx-lm", "kernels"):
     try:
         datas += copy_metadata(package)
     except Exception:
@@ -92,8 +93,8 @@ if IS_MAC:
         info_plist={
             "CFBundleName": APP_NAME,
             "CFBundleDisplayName": "Noelle AI Studio",
-            "CFBundleShortVersionString": "1.6.0",
-            "CFBundleVersion": "1.6.0",
+            "CFBundleShortVersionString": "1.6.1",
+            "CFBundleVersion": "1.6.1",
             "LSApplicationCategoryType": "public.app-category.developer-tools",
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "13.0",
