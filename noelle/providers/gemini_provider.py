@@ -101,6 +101,12 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
     name: str = "Google Gemini API"
     is_local: bool = False
     display = "Gemini"
+    #: Workflow node parameters honoured through ``execute`` / ``stream_chat``.
+    node_parameter_support: dict[str, frozenset[str]] = {
+        "llm": frozenset({"stream"}),
+        "vision": frozenset(),
+        "embedding": frozenset(),
+    }
 
     def __init__(self, api_key: str | None = None, base_url: str = GEMINI_BASE_URL,
                  client: httpx.Client | None = None, *, default_model: str = DEFAULT_MODEL,

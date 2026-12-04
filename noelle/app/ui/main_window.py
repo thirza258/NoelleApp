@@ -73,6 +73,7 @@ class MainWindow(QMainWindow):
         from noelle.app.ui.pages.discovery_page import DiscoveryPage
         from noelle.app.ui.pages.evaluate_page import EvaluatePage
         from noelle.app.ui.pages.knowledge_page import KnowledgePage
+        from noelle.app.ui.pages.labs_page import LabsPage
         from noelle.app.ui.pages.mission_page import MissionPage
         from noelle.app.ui.pages.model_detail_page import ModelDetailPage
         from noelle.app.ui.pages.server_page import ServerPage
@@ -86,6 +87,7 @@ class MainWindow(QMainWindow):
             "workspace": ModelDetailPage(ctx),
             "knowledge": KnowledgePage(ctx),
             "evaluate": EvaluatePage(ctx),
+            "labs": LabsPage(ctx),
             "training": TrainingPage(ctx),
             "workflow": WorkflowPage(ctx),
             "compare": ComparativePage(ctx),
@@ -132,7 +134,7 @@ class MainWindow(QMainWindow):
         def done(added: list[str]) -> None:
             if added:
                 self.toast(f"Found {len(added)} model(s) already on this machine — see Discover › Downloaded.", "success")
-                for key in ("discover", "evaluate", "compare", "storage"):
+                for key in ("discover", "evaluate", "labs", "compare", "storage"):
                     refresh = getattr(self.pages[key], "on_library_changed", None)
                     if callable(refresh):
                         refresh()

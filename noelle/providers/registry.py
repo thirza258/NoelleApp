@@ -11,6 +11,7 @@ from noelle.providers.anthropic_provider import AnthropicProvider
 from noelle.providers.base import AIProvider, Modality
 from noelle.providers.gemini_provider import GeminiProvider
 from noelle.providers.local_provider import LocalProvider
+from noelle.providers.ollama_provider import OllamaProvider
 from noelle.providers.openai_provider import OpenAIProvider
 from noelle.providers.openrouter_provider import OpenRouterProvider
 
@@ -40,6 +41,8 @@ def ensure_default_providers() -> None:
     """Initialize standard providers if not already registered."""
     if "local" not in _registry:
         register_provider(LocalProvider())
+    if "ollama" not in _registry:
+        register_provider(OllamaProvider())
     if "openai" not in _registry:
         register_provider(OpenAIProvider())
     if "openrouter" not in _registry:
@@ -51,7 +54,11 @@ def ensure_default_providers() -> None:
 
 
 def get_capability_matrix() -> dict[str, dict[str, bool]]:
-    """Return an active Provider x Modality capability matrix."""
+    """Return the declared Provider x Modality matrix (adapter declarations, no network).
+
+    The live matrix with per-model detail and "model dependent" cells is built by
+    :mod:`noelle.providers.discovery`.
+    """
     ensure_default_providers()
     matrix: dict[str, dict[str, bool]] = {}
     modalities = [m.value for m in Modality]
@@ -63,10 +70,12 @@ def get_capability_matrix() -> dict[str, dict[str, bool]]:
     return matrix
 
 
-def validate_node_target(provider_id: str, modality: str) -> tuple[bool, str]:
+def validate_node_target(provider_id: str, modality: str, model_id: str | None = None) -> tuple[bool, str]:
     """Validate if a provider can execute a given modality.
 
-    Returns (is_valid, error_reason).
+    Returns (is_valid, error_reason). With ``model_id`` the live capability matrix
+    (:mod:`noelle.providers.discovery`, cached snapshot only, never the network) is also
+    consulted, so a model known to lack the modality is refused too.
     """
     provider = get_provider(provider_id)
     if provider is None:
@@ -75,5 +84,12 @@ def validate_node_target(provider_id: str, modality: str) -> tuple[bool, str]:
     caps = provider.get_capabilities()
     if not caps.supports_modality(modality):
         return False, f"Provider '{provider.name}' does not support modality '{modality}'."
+
+    if model_id:
+        from noelle.providers.discovery import current_matrix
+
+        result = current_matrix().check(provider_id, modality, model_id)
+        if result.blocking:
+            return False, result.reason
 
     return True, ""

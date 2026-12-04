@@ -47,6 +47,7 @@ from noelle.evaluation.labs.common import (
 from noelle.providers.base import Modality, NodeRequest
 
 NOISE_KINDS = ("white", "babble")
+AUDIO_SUFFIXES = (".wav", ".flac", ".ogg", ".mp3")  # WAV natively, the others through soundfile
 
 
 @dataclass(frozen=True)
@@ -93,12 +94,17 @@ def parse_conditions(text: str) -> list[NoiseCondition]:
 # ============================================================================
 
 
-def read_audio(path: str | Path) -> tuple[Any, int]:
-    """Mono float32 samples in [-1, 1] and the sample rate."""
+def read_audio(path: str | Path | bytes) -> tuple[Any, int]:
+    """Mono float32 samples in [-1, 1] and the sample rate of an audio file (a path, or the file's bytes)."""
     np = require_numpy("The STT Lab")
-    file = Path(path)
+    in_memory = isinstance(path, (bytes, bytearray, memoryview))
+    file = Path("audio") if in_memory else Path(path)  # type: ignore[arg-type]
+
+    def source() -> Any:
+        return io.BytesIO(bytes(path)) if in_memory else str(file)  # type: ignore[arg-type]
+
     try:
-        with wave.open(str(file), "rb") as handle:
+        with wave.open(source(), "rb") as handle:
             channels, width, rate = handle.getnchannels(), handle.getsampwidth(), handle.getframerate()
             frames = handle.readframes(handle.getnframes())
         if width == 1:
@@ -127,7 +133,7 @@ def read_audio(path: str | Path) -> tuple[Any, int]:
     except ImportError as exc:
         raise LabInputError(f"{file.name}: only PCM WAV is supported without the soundfile package") from exc
     try:
-        data, rate = sf.read(str(file), dtype="float32", always_2d=True)
+        data, rate = sf.read(source(), dtype="float32", always_2d=True)
     except Exception as exc:  # noqa: BLE001 - libsndfile raises its own error types
         raise LabInputError(f"cannot decode {file.name}: {exc}") from exc
     return data.mean(axis=1).astype(np.float32), int(rate)
@@ -363,6 +369,31 @@ class STTRobustnessLab:
                 raise LabInputError(f"{manifest.name} row {number}: {audio_path.name} not found")
             self.add_sample(str(record.get("id") or f"clip-{number:03d}"), str(reference), audio_path=str(audio_path))
             added += 1
+        return added
+
+    def load_folder(self, path: str | Path) -> int:
+        """Audio files (``AUDIO_SUFFIXES``) each with a ``<stem>.txt`` reference transcript next to it.
+
+        Audio without a transcript is skipped; a folder without any pair is an error.
+        """
+        folder = Path(path).expanduser()
+        if not folder.is_dir():
+            raise LabInputError(f"{folder} is not a folder")
+        added = 0
+        for audio in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_SUFFIXES):
+            transcript = audio.with_suffix(".txt")
+            if not transcript.is_file():
+                continue
+            try:
+                reference = transcript.read_text(encoding="utf-8-sig").strip()
+            except OSError as exc:
+                raise LabInputError(f"cannot read {transcript.name}: {exc}") from exc
+            if not reference:
+                raise LabInputError(f"{transcript.name} is empty")
+            self.add_sample(audio.stem, reference, audio_path=str(audio))
+            added += 1
+        if not added:
+            raise LabInputError(f"no audio file with a matching .txt transcript in {folder.name}")
         return added
 
     def _power_monitor(self) -> Any | None:

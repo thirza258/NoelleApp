@@ -6,8 +6,13 @@ and record subjective scores alongside objective acoustic telemetry.
 
 A session synthesizes every sentence with two systems (X and Y). For each trial the order is
 shuffled with a seeded RNG, so the listener hears "A" and "B" without knowing which system made
-which clip; a vote for "A", "B" or "same" is resolved back to the system. Sessions are stored as
-JSON plus the audio files under ``<NOELLE_HOME>/projects/labs/tts_ab/<session id>/``.
+which clip; a vote for "A", "B" or "same" is resolved back to the system, and an optional 1-5
+score per clip gives a mean opinion score per system. Sessions are stored as JSON plus the audio
+files under ``<NOELLE_HOME>/projects/labs/tts_ab/<session id>/``.
+
+Objective metrics per clip (:func:`acoustic_metrics`): output sample rate, decoded duration and the
+spectral centroid / bandwidth (:func:`spectral_features`), computed with numpy when the audio can be
+decoded (PCM WAV natively, other formats through soundfile); otherwise they are left empty.
 """
 
 from __future__ import annotations
@@ -32,12 +37,74 @@ from noelle.evaluation.labs.common import (
     emit,
     ensure_consent,
     labs_dir,
+    log,
     md_table,
+    require_numpy,
 )
 from noelle.providers.base import Modality, NodeRequest
 from noelle.providers.registry import get_provider
 
 VOTES = ("A", "B", "same")
+SCORE_RANGE = (1, 5)
+
+
+def spectral_features(samples: Any, sample_rate: int, *, n_fft: int = 2048, hop: int = 512) -> dict[str, float | None]:
+    """Mean spectral centroid and bandwidth (Hz) over the non-silent frames of mono ``samples``.
+
+    Per Hann-windowed frame with magnitude spectrum ``S(f)``: centroid = sum(f * S) / sum(S) and
+    bandwidth = sqrt(sum((f - centroid)^2 * S) / sum(S)) (librosa's p=2 definition). Frames quieter
+    than 1/1000 of the loudest frame are skipped so leading/trailing silence does not skew the means.
+    """
+    np = require_numpy("Spectral analysis")
+    empty: dict[str, float | None] = {"centroid_hz": None, "bandwidth_hz": None}
+    signal = np.asarray(samples, dtype=np.float64).ravel()
+    if signal.size == 0 or int(sample_rate) <= 0:
+        return empty
+    n_fft = max(16, int(n_fft))
+    hop = max(1, int(hop))
+    if signal.size < n_fft:
+        signal = np.pad(signal, (0, n_fft - signal.size))
+    window = np.hanning(n_fft)
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / float(sample_rate))
+    starts = np.arange(0, signal.size - n_fft + 1, hop)
+    centroids: list[Any] = []
+    bandwidths: list[Any] = []
+    energies: list[Any] = []
+    for offset in range(0, starts.size, 256):  # bounded memory for long clips
+        chunk = starts[offset:offset + 256]
+        frames = np.stack([signal[s:s + n_fft] for s in chunk]) * window
+        magnitude = np.abs(np.fft.rfft(frames, axis=1))
+        total = magnitude.sum(axis=1)
+        safe = np.where(total > 0, total, 1.0)
+        centroid = (magnitude * freqs).sum(axis=1) / safe
+        spread = (magnitude * (freqs[None, :] - centroid[:, None]) ** 2).sum(axis=1) / safe
+        centroids.append(centroid)
+        bandwidths.append(np.sqrt(spread))
+        energies.append(total)
+    energy = np.concatenate(energies)
+    if not energy.size or float(energy.max()) <= 0.0:
+        return empty
+    voiced = energy >= float(energy.max()) * 1e-3
+    return {"centroid_hz": float(np.concatenate(centroids)[voiced].mean()),
+            "bandwidth_hz": float(np.concatenate(bandwidths)[voiced].mean())}
+
+
+def acoustic_metrics(audio: bytes) -> dict[str, Any]:
+    """Sample rate, duration and spectral centroid/bandwidth of synthesized audio; ``{}`` if undecodable."""
+    if not audio:
+        return {}
+    try:
+        from noelle.evaluation.labs.stt_lab import read_audio
+
+        samples, rate = read_audio(bytes(audio))
+        features = spectral_features(samples, rate)
+    except Exception:  # noqa: BLE001 - metrics are optional: mp3 without soundfile, numpy missing...
+        log.debug("could not analyse synthesized audio", exc_info=True)
+        return {}
+    duration = samples.shape[0] / float(rate) if rate else 0.0
+    return {"sample_rate": int(rate), "duration_s": round(duration, 3),
+            "centroid_hz": None if features["centroid_hz"] is None else round(features["centroid_hz"], 1),
+            "bandwidth_hz": None if features["bandwidth_hz"] is None else round(features["bandwidth_hz"], 1)}
 
 
 @dataclass
@@ -51,12 +118,13 @@ class AudioCandidateResult:
     audio_duration_s: float
     error: str | None = None
     cost_known: bool = True
+    acoustics: dict[str, Any] = field(default_factory=dict)  # acoustic_metrics() of the clip
 
     def metadata(self) -> dict[str, Any]:
         return {"provider_id": self.provider_id, "model_id": self.model_id, "latency_ms": round(self.latency_ms, 2),
                 "real_time_factor": round(self.real_time_factor, 4), "cost_usd": round(self.cost_usd, 6),
                 "audio_duration_s": round(self.audio_duration_s, 3), "bytes": len(self.audio_bytes),
-                "error": self.error, "cost_known": self.cost_known}
+                "error": self.error, "cost_known": self.cost_known, "acoustics": dict(self.acoustics)}
 
 
 @dataclass
@@ -106,24 +174,39 @@ class ABTrial:
     notes: str = ""
     voted_at: float | None = None
     audio_files: dict[str, str] = field(default_factory=dict)  # "x"/"y" -> file name in the session folder
+    scores: dict[str, int] = field(default_factory=dict)  # "x"/"y" -> optional 1-5 listener score
 
-    def presented(self, slot: str) -> AudioCandidateResult:
-        """The clip played as "A" or "B"."""
+    def system_key(self, slot: str) -> str:
+        """``"x"`` or ``"y"``: the system behind the clip presented as "A" or "B"."""
         slot = slot.upper()
         if slot not in ("A", "B"):
             raise ValueError("slot must be 'A' or 'B'")
-        return self.candidate_x if (slot == "A") == self.x_is_a else self.candidate_y
+        return "x" if (slot == "A") == self.x_is_a else "y"
 
-    def record(self, vote: str, notes: str = "") -> str:
+    def presented(self, slot: str) -> AudioCandidateResult:
+        """The clip played as "A" or "B"."""
+        return self.candidate_x if self.system_key(slot) == "x" else self.candidate_y
+
+    def record(self, vote: str, notes: str = "", scores: dict[str, int | None] | None = None) -> str:
+        """Store a vote as presented ("A", "B" or "same") and optional 1-5 scores keyed by slot ("A"/"B")."""
         if vote not in VOTES:
             raise ValueError(f"vote must be one of {', '.join(VOTES)}")
+        resolved: dict[str, int] = {}
+        for slot, value in (scores or {}).items():
+            if value is None:
+                continue
+            score = int(value)
+            if not SCORE_RANGE[0] <= score <= SCORE_RANGE[1]:
+                raise ValueError(f"scores must be between {SCORE_RANGE[0]} and {SCORE_RANGE[1]}")
+            resolved[self.system_key(slot)] = score
         self.vote = vote
         self.notes = notes
+        self.scores = resolved
         self.voted_at = time.time()
         if vote == "same":
             self.winner = "tie"
         else:
-            self.winner = "x" if (vote == "A") == self.x_is_a else "y"
+            self.winner = self.system_key(vote)
         return self.winner
 
 
@@ -138,8 +221,8 @@ class ABSession:
     cancelled: bool = False
     path: str | None = None
 
-    def record(self, trial_index: int, vote: str, notes: str = "") -> str:
-        return self.trials[trial_index].record(vote, notes)
+    def record(self, trial_index: int, vote: str, notes: str = "", scores: dict[str, int | None] | None = None) -> str:
+        return self.trials[trial_index].record(vote, notes, scores)
 
     @property
     def voted(self) -> int:
@@ -157,7 +240,9 @@ class ABSession:
             candidates = [t.candidate_x if key == "x" else t.candidate_y for t in self.trials]
             good = [c for c in candidates if not c.error]
             info = self.system_x if key == "x" else self.system_y
+            scores = [t.scores[key] for t in self.trials if key in t.scores]
             return {"label": info.get("label"), "wins": wins, "losses": losses, "ties": ties,
+                    "mean_score": stats.mean(scores), "scored": len(scores),
                     "win_rate": (wins / decisive) if decisive else None,
                     "preference_score": ((wins + 0.5 * ties) / voted) if voted else None,
                     "latency_ms_mean": stats.mean(c.latency_ms for c in good),
@@ -175,6 +260,7 @@ class ABSession:
             trials.append({"trial_id": trial.trial_id, "text": trial.text, "x_is_a": trial.x_is_a,
                            "vote": trial.vote, "winner": trial.winner, "notes": trial.notes,
                            "voted_at": trial.voted_at, "audio_files": dict(trial.audio_files),
+                           "scores": dict(trial.scores),
                            "x": trial.candidate_x.metadata(), "y": trial.candidate_y.metadata()})
         return {"lab": "tts_ab", "session_id": self.session_id, "created_at": self.created_at, "seed": self.seed,
                 "cancelled": self.cancelled, "system_x": self.system_x, "system_y": self.system_y,
@@ -198,6 +284,24 @@ class ABSession:
                           [[i + 1, t.text[:80], t.vote or "—",
                             {"x": x["label"], "y": y["label"], "tie": "tie"}.get(t.winner or "", "—")]
                            for i, t in enumerate(self.trials)])]
+        if x["scored"] or y["scored"]:
+            lines += ["", "## Listener scores (1-5)", "",
+                      md_table(["System", "Scored clips", "Mean score"],
+                               [[s["label"], s["scored"], "—" if s["mean_score"] is None else f"{s['mean_score']:.2f}"]
+                                for s in (x, y)])]
+        measured = [(i, key, c) for i, t in enumerate(self.trials, start=1)
+                    for key, c in (("x", t.candidate_x), ("y", t.candidate_y)) if c.acoustics]
+        if measured:
+            def cell(value: Any, unit: str) -> str:
+                return "—" if value is None else f"{value:,.0f} {unit}"
+
+            lines += ["", "## Clip acoustics", "",
+                      md_table(["#", "System", "Sample rate", "Duration", "Spectral centroid", "Spectral bandwidth"],
+                               [[i, (x if key == "x" else y)["label"],
+                                 cell(c.acoustics.get("sample_rate"), "Hz"),
+                                 "—" if c.acoustics.get("duration_s") is None else f"{c.acoustics['duration_s']:.2f} s",
+                                 cell(c.acoustics.get("centroid_hz"), "Hz"), cell(c.acoustics.get("bandwidth_hz"), "Hz")]
+                                for i, key, c in measured])]
         return "\n".join(lines) + "\n"
 
     # ------------------------------------------------------------ storage
@@ -238,12 +342,15 @@ class ABSession:
                     real_time_factor=float(meta.get("real_time_factor") or 0.0),
                     cost_usd=float(meta.get("cost_usd") or 0.0),
                     audio_duration_s=float(meta.get("audio_duration_s") or 0.0), error=meta.get("error"),
-                    cost_known=meta.get("cost_known", True) is not False)
+                    cost_known=meta.get("cost_known", True) is not False,
+                    acoustics=dict(meta.get("acoustics") or {}))
+            scores = {k: int(v) for k, v in (item.get("scores") or {}).items() if k in ("x", "y") and v is not None}
             trials.append(ABTrial(trial_id=item.get("trial_id", ""), text=item.get("text", ""),
                                   candidate_x=candidates["x"], candidate_y=candidates["y"],
                                   x_is_a=bool(item.get("x_is_a", True)), vote=item.get("vote"),
                                   winner=item.get("winner"), notes=item.get("notes", ""),
-                                  voted_at=item.get("voted_at"), audio_files=dict(item.get("audio_files") or {})))
+                                  voted_at=item.get("voted_at"), audio_files=dict(item.get("audio_files") or {}),
+                                  scores=scores))
         session = cls(session_id=data.get("session_id", file.parent.name), system_x=data.get("system_x") or {},
                       system_y=data.get("system_y") or {}, trials=trials, seed=int(data.get("seed") or 0),
                       created_at=float(data.get("created_at") or time.time()),
@@ -272,19 +379,23 @@ class AudioABLab:
     def _synthesize(self, provider: Any, provider_id: str, model_id: str, text: str) -> AudioCandidateResult:
         response = provider.execute(NodeRequest(modality=Modality.TTS, prompt=text, model=model_id))
         telemetry = response.telemetry
+        audio = response.output if isinstance(response.output, bytes) else b""
+        acoustics = acoustic_metrics(audio) if audio and not response.is_error else {}
+        duration = telemetry.audio_duration_s or float(acoustics.get("duration_s") or 0.0)
         rtf = telemetry.real_time_factor
-        if not rtf and telemetry.audio_duration_s:
-            rtf = (telemetry.latency_ms / 1000.0) / telemetry.audio_duration_s
+        if not rtf and duration:
+            rtf = (telemetry.latency_ms / 1000.0) / duration
         return AudioCandidateResult(
             provider_id=provider_id,
             model_id=model_id,
-            audio_bytes=response.output if isinstance(response.output, bytes) else b"",
+            audio_bytes=audio,
             latency_ms=telemetry.latency_ms,
             real_time_factor=rtf,
             cost_usd=telemetry.cost_usd,
-            audio_duration_s=telemetry.audio_duration_s,
+            audio_duration_s=duration,
             error=response.error_message if response.is_error else None,
             cost_known=getattr(telemetry, "cost_known", True) is not False,
+            acoustics=acoustics,
         )
 
     def synthesize_pair(self, text: str, provider_a: str, model_a: str,
@@ -335,4 +446,5 @@ class AudioABLab:
 
 
 __all__ = ["AudioCandidateResult", "HumanEvaluationScore", "AudioABExperimentRecord", "ABTrial", "ABSession",
-           "AudioABLab", "audio_extension", "list_sessions", "sessions_dir", "VOTES"]
+           "AudioABLab", "audio_extension", "list_sessions", "sessions_dir", "VOTES", "SCORE_RANGE",
+           "spectral_features", "acoustic_metrics"]

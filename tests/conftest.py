@@ -85,3 +85,13 @@ def worker_process(tmp_path_factory: pytest.TempPathFactory):
             os.environ["NOELLE_HOME"] = old
     yield proc
     proc.stop()
+
+
+@pytest.fixture(autouse=True)
+def _no_discovery_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pages built in tests must never probe a local Ollama server or cloud /models endpoints."""
+    try:
+        from noelle.providers import discovery
+    except ImportError:
+        return
+    monkeypatch.setattr(discovery, "automatic_refresh_enabled", lambda *args, **kwargs: False)

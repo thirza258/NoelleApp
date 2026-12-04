@@ -112,6 +112,11 @@ class AnthropicProvider(AIProvider, AsyncProviderMixin):
     name: str = "Anthropic Claude API"
     is_local: bool = False
     display = "Anthropic"
+    #: Workflow node parameters honoured (this API version rejects top_p, so it is never sent).
+    node_parameter_support: dict[str, frozenset[str]] = {
+        "llm": frozenset({"stream"}),
+        "vision": frozenset(),
+    }
 
     def __init__(self, api_key: str | None = None, base_url: str = ANTHROPIC_BASE_URL,
                  client: httpx.Client | None = None, *, default_model: str = DEFAULT_MODEL,

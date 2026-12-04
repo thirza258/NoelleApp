@@ -233,3 +233,110 @@ class DecisionAdvisor:
             electricity_source=electricity_source,
             measured_wh_per_query=measured_wh,
         )
+
+
+# ----------------------------------------------------------------------------- break-even curves
+VOLUME = "volume"
+DAYS = "days"
+
+
+@dataclass(frozen=True)
+class BreakEvenCurve:
+    """Cloud vs local cost series for the Decision Advisor chart (PRD §6.2).
+
+    ``mode == "volume"``: monthly cost against monthly query volume (cloud grows per query,
+    local is the fixed amortization plus electricity). ``mode == "days"``: cumulative cost over
+    time at the projected volume (local starts at the hardware price). ``break_even_x`` is where
+    the curves cross, or ``None`` when they never do. ``marker_x`` marks the projected volume.
+    """
+    mode: str
+    x: tuple[float, ...]
+    cloud: tuple[float, ...]
+    local: tuple[float, ...]
+    break_even_x: float | None
+    break_even_cost: float | None
+    x_label: str
+    y_label: str
+    marker_x: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"mode": self.mode, "x": list(self.x), "cloud": list(self.cloud), "local": list(self.local),
+                "break_even_x": self.break_even_x, "break_even_cost": self.break_even_cost,
+                "x_label": self.x_label, "y_label": self.y_label, "marker_x": self.marker_x}
+
+
+def cost_per_query(cloud_model: str = "gpt-4o", avg_input_tokens: int = 1200, avg_output_tokens: int = 350) -> float:
+    """Cloud API cost of one query (published price list)."""
+    return calculate_cost(cloud_model, input_tokens=avg_input_tokens, output_tokens=avg_output_tokens)
+
+
+def break_even_monthly_queries(hardware: LocalHardwareParams, per_query_usd: float, *,
+                               wh_per_query: float | None = None) -> float | None:
+    """Monthly volume at which cloud cost equals local cost; ``None`` if cloud never costs more.
+
+    Static electricity: ``local monthly / cost per query`` (``DecisionAssessment.break_even_queries_per_day``
+    is this divided by 30). With a measured ``wh_per_query`` the electricity grows with volume too.
+    """
+    if per_query_usd <= 0:
+        return None
+    if wh_per_query is None:
+        return hardware.total_monthly_cost_usd / per_query_usd
+    marginal = per_query_usd - hardware.electricity_cost_usd(wh_per_query)
+    if marginal <= 0:
+        return None
+    return hardware.monthly_amortization_usd / marginal
+
+
+def break_even_days(hardware: LocalHardwareParams, cloud_monthly_usd: float,
+                    electricity_monthly_usd: float | None = None) -> float | None:
+    """Days until the workstation's price is paid back by avoided cloud spend; ``None`` if never.
+
+    Same formula as ``DecisionAssessment.break_even_days``: ``hardware / ((cloud - electricity) / 30)``.
+    """
+    electricity = hardware.monthly_electricity_usd if electricity_monthly_usd is None else electricity_monthly_usd
+    daily_saving = (cloud_monthly_usd - electricity) / 30.0
+    if daily_saving <= 0:
+        return None
+    return hardware.hardware_cost_usd / daily_saving
+
+
+def _span(points: int, end: float) -> list[float]:
+    count = max(int(points), 2)
+    return [end * i / (count - 1) for i in range(count)]
+
+
+def breakeven_curve(advisor: DecisionAdvisor, projected_monthly_queries: int, avg_input_tokens: int = 1200,
+                    avg_output_tokens: int = 350, cloud_model: str = "gpt-4o", *, mode: str = VOLUME,
+                    points: int = 41, energy: EnergyProfile | None = None) -> BreakEvenCurve:
+    """Series for the break-even chart, consistent with :meth:`DecisionAdvisor.evaluate`."""
+    hw = advisor.hardware
+    per_query = cost_per_query(cloud_model, avg_input_tokens, avg_output_tokens)
+    wh = energy.wh_per_execution if energy is not None and energy.measured else None
+    volume = max(int(projected_monthly_queries), 0)
+
+    def local_monthly(queries: float) -> float:
+        electricity = hw.monthly_electricity_usd if wh is None else hw.electricity_cost_usd(wh * queries)
+        return hw.monthly_amortization_usd + electricity
+
+    if mode == DAYS:
+        cloud_monthly = per_query * volume
+        electricity = local_monthly(volume) - hw.monthly_amortization_usd
+        crossing = break_even_days(hw, cloud_monthly, electricity)
+        horizon = max(2.0 * crossing, 30.0) if crossing is not None else max(hw.amortization_months, 1) * 30.0
+        horizon = min(horizon, 3650.0)
+        xs = _span(points, horizon)
+        cloud = [cloud_monthly / 30.0 * d for d in xs]
+        local = [hw.hardware_cost_usd + electricity / 30.0 * d for d in xs]
+        cost = hw.hardware_cost_usd + electricity / 30.0 * crossing if crossing is not None else None
+        return BreakEvenCurve(DAYS, tuple(xs), tuple(cloud), tuple(local), crossing, cost, "Days",
+                              "Cumulative cost (USD)")
+
+    crossing = break_even_monthly_queries(hw, per_query, wh_per_query=wh)
+    candidates = [volume * 1.5, 1000.0] + ([crossing * 2.0] if crossing is not None else [])
+    end = max(candidates)
+    xs = _span(points, end)
+    cloud = [per_query * q for q in xs]
+    local = [local_monthly(q) for q in xs]
+    cost = per_query * crossing if crossing is not None else None
+    return BreakEvenCurve(VOLUME, tuple(xs), tuple(cloud), tuple(local), crossing, cost, "Monthly queries",
+                          "Monthly cost (USD)", marker_x=float(volume))

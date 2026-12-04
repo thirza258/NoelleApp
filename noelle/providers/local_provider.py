@@ -64,6 +64,17 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
     id: str = "local"
     name: str = "Local On-Device Engine"
     is_local: bool = True
+    #: The worker always streams generation, so workflow nodes need no separate streaming path.
+    execute_streams = True
+    #: Node parameters honoured through ``execute`` (pooling and STT temperature are not in the
+    #: worker protocol yet, so nodes report them as ignored).
+    node_parameter_support: dict[str, frozenset[str]] = {
+        "llm": frozenset({"top_p", "stream"}),
+        "embedding": frozenset(),
+        "stt": frozenset({"timestamps"}),
+        "tts": frozenset({"rate", "pitch"}),
+        "vision": frozenset(),
+    }
 
     def __init__(self, runtime_client: Any | None = None, *, endpoint: str | None = None,
                  token: str | None = None, auto_spawn: bool = False, request_timeout: float = 900.0,
@@ -300,12 +311,15 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
         start = time.perf_counter()
         modality = request.modality_str
         model = request.model or self._default_model
+        chunks: list[Any] = []
         try:
             if modality == Modality.LLM.value:
                 messages = ([{"role": "system", "content": request.system_prompt}] if request.system_prompt else [])
                 messages.append({"role": "user", "content": request.prompt})
-                output = self.chat(messages, model=model, params={"max_new_tokens": request.max_tokens,
-                                                                  "temperature": request.temperature})
+                params: dict[str, Any] = {"max_new_tokens": request.max_tokens, "temperature": request.temperature}
+                if isinstance(request.extra.get("top_p"), (int, float)):
+                    params["top_p"] = float(request.extra["top_p"])
+                output = self.chat(messages, model=model, params=params)
                 telemetry = self._telemetry(start, request, output)
             elif modality == Modality.EMBEDDING.value:
                 texts = request.texts or [request.prompt]
@@ -323,15 +337,21 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
                 if not path:
                     raise ProviderError("MISSING_AUDIO", "No audio was provided.", category="request")
                 try:
-                    result = self.transcribe(path, model=model, language=request.language)
+                    result = self.transcribe(path, model=model, language=request.language,
+                                             timestamps=bool(request.extra.get("timestamps", True)))
                 finally:
                     if temporary:
                         Path(temporary).unlink(missing_ok=True)
                 output = result.get("text", "")
                 telemetry = self._telemetry(start, request, output)
                 telemetry.audio_duration_s = float(result.get("duration_s") or 0.0)
+                if telemetry.audio_duration_s > 0:
+                    telemetry.real_time_factor = telemetry.latency_ms / 1000.0 / telemetry.audio_duration_s
+                chunks = result.get("chunks") if isinstance(result.get("chunks"), list) else []
             elif modality == Modality.TTS.value:
-                result = self.synthesize(request.prompt, model=model, voice=request.voice)
+                result = self.synthesize(request.prompt, model=model, voice=request.voice,
+                                         speed=float(request.extra.get("rate", 1.0) or 1.0),
+                                         pitch=float(request.extra.get("pitch", 0.0) or 0.0))
                 output = result.get("audio") or b""
                 telemetry = self._telemetry(start, request, "")
                 telemetry.audio_duration_s = float(result.get("duration_s") or 0.0)
@@ -355,8 +375,11 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
             else:
                 raise ProviderError("UNSUPPORTED_TASK", f"Unsupported local modality: {modality}",
                                     category="request")
+            raw: dict[str, Any] = {"engine": self.last_metrics.get("engine")}
+            if chunks:
+                raw["chunks"] = chunks
             return NodeResponse(output=output, telemetry=telemetry, provider_id=self.id,
-                                model_id=model or "", raw_payload={"engine": self.last_metrics.get("engine")})
+                                model_id=model or "", raw_payload=raw)
         except ProviderError as exc:
             return NodeResponse(output="", telemetry=TelemetryRecord(latency_ms=(time.perf_counter() - start) * 1000),
                                 provider_id=self.id, model_id=model or "", is_error=True,

@@ -16,6 +16,10 @@ Metric definitions (binary relevance, macro average over queries):
 ``precision@k`` = relevant documents in the top k / k;
 ``ndcg@k`` = sum(1/log2(rank+1) for relevant ranks <= k) / ideal DCG;
 ``mrr`` = 1 / rank of the first relevant document (whole ranking).
+
+Charts: :func:`precision_recall_points` gives the precision-recall curve traced by growing the
+cut-off K, and :func:`similarity_histogram` the distribution of every query's top-1 cosine score,
+split by whether that top-1 document is relevant (well-separated peaks mean a usable threshold).
 """
 
 from __future__ import annotations
@@ -48,9 +52,10 @@ from noelle.providers.base import Modality, NodeRequest
 DEFAULT_K_VALUES = (1, 3, 5, 10)
 DEFAULT_CURVE_KS = (1, 2, 3, 5, 10, 20, 50, 100)
 PER_QUERY_DETAIL = 50  # queries whose ranks/top hits are kept in the report
+SIMILARITY_BINS = 40  # top-1 cosine histogram bins over [-1, 1]
 
 __all__ = ["DocumentItem", "QueryItem", "EmbeddingBenchmarkResult", "EmbeddingLabReport", "EmbeddingEvaluationLab",
-           "retrieval_metrics"]
+           "retrieval_metrics", "precision_recall_points", "similarity_histogram"]
 
 
 @dataclass
@@ -83,6 +88,8 @@ class EmbeddingBenchmarkResult:
     per_query: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
     label: str = ""
+    pr_curve: list[dict[str, float]] = field(default_factory=list)
+    similarity: dict[str, Any] = field(default_factory=dict)
 
     @property
     def name(self) -> str:
@@ -104,6 +111,7 @@ class EmbeddingBenchmarkResult:
                 "throughput_items_s": self.throughput_items_s, "wall_time_s": round(self.wall_time_s, 3),
                 "total_cost_usd": self.total_cost_usd, "cost_known": self.cost_known, "vram_mb": self.vram_mb,
                 "energy_wh": round(self.energy_wh, 6), "power_source": self.power_source,
+                "pr_curve": [dict(point) for point in self.pr_curve], "similarity": dict(self.similarity),
                 "per_query": self.per_query}
 
 
@@ -149,6 +157,28 @@ class EmbeddingLabReport:
                       md_table(["Model"] + [f"@{k}" for k in curve_ks],
                                [[r.name] + [stats.fmt_pct(r.recall_curve.get(k)) for k in curve_ks]
                                 for r in self.results if not r.error]), ""]
+        pr_ks = sorted({int(p["k"]) for r in self.results if not r.error for p in r.pr_curve})
+        if pr_ks:
+            def point(result: EmbeddingBenchmarkResult, k: int) -> str:
+                found = next((p for p in result.pr_curve if int(p["k"]) == k), None)
+                if found is None:
+                    return "—"
+                return f"P {stats.fmt_pct(found['precision'])} · R {stats.fmt_pct(found['recall'])}"
+
+            lines += ["## Precision–recall by cut-off K", "",
+                      md_table(["Model"] + [f"@{k}" for k in pr_ks],
+                               [[r.name] + [point(r, k) for k in pr_ks] for r in self.results if not r.error]), ""]
+        similar = [r for r in self.results if not r.error and r.similarity]
+        if similar:
+            def score(value: Any) -> str:
+                return "—" if value is None else f"{value:.4f}"
+
+            lines += ["## Top-1 cosine similarity", "",
+                      "Each query's best-scoring document, split by whether it is relevant.", "",
+                      md_table(["Model", "Top-1 relevant", "Mean score", "Top-1 not relevant", "Mean score"],
+                               [[r.name, r.similarity.get("relevant_count", 0),
+                                 score(r.similarity.get("relevant_mean")), r.similarity.get("non_relevant_count", 0),
+                                 score(r.similarity.get("non_relevant_mean"))] for r in similar]), ""]
         return "\n".join(lines) + "\n"
 
 
@@ -181,6 +211,51 @@ def retrieval_metrics(ranks_per_query: Sequence[Sequence[int]], k_values: Iterab
 
     return {"recall": avg(recall), "hit_rate": avg(hit), "precision": avg(precision), "ndcg": avg(ndcg),
             "mrr": round(rr / n, 6)}
+
+
+def precision_recall_points(ranks_per_query: Sequence[Sequence[int]],
+                            k_values: Iterable[int]) -> list[dict[str, float]]:
+    """Points of the precision-recall curve traced by growing the cut-off: ``{k, recall, precision}`` per K.
+
+    Recall and precision are the macro averages of :func:`retrieval_metrics` at each K, so recall never
+    decreases as K grows while precision usually falls.
+    """
+    metrics = retrieval_metrics(ranks_per_query, k_values)
+    return [{"k": k, "recall": round(metrics["recall"][k], 4), "precision": round(metrics["precision"][k], 4)}
+            for k in sorted(metrics["recall"])]
+
+
+def similarity_histogram(relevant: Iterable[float], non_relevant: Iterable[float], *, bins: int = SIMILARITY_BINS,
+                         low: float = -1.0, high: float = 1.0) -> dict[str, Any]:
+    """Counts of two score samples over the same ``bins`` equal-width bins of ``[low, high]``.
+
+    Values outside the range land in the first/last bin and NaN values are ignored. Returns the bin
+    ``edges`` (``bins + 1`` values), the counts of each sample, and each sample's size and mean.
+    """
+    bins = max(1, int(bins))
+    if not high > low:
+        raise ValueError("high must be greater than low")
+    width = (high - low) / bins
+
+    def count(values: Iterable[float]) -> tuple[list[int], list[float]]:
+        counts = [0] * bins
+        kept: list[float] = []
+        for raw in values:
+            value = float(raw)
+            if math.isnan(value):
+                continue
+            kept.append(value)
+            index = int((min(max(value, low), high) - low) / width)
+            counts[min(index, bins - 1)] += 1
+        return counts, kept
+
+    rel_counts, rel = count(relevant)
+    other_counts, other = count(non_relevant)
+    return {"edges": [round(low + width * i, 6) for i in range(bins + 1)],
+            "relevant": rel_counts, "non_relevant": other_counts,
+            "relevant_count": len(rel), "non_relevant_count": len(other),
+            "relevant_mean": round(sum(rel) / len(rel), 6) if rel else None,
+            "non_relevant_mean": round(sum(other) / len(other), 6) if other else None}
 
 
 class EmbeddingEvaluationLab:
@@ -294,6 +369,8 @@ class EmbeddingEvaluationLab:
         index_of = {doc.doc_id: i for i, doc in enumerate(self.documents)}
         all_ranks: list[list[int]] = []
         per_query: list[dict[str, Any]] = []
+        top1_relevant: list[float] = []
+        top1_other: list[float] = []
         block = max(1, self.score_block_elements // max(1, n_docs))
         for start in range(0, n_queries, block):
             check_cancel(cancel)
@@ -307,6 +384,9 @@ class EmbeddingEvaluationLab:
                     value = row[position]
                     ranks.append(1 + int(np.count_nonzero(row > value)) + int(np.count_nonzero(row[:position] == value)))
                 all_ranks.append(ranks)
+                best_index = int(np.argmax(row))  # first maximum: ties go to corpus order, like the ranks
+                (top1_relevant if self.documents[best_index].doc_id in query.relevant_doc_ids
+                 else top1_other).append(float(row[best_index]))
                 if len(per_query) < PER_QUERY_DETAIL:
                     top = min(3, n_docs)
                     best = np.argpartition(-row, top - 1)[:top] if top < n_docs else np.arange(n_docs)
@@ -316,6 +396,7 @@ class EmbeddingEvaluationLab:
         metrics = retrieval_metrics(all_ranks, set(ks) | set(int(k) for k in curve_ks))
         curve = {k: v for k, v in metrics["recall"].items() if k in set(int(c) for c in curve_ks) and k <= max(
             n_docs, 1)}
+        pr_curve = precision_recall_points(all_ranks, curve.keys() or ks)
         latencies = meter["latencies"]
         total_latency = float(sum(latencies))
         wall = time.perf_counter() - wall0
@@ -350,6 +431,8 @@ class EmbeddingEvaluationLab:
             is_local=is_local(provider),
             wall_time_s=wall,
             per_query=per_query,
+            pr_curve=pr_curve,
+            similarity=similarity_histogram(top1_relevant, top1_other),
         )
 
     def _check_dimension(self, dimension: int) -> None:

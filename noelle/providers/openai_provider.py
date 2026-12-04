@@ -41,6 +41,14 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
     id: str = "openai"
     name: str = "OpenAI Direct API"
     is_local: bool = False
+    #: Workflow node parameters honoured through ``execute`` (see ``noelle.workflow.nodes``).
+    node_parameter_support: dict[str, frozenset[str]] = {
+        "llm": frozenset({"top_p", "stream"}),
+        "vision": frozenset({"top_p"}),
+        "embedding": frozenset(),
+        "stt": frozenset({"timestamps", "temperature_fallback"}),
+        "tts": frozenset({"rate"}),
+    }
 
     def __init__(self, api_key: str | None = None, base_url: str = OPENAI_BASE_URL,
                  client: httpx.Client | None = None) -> None:
@@ -172,6 +180,9 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
             "temperature": req.temperature,
             "max_tokens": req.max_tokens,
         }
+        top_p = (req.extra or {}).get("top_p")
+        if isinstance(top_p, (int, float)) and not isinstance(top_p, bool) and 0 < float(top_p) < 1:
+            body["top_p"] = float(top_p)
 
         resp = self._request("POST", f"{self.base_url}/chat/completions", headers=headers, json=body)
         resp.raise_for_status()
@@ -256,9 +267,17 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
             )
 
         files = {"file": (filename, audio_content, "audio/wav")}
-        data_fields = {"model": model}
+        data_fields: dict[str, Any] = {"model": model}
         if req.language:
             data_fields["language"] = req.language
+        extra = req.extra or {}
+        temperature = extra.get("temperature")
+        if isinstance(temperature, (int, float)) and not isinstance(temperature, bool):
+            data_fields["temperature"] = str(float(temperature))
+        if extra.get("timestamps") and model == "whisper-1":
+            # Segment timestamps need the verbose JSON format (whisper-1 only).
+            data_fields["response_format"] = "verbose_json"
+            data_fields["timestamp_granularities[]"] = "segment"
 
         resp = self._request("POST", f"{self.base_url}/audio/transcriptions", headers=headers,
                              files=files, data=data_fields)
@@ -291,12 +310,17 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
         }
-        body = {
+        extra = req.extra or {}
+        body: dict[str, Any] = {
             "model": model,
             "input": req.prompt,
             "voice": req.voice or "alloy",
-            "response_format": "mp3",
+            # WAV (24 kHz PCM) when the node resamples to a chosen rate; MP3 otherwise.
+            "response_format": "wav" if extra.get("sample_rate") else "mp3",
         }
+        rate = extra.get("rate")
+        if isinstance(rate, (int, float)) and not isinstance(rate, bool) and 0.25 <= float(rate) <= 4.0:
+            body["speed"] = float(rate)
 
         resp = self._request("POST", f"{self.base_url}/audio/speech", headers=headers, json=body)
         resp.raise_for_status()

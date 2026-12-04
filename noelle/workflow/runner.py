@@ -16,6 +16,10 @@ Cloud egress is gated twice:
 
 ``node_callback(node_id, status)`` reports progress with the statuses ``awaiting_consent``,
 ``running``, ``done``, ``error`` and ``denied``.
+
+Before the first node runs, every provider-backed node is checked against the capability
+matrix (:mod:`noelle.providers.discovery`); a provider or model that cannot serve the node's
+modality stops the run with ``INCOMPATIBLE_PROVIDER`` and nothing is dispatched.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ ERROR_INVALID_GRAPH = "INVALID_GRAPH"
 ERROR_NODE_FAILED = "NODE_FAILED"
 ERROR_CONSENT_DENIED = "CONSENT_DENIED"
 ERROR_LOCAL_ONLY_NODE = "LOCAL_ONLY_NODE"
+ERROR_INCOMPATIBLE_PROVIDER = "INCOMPATIBLE_PROVIDER"
 
 
 class PrivacyViolationError(RuntimeError):
@@ -165,6 +170,25 @@ class WorkflowRunner:
                 total_tokens=0,
                 error_message=message,
                 error_code=ERROR_INVALID_GRAPH,
+            )
+        # A node whose provider/model cannot serve its modality is refused before anything is
+        # dispatched (PRD §3). Only the cached/static capability matrix is read: no network.
+        incompatible = graph.compatibility_issues()
+        if incompatible:
+            details = "; ".join(f"'{node.title}' ({node.id}): {result.reason}" for node, result in incompatible)
+            message = f"Run refused: incompatible provider. {details} Switch these nodes to a compatible provider."
+            log.error("run refused: %d incompatible node(s)", len(incompatible))
+            for node, _result in incompatible:
+                self._notify(node.id, "error")
+            return WorkflowResult(
+                workflow_id=graph.id,
+                workflow_name=graph.name,
+                is_success=False,
+                total_latency_ms=0.0,
+                total_cost_usd=0.0,
+                total_tokens=0,
+                error_message=message,
+                error_code=ERROR_INCOMPATIBLE_PROVIDER,
             )
         exec_order = graph.topological_sort()
 

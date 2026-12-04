@@ -5,6 +5,11 @@ and hosted cloud APIs with invariant telemetry, privacy guardrails, and decision
 
 Pipelines are edited on a drag-and-drop canvas. Runs execute on a task thread; before each
 cloud node dispatches, the runner waits while the GUI shows the exact payload (PRD §7.2).
+
+Nodes are validated against the live provider capability matrix (PRD §3,
+:mod:`noelle.providers.discovery`), refreshed off the GUI thread at startup and on demand;
+incompatible nodes are flagged and the inspector offers compatible alternatives. The Decision
+Advisor tab draws the cloud vs local break-even chart (PRD §6.2).
 """
 
 from __future__ import annotations
@@ -16,12 +21,14 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
@@ -29,6 +36,8 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -39,26 +48,68 @@ from PySide6.QtWidgets import (
 )
 
 from noelle.app.context import AppContext
-from noelle.app.ui.widgets.common import Banner, Panel, button, label
+from noelle.app.ui.widgets.breakeven_chart import BreakEvenChart
+from noelle.app.ui.widgets.common import Banner, Panel, button, label, widget_alive
 from noelle.app.ui.widgets.payload_inspector import DEFAULT_TIMEOUT_S, PayloadConsentGate, PayloadInspectorDialog
 from noelle.app.ui.widgets.workflow_canvas import WorkflowCanvas
 from noelle.evaluation.generators.tts_generator import generate_tts_suite
-from noelle.providers.registry import list_providers
-from noelle.services.cost_advisor import DecisionAdvisor
+from noelle.providers import discovery
+from noelle.providers.registry import get_provider, list_providers
+from noelle.services.cost_advisor import DAYS, VOLUME, DecisionAdvisor, breakeven_curve
 from noelle.workflow.consent import ConsentDecision, DispatchPreview, describe_provider
 from noelle.workflow.graph import ManifestError, PrivacyMode, WorkflowGraph
-from noelle.workflow.nodes import NODE_TYPE_LABELS, BaseNode, create_node, provider_is_cloud
-from noelle.workflow.runner import ERROR_CONSENT_DENIED, WorkflowResult, WorkflowRunner
+from noelle.workflow.nodes import (
+    NODE_PARAMETER_SPECS,
+    NODE_TYPE_LABELS,
+    BaseNode,
+    ParamSpec,
+    create_node,
+    parameter_notes,
+    provider_is_cloud,
+)
+from noelle.workflow.runner import (
+    ERROR_CONSENT_DENIED,
+    ERROR_INCOMPATIBLE_PROVIDER,
+    WorkflowResult,
+    WorkflowRunner,
+)
 
 log = logging.getLogger("noelle.ui")
 
 MANIFEST_FILTER = "Workflow files (*.json *.yaml *.yml);;JSON (*.json);;YAML (*.yaml *.yml)"
+# Registry model families listed in the model picker for the on-device engine.
+_LOCAL_FAMILIES = {"llm": "text", "vision": "vision", "embedding": "embedding", "stt": "asr", "tts": "tts"}
+_ON_DEVICE_PROVIDER = "local"
 
 
 class _RunSignals(QObject):
     """Carries runner progress from the task thread to the GUI thread (queued)."""
 
     node_status = Signal(str, str)
+
+
+def _apply_vram_limits(ctx: Any, graph: WorkflowGraph, records: dict[str, Any]) -> None:
+    """Set each on-device LLM node's ``vram_context_limit`` for this machine (task thread).
+
+    Recomputed for every run so a value saved on another computer, or one the inspector never
+    computed (the node was not selected), is not used.
+    """
+    from noelle.app.context import summary_from_record
+
+    for node_id, record in records.items():
+        node = graph.nodes.get(node_id)
+        if node is None:
+            continue
+        tokens = None
+        if record is not None:
+            try:
+                tokens = ctx.assess(summary_from_record(record)).context_tokens
+            except Exception:  # noqa: BLE001 - no advisor figure means "no clamp"
+                log.debug("advisor context estimate failed for a workflow node", exc_info=True)
+        if isinstance(tokens, int) and tokens > 0:
+            node.parameters["vram_context_limit"] = tokens
+        else:
+            node.parameters.pop("vram_context_limit", None)
 
 
 class WorkflowPage(QWidget):
@@ -80,6 +131,13 @@ class WorkflowPage(QWidget):
         self._run_banner: Banner | None = None
         self._run_banner_kind = ""
         self._run_banner_message = ""
+        self.param_widgets: dict[str, QWidget] = {}
+        self.alternative_buttons: list[QPushButton] = []
+        self._discovering = False
+        self._vram_timer = QTimer(self)
+        self._vram_timer.setSingleShot(True)
+        self._vram_timer.setInterval(500)
+        self._vram_timer.timeout.connect(self._update_vram_limit)
 
         self._consent_gate = PayloadConsentGate(self)
         self._consent_gate.requested.connect(self._on_consent_requested)
@@ -89,6 +147,9 @@ class WorkflowPage(QWidget):
 
         self._build_ui()
         self._load_template("voice_assistant")
+        self._show_discovery_status(None)
+        if discovery.automatic_refresh_enabled(self.ctx.settings):
+            self.refresh_capabilities(force=False)
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -176,6 +237,10 @@ class WorkflowPage(QWidget):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(page)
 
         self.inspector_banner = Banner("info", "Select a node on the canvas to configure parameters and execution target.")
         layout.addWidget(self.inspector_banner)
@@ -195,10 +260,14 @@ class WorkflowPage(QWidget):
         self.destination_label = label("", "faint", wrap=True, selectable=True)
         form.addRow("Destination:", self.destination_label)
 
-        self.model_edit = QLineEdit()
+        self.model_combo = QComboBox()
+        self.model_combo.setEditable(True)
+        self.model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.model_combo.setToolTip("Pick a discovered model or type any model identifier.")
+        self.model_edit = self.model_combo.lineEdit()
         self.model_edit.setPlaceholderText("Model identifier (e.g. gpt-4o, BAAI/bge-m3)")
         self.model_edit.textChanged.connect(self._on_model_changed)
-        form.addRow("Model ID:", self.model_edit)
+        form.addRow("Model ID:", self.model_combo)
 
         self.prompt_edit = QPlainTextEdit()
         self.prompt_edit.setPlaceholderText("Input prompt, template, or text payload...")
@@ -206,6 +275,33 @@ class WorkflowPage(QWidget):
         form.addRow("Prompt / Content:", self.prompt_edit)
 
         layout.addLayout(form)
+
+        # Capability validation (PRD §3): why the node cannot run here, and one-click alternatives.
+        self.compat_banner = Banner("danger", "")
+        self.compat_banner.setVisible(False)
+        layout.addWidget(self.compat_banner)
+        self.alternatives_host = QWidget()
+        alt_layout = QVBoxLayout(self.alternatives_host)
+        alt_layout.setContentsMargins(0, 0, 0, 0)
+        alt_layout.setSpacing(4)
+        alt_layout.addWidget(label("Compatible alternatives (click to switch):", "strong"))
+        self.alternatives_layout = QVBoxLayout()
+        self.alternatives_layout.setSpacing(4)
+        alt_layout.addLayout(self.alternatives_layout)
+        self.alternatives_host.setVisible(False)
+        layout.addWidget(self.alternatives_host)
+
+        # Node parameters (PRD §4), rebuilt for the selected node's type.
+        self.params_title = label("Parameters", "strong")
+        layout.addWidget(self.params_title)
+        self.params_host = QWidget()
+        self.params_form = QFormLayout(self.params_host)
+        self.params_form.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.params_host)
+        self.param_notes_label = label("", "faint", wrap=True)
+        layout.addWidget(self.param_notes_label)
+        self.vram_label = label("", "faint", wrap=True)
+        layout.addWidget(self.vram_label)
 
         self.local_only_check = QCheckBox("Local only (sensitive): never send this node's data to a cloud provider")
         self.local_only_check.toggled.connect(self._on_local_only_toggled)
@@ -219,9 +315,19 @@ class WorkflowPage(QWidget):
 
         self.inspector_hint = label("", "faint", wrap=True)
         layout.addWidget(self.inspector_hint)
+
+        discovery_row = QHBoxLayout()
+        self.discovery_status = label("", "faint", wrap=True)
+        discovery_row.addWidget(self.discovery_status, 1)
+        self.refresh_providers_btn = button("Refresh providers", "refresh",
+                                            tooltip="Check which providers and models are available now "
+                                                    "(Ollama, and cloud providers that have an API key)")
+        self.refresh_providers_btn.clicked.connect(lambda: self.refresh_capabilities(force=True))
+        discovery_row.addWidget(self.refresh_providers_btn)
+        layout.addLayout(discovery_row)
         layout.addStretch(1)
         self._set_inspector_enabled(False)
-        return page
+        return scroll
 
     # ---------------------------------------------------------------- Results & Telemetry
     def _build_telemetry_tab(self) -> QWidget:
@@ -290,11 +396,32 @@ class WorkflowPage(QWidget):
         self.decision_banner = Banner("info", "Calculating...")
         layout.addWidget(self.decision_banner)
 
+        # Break-even chart (PRD §6.2) next to the comparison table
+        chart_row = QHBoxLayout()
+        chart_row.addWidget(label("Break-even view:", "faint"))
+        self.breakeven_mode = QComboBox()
+        self.breakeven_mode.addItem("Monthly cost by query volume", VOLUME)
+        self.breakeven_mode.addItem("Cumulative cost over days", DAYS)
+        self.breakeven_mode.currentIndexChanged.connect(self._recalculate_decision)
+        chart_row.addWidget(self.breakeven_mode)
+        chart_row.addStretch(1)
+        layout.addLayout(chart_row)
+        self.breakeven_chart = BreakEvenChart()
+        self.breakeven_summary = label("", "muted", wrap=True)
+
         # Comparison Table
         self.decision_table = QTableWidget(7, 3)
         self.decision_table.setHorizontalHeaderLabels(["Metric Dimension", "Cloud API (OpenAI)", "Local Workstation (RTX 4090)"])
         self.decision_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(self.decision_table, 1)
+        results = QSplitter(Qt.Orientation.Vertical)
+        chart_box = QWidget()
+        chart_layout = QVBoxLayout(chart_box)
+        chart_layout.setContentsMargins(0, 0, 0, 0)
+        chart_layout.addWidget(self.breakeven_chart, 1)
+        chart_layout.addWidget(self.breakeven_summary)
+        results.addWidget(chart_box)
+        results.addWidget(self.decision_table)
+        layout.addWidget(results, 1)
 
         self._recalculate_decision()
         return page
@@ -447,8 +574,8 @@ class WorkflowPage(QWidget):
 
     # ---------------------------------------------------------------- Inspector
     def _set_inspector_enabled(self, enabled: bool) -> None:
-        for widget in (self.node_title_edit, self.provider_combo, self.model_edit, self.prompt_edit,
-                       self.local_only_check, self.approve_check):
+        for widget in (self.node_title_edit, self.provider_combo, self.model_combo, self.prompt_edit,
+                       self.local_only_check, self.approve_check, self.params_host):
             widget.setEnabled(enabled)
 
     def _selected_node(self) -> BaseNode | None:
@@ -467,6 +594,7 @@ class WorkflowPage(QWidget):
                 self.node_kind_label.setText("—")
                 self.node_title_edit.clear()
                 self.provider_combo.clear()
+                self.model_combo.clear()
                 self.model_edit.clear()
                 self.prompt_edit.clear()
                 self.local_only_check.setChecked(False)
@@ -474,17 +602,25 @@ class WorkflowPage(QWidget):
                 self.destination_label.setText("")
                 self.inspector_banner.set_text("Select a node on the canvas to configure parameters and "
                                                "execution target.")
+                self._build_param_controls(None)
+                self._update_compatibility(None)
+                self.vram_label.setText("")
                 return
             self.inspector_banner.set_text(html.escape(f"Editing “{node.title}”. Changes apply immediately."))
             self.node_kind_label.setText(f"{NODE_TYPE_LABELS.get(node.node_type, node.node_type)} · {node.id}")
             self.node_title_edit.setText(node.title)
             self._fill_provider_combo(node)
-            self.model_edit.setText(node.model_id)
+            self._fill_model_combo(node)
             self.prompt_edit.setPlainText(self._prompt_text(node))
             self.local_only_check.setChecked(node.local_only)
             self._update_cloud_controls(node)
+            self._build_param_controls(node)
+            self._update_compatibility(node)
+            self._show_vram_limit(node)
         finally:
             self._populating = False
+        if node is not None:
+            self._vram_timer.start()
 
     def _fill_provider_combo(self, node: BaseNode) -> None:
         combo = self.provider_combo
@@ -538,9 +674,14 @@ class WorkflowPage(QWidget):
             if not ok:
                 self.provider_combo.setCurrentIndex(self.provider_combo.findData(node.provider_id))
             self._update_cloud_controls(node)
+            self._fill_model_combo(node)
+            self._update_compatibility(node)
+            self._update_param_notes(node)
+            self._show_vram_limit(node)
         finally:
             self._populating = False
         self.inspector_hint.setText(reason if not ok else "")
+        self._vram_timer.start()
 
     def _on_model_changed(self, text: str) -> None:
         node = self._selected_node()
@@ -548,6 +689,268 @@ class WorkflowPage(QWidget):
             return
         node.model_id = text
         self.canvas.refresh_node(node.id)
+        self._update_compatibility(node)
+        self._vram_timer.start()
+
+    # ---------------------------------------------------------------- Model picker
+    def _discovered_models(self, node: BaseNode) -> list[str]:
+        """Models for the node's provider and modality: live discovery, then the local registry."""
+        modality = node.modality
+        models = self.canvas.capability_matrix().models(node.provider_id, modality) if modality else []
+        if node.provider_id == _ON_DEVICE_PROVIDER and modality in _LOCAL_FAMILIES:
+            try:
+                for record in self.ctx.registry.list_models(family=_LOCAL_FAMILIES[modality]):
+                    if record.repo_id not in models:
+                        models.append(record.repo_id)
+            except Exception:  # noqa: BLE001 - an unreadable registry just means "no suggestions"
+                log.debug("could not list local models for the picker", exc_info=True)
+        return models
+
+    def _fill_model_combo(self, node: BaseNode) -> None:
+        combo = self.model_combo
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            for model_id in self._discovered_models(node):
+                combo.addItem(model_id, model_id)
+            combo.setEditText(node.model_id)
+        finally:
+            combo.blockSignals(False)
+        if self.model_edit.text() != node.model_id:
+            self.model_edit.setText(node.model_id)
+
+    # ---------------------------------------------------------------- Capability validation
+    def _update_compatibility(self, node: BaseNode | None) -> None:
+        """Show why the node cannot run on its provider and offer one-click alternatives."""
+        for widget in self.alternative_buttons:
+            self.alternatives_layout.removeWidget(widget)
+            widget.deleteLater()
+        self.alternative_buttons = []
+        result = self.canvas.compatibility(node) if node is not None else None
+        if node is None or result is None or result.severity == "ok":
+            self.compat_banner.setVisible(False)
+            self.alternatives_host.setVisible(False)
+            return
+        self.compat_banner.setProperty("banner", "danger" if result.blocking else "warning")
+        self.compat_banner.style().unpolish(self.compat_banner)
+        self.compat_banner.style().polish(self.compat_banner)
+        title = "This provider cannot run this node." if result.blocking else "Check this node's model."
+        self.compat_banner.set_text(f"<b>{html.escape(title)}</b> {html.escape(result.reason)}")
+        self.compat_banner.setVisible(True)
+        options = self.canvas.alternatives(node) if result.blocking else []
+        for option in options:
+            widget = button(f"Use {option.label()}", tooltip="Switch this node to this provider")
+            widget.clicked.connect(lambda _checked=False, o=option: self._apply_alternative(o))
+            self.alternatives_layout.addWidget(widget)
+            self.alternative_buttons.append(widget)
+        self.alternatives_host.setVisible(bool(options))
+
+    def _apply_alternative(self, option: Any) -> None:
+        node = self._selected_node()
+        if node is None:
+            return
+        ok, reason = self.canvas.set_node_target(node.id, option.provider_id, option.model_id or None)
+        self._on_node_selected(node.id)
+        if ok:
+            self.inspector_hint.setText(f"Switched to {option.provider_name}.")
+        else:
+            self.inspector_hint.setText(reason)
+
+    def compatibility_problems(self, graph: WorkflowGraph | None = None) -> list[str]:
+        """User-facing reasons why nodes of ``graph`` cannot run (same check as the runner)."""
+        target = graph or self.graph
+        return [f"'{node.title}': {result.reason}"
+                for node, result in target.compatibility_issues(self.canvas.capability_matrix())]
+
+    # ---------------------------------------------------------------- Node parameters
+    def _build_param_controls(self, node: BaseNode | None) -> None:
+        while self.params_form.rowCount():
+            self.params_form.removeRow(0)
+        self.param_widgets = {}
+        specs = NODE_PARAMETER_SPECS.get(node.node_type, ()) if node is not None else ()
+        self.params_title.setVisible(bool(specs))
+        self.params_host.setVisible(bool(specs))
+        for spec in specs:
+            widget = self._param_widget(spec, node.parameters.get(spec.key, spec.default))
+            if spec.tooltip:
+                widget.setToolTip(spec.tooltip)
+            self.param_widgets[spec.key] = widget
+            self.params_form.addRow(f"{spec.label}:", widget)
+        self._update_param_notes(node)
+
+    def _param_widget(self, spec: ParamSpec, value: Any) -> QWidget:
+        key = spec.key
+        if spec.kind == "bool":
+            widget = QCheckBox()
+            widget.setChecked(bool(value) if not isinstance(value, str) else value.lower() in ("1", "true", "yes", "on"))
+            widget.toggled.connect(lambda checked, k=key: self._on_param_changed(k, bool(checked)))
+            return widget
+        if spec.kind == "choice":
+            widget = QComboBox()
+            for text, data in spec.choices:
+                widget.addItem(text, data)
+            index = next((i for i, (_t, data) in enumerate(spec.choices) if data == value), -1)
+            widget.setCurrentIndex(index if index >= 0 else 0)
+            widget.currentIndexChanged.connect(
+                lambda index, k=key, w=widget: self._on_param_changed(k, w.itemData(index)))
+            return widget
+        if spec.kind == "int":
+            widget = QSpinBox()
+            widget.setRange(int(spec.minimum if spec.minimum is not None else 0),
+                            int(spec.maximum if spec.maximum is not None else 1_000_000))
+            widget.setSingleStep(int(spec.step or 1))
+            if spec.suffix:
+                widget.setSuffix(spec.suffix)
+            try:
+                widget.setValue(int(float(value)))
+            except (TypeError, ValueError):
+                widget.setValue(int(spec.default or 0))
+            widget.valueChanged.connect(lambda number, k=key: self._on_param_changed(k, int(number)))
+            return widget
+        if spec.kind == "float":
+            widget = QDoubleSpinBox()
+            widget.setDecimals(2)
+            widget.setRange(float(spec.minimum if spec.minimum is not None else 0.0),
+                            float(spec.maximum if spec.maximum is not None else 1_000.0))
+            widget.setSingleStep(float(spec.step or 0.1))
+            if spec.suffix:
+                widget.setSuffix(spec.suffix)
+            try:
+                widget.setValue(float(value))
+            except (TypeError, ValueError):
+                widget.setValue(float(spec.default or 0.0))
+            widget.valueChanged.connect(lambda number, k=key: self._on_param_changed(k, float(number)))
+            return widget
+        widget = QLineEdit()
+        widget.setText("" if value is None else str(value))
+        widget.textChanged.connect(lambda text, k=key: self._on_param_changed(k, text))
+        return widget
+
+    def _on_param_changed(self, key: str, value: Any) -> None:
+        node = self._selected_node()
+        if self._populating or node is None:
+            return
+        node.parameters[key] = value
+        self._update_param_notes(node)
+        if key in ("context_limit", "max_tokens"):
+            self._show_vram_limit(node)
+
+    def _update_param_notes(self, node: BaseNode | None) -> None:
+        notes: list[str] = []
+        if node is not None:
+            provider = get_provider(node.provider_id)
+            if provider is not None:
+                try:
+                    notes = parameter_notes(node, provider)
+                except Exception:  # noqa: BLE001 - notes are advisory
+                    notes = []
+        self.param_notes_label.setText("\n".join(notes))
+
+    # ---------------------------------------------------------------- Local context clamp (VRAM)
+    def _show_vram_limit(self, node: BaseNode) -> None:
+        limit = node.parameters.get("vram_context_limit") if node.node_type == "llm" else None
+        if limit and not node.is_cloud:
+            self.vram_label.setText(f"On this device the context is clamped to {int(limit):,} tokens "
+                                    "(what fits in memory, from the advisor).")
+        else:
+            self.vram_label.setText("")
+
+    def _local_llm_records(self, graph: WorkflowGraph) -> dict[str, Any]:
+        """Registry records of the models used by on-device LLM nodes (``None`` when not downloaded)."""
+        records: dict[str, Any] = {}
+        for node in graph.nodes.values():
+            if node.node_type != "llm" or node.provider_id != _ON_DEVICE_PROVIDER or not node.model_id:
+                continue
+            try:
+                records[node.id] = self.ctx.registry.get_model(node.model_id)
+            except Exception:  # noqa: BLE001 - an unreadable registry just means "no clamp"
+                records[node.id] = None
+        return records
+
+    def _update_vram_limit(self) -> None:
+        """Ask the advisor (off the GUI thread) how much context fits for a local LLM node's model."""
+        node = self._selected_node()
+        if node is None or node.node_type != "llm" or node.provider_id != _ON_DEVICE_PROVIDER or not node.model_id:
+            return
+        try:
+            record = self.ctx.registry.get_model(node.model_id)
+        except Exception:  # noqa: BLE001
+            record = None
+        if record is None:
+            if node.parameters.pop("vram_context_limit", None) is not None:
+                self._show_vram_limit(node)
+            return
+        from noelle.app.context import summary_from_record
+        from noelle.app.services.task_runner import runner
+
+        node_id, model_id, ctx = node.id, node.model_id, self.ctx
+
+        def work() -> int | None:
+            return ctx.assess(summary_from_record(record)).context_tokens
+
+        def done(tokens: Any) -> None:
+            if not widget_alive(self):
+                return
+            target = self.graph.nodes.get(node_id)
+            if target is None or target.model_id != model_id:
+                return
+            if isinstance(tokens, int) and tokens > 0:
+                target.parameters["vram_context_limit"] = tokens
+            else:
+                target.parameters.pop("vram_context_limit", None)
+            if self._selected_node_id == node_id:
+                self._show_vram_limit(target)
+
+        runner().submit(work, on_result=done, on_error=lambda _message: None)
+
+    # ---------------------------------------------------------------- Provider discovery
+    def refresh_capabilities(self, *, force: bool = True) -> bool:
+        """Rebuild the capability matrix on a task thread (``force``: ignore the cache TTL)."""
+        if self._discovering:
+            return False
+        from noelle.app.services.task_runner import runner
+
+        self._discovering = True
+        self.refresh_providers_btn.setEnabled(False)
+        self.discovery_status.setText("Checking providers…")
+        facts = getattr(getattr(self.ctx, "runtime", None), "runtime_caps", None) or None
+        service = discovery.service()
+
+        def work() -> Any:
+            return service.refresh(force=force, runtime_facts=facts)
+
+        runner().submit(work, on_result=self._on_capabilities, on_error=self._on_capabilities_failed)
+        return True
+
+    def _on_capabilities(self, matrix: Any) -> None:
+        if not widget_alive(self):
+            return
+        self._discovering = False
+        self.refresh_providers_btn.setEnabled(True)
+        self.canvas.set_capability_matrix(None)  # follow the refreshed discovery
+        self._show_discovery_status(matrix)
+        if self._selected_node_id:
+            self._on_node_selected(self._selected_node_id)
+
+    def _on_capabilities_failed(self, message: str) -> None:
+        if not widget_alive(self):
+            return
+        self._discovering = False
+        self.refresh_providers_btn.setEnabled(True)
+        self.discovery_status.setText(f"Provider check failed: {message}")
+
+    def _show_discovery_status(self, matrix: Any) -> None:
+        matrix = matrix or self.canvas.capability_matrix()
+        live = [e for e in matrix.providers.values() if e.live]
+        if not matrix.created_at:
+            self.discovery_status.setText("Provider capabilities: built-in table (not checked yet).")
+            return
+        parts = [f"{e.name}: {len(e.models)} models" for e in live]
+        ollama = matrix.entry("ollama")
+        if ollama is not None and ollama.status == "unavailable":
+            parts.append("Ollama is not running")
+        self.discovery_status.setText("Providers checked. " + ("; ".join(parts) if parts else
+                                                              "No live model lists (no keys or servers)."))
 
     _PROMPT_PARAMETERS = {"input": "value", "tts": "text", "embedding": "text", "rag": "query"}
 
@@ -622,6 +1025,15 @@ class WorkflowPage(QWidget):
             return
         graph = self.graph
         consent = False
+        # Capability check first: never ask for cloud consent for a run the runner would refuse.
+        problems = self.compatibility_problems(graph)
+        if problems:
+            message = "Run refused: incompatible provider. " + " ".join(problems)
+            self._show_run_banner("danger", message)
+            for node_id in self.canvas.incompatible_nodes():
+                self.canvas.set_node_status(node_id, "error")
+            self.ctx.toast("Some nodes cannot run on their provider.", "error")
+            return
         # Pre-dispatch Privacy Check (Local-Only graphs with cloud nodes are refused by the runner)
         if graph.privacy_mode in (PrivacyMode.HYBRID, PrivacyMode.CLOUD_ONLY) and graph.has_cloud_nodes():
             if not self._confirm_cloud_run(graph):
@@ -643,9 +1055,12 @@ class WorkflowPage(QWidget):
         self._show_run_banner("info", "Running workflow…")
         gate = self._consent_gate
         signals = self._run_signals
+        records = self._local_llm_records(snapshot)
+        ctx = self.ctx
 
         def work() -> WorkflowResult:
             # Executes on a worker thread: progress and consent go through queued Qt signals.
+            _apply_vram_limits(ctx, snapshot, records)
             run = WorkflowRunner(node_callback=signals.node_status.emit, consent_callback=gate.decide)
             return run.execute(snapshot, consent_given=consent)
 
@@ -656,6 +1071,8 @@ class WorkflowPage(QWidget):
         self._finish_run()
         self._show_telemetry(res, graph)
         if not res.is_success:
+            if res.error_code == ERROR_INCOMPATIBLE_PROVIDER:
+                self.canvas.refresh_node()
             kind = "warning" if res.error_code == ERROR_CONSENT_DENIED else "danger"
             message = res.error_message or "Execution failed."
             self._show_run_banner(kind, message)
@@ -774,6 +1191,11 @@ class WorkflowPage(QWidget):
             self.decision_table.setItem(r_idx, 0, QTableWidgetItem(dimension))
             self.decision_table.setItem(r_idx, 1, QTableWidgetItem(cloud_val))
             self.decision_table.setItem(r_idx, 2, QTableWidgetItem(local_val))
+
+        mode = self.breakeven_mode.currentData() or VOLUME
+        curve = breakeven_curve(self._advisor, queries, in_toks, out_toks, mode=mode)
+        self.breakeven_chart.set_curve(curve)
+        self.breakeven_summary.setText(self.breakeven_chart.summary_text())
 
     def _generate_tts_suite(self) -> None:
         suite = generate_tts_suite(count=10)

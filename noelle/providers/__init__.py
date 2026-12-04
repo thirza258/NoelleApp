@@ -1,7 +1,7 @@
 """Noelle AI Providers package.
 
 Provides unified abstractions and adapters for local models (Hugging Face,
-llama.cpp, Whisper) and cloud APIs (OpenAI, OpenRouter, Anthropic, Google Gemini).
+llama.cpp, Whisper, a local Ollama server) and cloud APIs (OpenAI, OpenRouter, Anthropic, Google Gemini).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from noelle.providers.credentials import delete_api_key, get_api_key, has_api_ke
 from noelle.providers.gemini_provider import GeminiProvider
 from noelle.providers.hybrid import CloudProvider, HybridProvider, hybrid_from_settings
 from noelle.providers.local_provider import LocalProvider
+from noelle.providers.ollama_provider import OllamaProvider
 from noelle.providers.openai_provider import OpenAIProvider
 from noelle.providers.openrouter_provider import OpenRouterProvider
 from noelle.providers.pricing import calculate_cost, known_cost, lookup_price, published_price
@@ -49,6 +50,7 @@ __all__ = [
     "delete_api_key",
     "has_api_key",
     "LocalProvider",
+    "OllamaProvider",
     "CloudProvider",
     "HybridProvider",
     "hybrid_from_settings",

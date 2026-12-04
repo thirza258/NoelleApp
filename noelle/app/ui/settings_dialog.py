@@ -152,12 +152,80 @@ class SettingsDialog(QDialog):
             self.key_inputs[provider_id] = field
             self.key_status[provider_id] = status
             self.key_buttons[provider_id] = {"save": save, "remove": remove, "test": test}
+        self._ollama_section(layout)
         self.openai_token, self.openai_status = self.key_inputs["openai"], self.key_status["openai"]
         self.openrouter_token, self.openrouter_status = self.key_inputs["openrouter"], self.key_status["openrouter"]
         self.anthropic_token, self.anthropic_status = self.key_inputs["anthropic"], self.key_status["anthropic"]
         self.gemini_token, self.gemini_status = self.key_inputs["gemini"], self.key_status["gemini"]
         layout.addStretch(1)
         return page
+
+    # ---------------------------------------------------------------- Ollama (local server)
+    def _ollama_section(self, layout: QVBoxLayout) -> None:
+        from noelle.providers.ollama_provider import DEFAULT_BASE_URL, configured_base_url
+
+        layout.addSpacing(10)
+        layout.addWidget(label("Ollama (local server)", "strong"))
+        layout.addWidget(label("Use models served by Ollama on this computer or on your local network. Addresses "
+                               "on the internet are not allowed. A server on another computer counts as sending "
+                               "data off this device.", "faint", wrap=True))
+        row = QHBoxLayout()
+        self.ollama_url = QLineEdit()
+        self.ollama_url.setPlaceholderText(DEFAULT_BASE_URL)
+        self.ollama_url.setText(configured_base_url(self.ctx.settings))
+        row.addWidget(self.ollama_url, 1)
+        self.ollama_test = button("Test", "plug", tooltip="Check that Ollama is running at this address and count "
+                                                          "its models")
+        self.ollama_test.clicked.connect(self._test_ollama)
+        row.addWidget(self.ollama_test)
+        layout.addLayout(row)
+        self.ollama_status = label("Not checked yet.", "faint")
+        layout.addWidget(self.ollama_status)
+
+    def _test_ollama(self) -> None:
+        """Probe the Ollama server off the GUI thread; the result goes to the status line."""
+        from noelle.providers.ollama_provider import (
+            DEFAULT_BASE_URL,
+            OllamaProvider,
+            is_loopback_url,
+            normalize_base_url,
+        )
+        from noelle.providers.provider import ProviderError
+
+        url = self.ollama_url.text().strip() or DEFAULT_BASE_URL
+        try:
+            url = normalize_base_url(url)
+        except ProviderError as exc:
+            self.ollama_status.setText("✕ " + exc.info.message)
+            return
+        if not is_loopback_url(url) and self._local_only_active():
+            self.ollama_status.setText("○ Local-only mode is on; a server on another computer cannot be tested.")
+            return
+        provider = OllamaProvider(base_url=url, local_only=self._local_only_active)
+        self.ollama_test.setEnabled(False)
+        self.ollama_status.setText("… Checking Ollama")
+
+        def done(result: Any) -> None:
+            ok, message = result
+            self.ollama_status.setText(("● " if ok else "✕ ") + str(message))
+            self.ollama_test.setEnabled(True)
+
+        def failed(message: str) -> None:
+            self.ollama_status.setText("✕ " + str(message))
+            self.ollama_test.setEnabled(True)
+
+        runner().submit(provider.test_connection, on_result=done, on_error=failed)
+
+    def _ollama_url_to_save(self) -> str | None:
+        """The validated address to store, or ``None`` after telling the user why it is invalid."""
+        from noelle.providers.ollama_provider import DEFAULT_BASE_URL, normalize_base_url
+        from noelle.providers.provider import ProviderError
+
+        try:
+            return normalize_base_url(self.ollama_url.text().strip() or DEFAULT_BASE_URL)
+        except ProviderError as exc:
+            QMessageBox.warning(self, "Ollama address not saved", exc.info.message)
+            return None
 
     @staticmethod
     def _key_status_text(provider_id: str, connected: str = "● Connected") -> str:
@@ -668,8 +736,12 @@ class SettingsDialog(QDialog):
             except Exception as exc:
                 QMessageBox.warning(self, "Token not saved", f"The credential store refused the token: {exc}")
                 return
+        ollama_url = self._ollama_url_to_save()
+        if ollama_url is None:
+            return
         s = self.ctx.settings
         s.update({
+            "ollama.base_url": ollama_url,
             "runtime.device": self.device.currentData(),
             "runtime.memory_budget_gb": self.budget.value() or None,
             "runtime.safety_headroom": self.headroom.value() / 100,

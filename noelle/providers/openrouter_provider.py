@@ -36,6 +36,11 @@ class OpenRouterProvider(AIProvider, AsyncProviderMixin):
     id: str = "openrouter"
     name: str = "OpenRouter Gateway"
     is_local: bool = False
+    #: Workflow node parameters honoured through ``execute`` (see ``noelle.workflow.nodes``).
+    node_parameter_support: dict[str, frozenset[str]] = {
+        "llm": frozenset({"top_p", "stream"}),
+        "vision": frozenset({"top_p"}),
+    }
 
     def __init__(self, api_key: str | None = None, base_url: str = OPENROUTER_BASE_URL,
                  client: httpx.Client | None = None) -> None:
@@ -132,12 +137,15 @@ class OpenRouterProvider(AIProvider, AsyncProviderMixin):
             "X-Title": "Noelle AI Studio",
             "Content-Type": "application/json",
         }
-        body = {
+        body: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
         }
+        top_p = (request.extra or {}).get("top_p")
+        if isinstance(top_p, (int, float)) and not isinstance(top_p, bool) and 0 < float(top_p) < 1:
+            body["top_p"] = float(top_p)
 
         try:
             resp = self._request("POST", f"{self.base_url}/chat/completions", headers=headers, json=body)
@@ -214,9 +222,11 @@ class OpenRouterProvider(AIProvider, AsyncProviderMixin):
     def stream_chat(self, messages: list[dict[str, Any]], *, model: str | None = None,
                     **params: Any) -> Iterator[str]:
         key = self._require_key()
-        body = {"model": model or "deepseek/deepseek-chat", "messages": messages,
-                "temperature": float(params.get("temperature", 0.7)),
-                "max_tokens": int(params.get("max_tokens", 1024)), "stream": True}
+        body: dict[str, Any] = {"model": model or "deepseek/deepseek-chat", "messages": messages,
+                                "temperature": float(params.get("temperature", 0.7)),
+                                "max_tokens": int(params.get("max_tokens", 1024)), "stream": True}
+        if isinstance(params.get("top_p"), (int, float)) and 0 < float(params["top_p"]) < 1:
+            body["top_p"] = float(params["top_p"])
         with httpx.Client(timeout=DEFAULT_TIMEOUT, follow_redirects=True) as client:
             with client.stream("POST", f"{self.base_url}/chat/completions", headers=self._headers(key),
                                json=body) as response:

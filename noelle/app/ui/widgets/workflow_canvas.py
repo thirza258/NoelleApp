@@ -7,6 +7,9 @@
   destination host. In Local-Only mode, or for nodes marked *Local only*, cloud targets are
   shown as blocked and cannot be chosen.
 * Run status (awaiting approval / running / done / error / denied) colours each node.
+* Capability validation (PRD §3): a node whose provider/model cannot serve its modality per the
+  live capability matrix gets a red "!" badge, a red border and the reason in its tooltip; its
+  context menu offers compatible local and cloud alternatives.
 * Ctrl+wheel zooms, dragging the background pans, Delete removes the selection.
 
 Positions are written back to ``node.ui_pos`` so they persist in saved manifests.
@@ -47,6 +50,7 @@ from PySide6.QtWidgets import (
 
 from noelle.app import theme
 from noelle.app.ui.widgets.common import button, label, widget_alive
+from noelle.providers.discovery import Alternative, CapabilityMatrix, Compatibility, current_matrix
 from noelle.workflow.consent import describe_provider
 from noelle.workflow.graph import Edge, EdgeError, PrivacyMode, WorkflowGraph
 from noelle.workflow.nodes import (
@@ -177,6 +181,7 @@ class NodeItem(QGraphicsItem):
         self._provider_name = node.provider_id
         self._dest_url = ""
         self._dest_host = ""
+        self.compat: Compatibility | None = None
         self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsMovable
                       | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
                       | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
@@ -207,6 +212,7 @@ class NodeItem(QGraphicsItem):
         else:
             self._provider_name = describe_provider(self.node.provider_id)[0]
             self._dest_url = self._dest_host = ""
+        self.compat = self.canvas.compatibility(self.node)
         self.setToolTip(self.tooltip_text())
         for port in (*self.in_ports.values(), *self.out_ports.values()):
             port._restyle()
@@ -218,6 +224,13 @@ class NodeItem(QGraphicsItem):
 
     def is_blocked(self) -> bool:
         return self.node.is_cloud and not self.canvas.cloud_allowed(self.node)[0]
+
+    def is_incompatible(self) -> bool:
+        """The provider/model cannot serve this node's modality (the run would be refused)."""
+        return self.compat is not None and self.compat.blocking
+
+    def incompatibility_reason(self) -> str:
+        return self.compat.reason if self.compat is not None and self.compat.severity != "ok" else ""
 
     def badge_text(self) -> str:
         return "CLOUD" if self.node.is_cloud else "LOCAL"
@@ -231,6 +244,8 @@ class NodeItem(QGraphicsItem):
     def footer_text(self) -> str:
         if self.status:
             return STATUS_LABELS.get(self.status, self.status)
+        if self.is_incompatible():
+            return "⚠ Incompatible provider: see tooltip"
         if self.node.is_cloud:
             if self.is_blocked():
                 return self.canvas.cloud_allowed(self.node)[1]
@@ -241,7 +256,7 @@ class NodeItem(QGraphicsItem):
     def border_color(self) -> QColor:
         if self.status in _STATUS_COLORS:
             return _color(_STATUS_COLORS[self.status])
-        if self.is_blocked():
+        if self.is_blocked() or self.is_incompatible():
             return _color("DANGER")
         if self.node.is_cloud:
             return _color("INFO")
@@ -258,6 +273,13 @@ class NodeItem(QGraphicsItem):
                 lines.append("Always allowed to send to this provider")
         if node.local_only:
             lines.append("Local only (sensitive)")
+        if self.compat is not None and self.compat.severity != "ok":
+            prefix = "Incompatible" if self.compat.blocking else "Note"
+            lines.append(f"{prefix}: {self.compat.reason}")
+            if self.compat.blocking:
+                options = self.canvas.alternatives(node)[:3]
+                if options:
+                    lines.append("Compatible: " + "; ".join(option.label() for option in options))
         return "\n".join(lines)
 
     def port_item(self, name: str, direction: str) -> PortItem | None:
@@ -357,6 +379,16 @@ class NodeItem(QGraphicsItem):
             painter.setPen(warn)
             painter.drawText(lock_rect, Qt.AlignmentFlag.AlignCenter, lock)
             lock_w += 6.0
+        if self.is_incompatible():
+            # Red "!" badge: this provider/model cannot run this node (reason in the tooltip).
+            danger = _color("DANGER")
+            alert_rect = QRectF(badge_rect.left() - lock_w - 24.0, 10.0, 18.0, 18.0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(danger)
+            painter.drawEllipse(alert_rect)
+            painter.setPen(_color("SURFACE"))
+            painter.drawText(alert_rect, Qt.AlignmentFlag.AlignCenter, "!")
+            lock_w += 24.0
 
         # Title, type/provider and model
         title_font = _font(base, 13, bold=True)
@@ -393,14 +425,15 @@ class NodeItem(QGraphicsItem):
         painter.setPen(QPen(_color("BORDER"), 1.0))
         painter.drawLine(QPointF(10.0, footer_top), QPointF(NODE_W - 10.0, footer_top))
         footer_color = (_color(_STATUS_COLORS[self.status]) if self.status in _STATUS_COLORS
-                        else _color("DANGER") if blocked else _color("INFO") if cloud else _color("TEXT_FAINT"))
+                        else _color("DANGER") if blocked or self.is_incompatible()
+                        else _color("INFO") if cloud else _color("TEXT_FAINT"))
         painter.setPen(footer_color)
         painter.setFont(_font(base, 11, bold=bool(self.status) or cloud))
         painter.drawText(QRectF(12.0, footer_top, NODE_W - 24.0, FOOTER_H), Qt.AlignmentFlag.AlignVCenter,
                          fm_small.elidedText(self.footer_text(), Qt.TextElideMode.ElideRight, int(NODE_W - 24)))
 
         # Border: dashed for cloud egress, solid otherwise; status colours win.
-        pen = QPen(self.border_color(), 2.4 if (cloud or self.status) else 1.2)
+        pen = QPen(self.border_color(), 2.4 if (cloud or self.status or self.is_incompatible()) else 1.2)
         if cloud and not self.status:
             pen.setStyle(Qt.PenStyle.DashLine)
         painter.setPen(pen)
@@ -709,6 +742,7 @@ class WorkflowCanvas(QWidget):
     node_changed = Signal(str)        # provider or privacy flags of a node changed on the canvas
     graph_changed = Signal()          # nodes/edges added, removed or moved
     message_changed = Signal(str, str)  # (kind, text); empty text clears
+    matrix_changed = Signal()         # a new capability matrix was applied
 
     def __init__(self, graph: WorkflowGraph | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -718,6 +752,7 @@ class WorkflowCanvas(QWidget):
         self._suspend_selection = False
         self._fitted_once = False
         self._message = ""
+        self._matrix: CapabilityMatrix | None = None
 
         self.scene = WorkflowScene(self)
         self.scene.setSceneRect(QRectF(-5000.0, -5000.0, 10000.0, 10000.0))
@@ -959,6 +994,57 @@ class WorkflowCanvas(QWidget):
         if not self._suspend_selection:
             self.node_selected.emit(self.selected_node_id())
 
+    # ------------------------------------------------------------ capability validation
+    def capability_matrix(self) -> CapabilityMatrix:
+        """The matrix set with :meth:`set_capability_matrix`, else the cached/static one (no network)."""
+        return self._matrix if self._matrix is not None else current_matrix()
+
+    def set_capability_matrix(self, matrix: CapabilityMatrix | None) -> None:
+        """Validate every node against ``matrix`` (``None``: follow the cached/static matrix)."""
+        self._matrix = matrix
+        self.refresh_node()
+        self.matrix_changed.emit()
+
+    def compatibility(self, node: BaseNode) -> Compatibility | None:
+        """Whether ``node``'s provider/model can serve its modality (``None`` for input/RAG nodes)."""
+        modality = node.modality
+        if not modality:
+            return None
+        try:
+            return self.capability_matrix().check(node.provider_id, modality, node.model_id)
+        except Exception:  # noqa: BLE001 - validation problems must never break the editor
+            return None
+
+    def alternatives(self, node: BaseNode) -> list[Alternative]:
+        """Compatible providers for ``node`` (cloud ones only where the node may use the cloud)."""
+        modality = node.modality
+        if not modality:
+            return []
+        try:
+            return self.capability_matrix().alternatives(modality, exclude=node.provider_id,
+                                                         allow_cloud=self.cloud_allowed(node)[0])
+        except Exception:  # noqa: BLE001
+            return []
+
+    def incompatible_nodes(self) -> list[str]:
+        return [nid for nid, item in self.node_items.items() if item.is_incompatible()]
+
+    def set_node_target(self, node_id: str, provider_id: str, model_id: str | None = None) -> tuple[bool, str]:
+        """Switch a node to ``provider_id`` (and ``model_id`` when given) in one step."""
+        node = self._graph.nodes.get(node_id)
+        if node is None:
+            return False, f"Node '{node_id}' does not exist."
+        ok, reason = self.set_node_provider(node_id, provider_id)
+        if not ok:
+            return ok, reason
+        if model_id is not None and model_id != node.model_id:
+            node.model_id = model_id
+            self.refresh_node(node_id)
+            self.node_changed.emit(node_id)
+            self.graph_changed.emit()
+        self.clear_message()
+        return True, ""
+
     # ------------------------------------------------------------ providers & privacy flags
     def cloud_allowed(self, node: BaseNode) -> tuple[bool, str]:
         """Whether ``node`` may target a cloud provider, and why not."""
@@ -1031,6 +1117,17 @@ class WorkflowCanvas(QWidget):
                 action.setEnabled(False)
                 action.setToolTip(reason)
             action.triggered.connect(lambda _checked=False, pid=provider.id: self.set_node_provider(node_id, pid))
+        item = self.node_items.get(node_id)
+        if item is not None and item.is_incompatible():
+            switch = menu.addMenu("Switch to a compatible provider")
+            options = self.alternatives(node)
+            for option in options:
+                action = switch.addAction(option.label())
+                action.triggered.connect(lambda _checked=False, o=option: self.set_node_target(
+                    node_id, o.provider_id, o.model_id or None))
+            if not options:
+                none = switch.addAction("No compatible provider is available")
+                none.setEnabled(False)
         local_only = menu.addAction("Local only (sensitive)")
         local_only.setCheckable(True)
         local_only.setChecked(node.local_only)

@@ -233,7 +233,31 @@ class WorkflowGraph:
             names = [f"'{n.id}' ({n.provider_id})" for n in blocked]
             issues.append(f"Nodes marked Local only target a cloud provider: {', '.join(names)}")
 
+        for node, result in self.compatibility_issues():
+            issues.append(f"'{node.title}' ({node.id}): {result.reason}")
+
         return issues
+
+    def compatibility_issues(self, matrix: Any = None, *, include_warnings: bool = False) -> list[tuple[BaseNode, Any]]:
+        """Nodes whose provider/model cannot serve the node's modality (PRD §3).
+
+        Uses ``matrix`` (a :class:`~noelle.providers.discovery.CapabilityMatrix`) or the current
+        cached/static matrix -- never the network. Returns ``(node, Compatibility)`` pairs; only
+        blocking results unless ``include_warnings``.
+        """
+        if matrix is None:
+            from noelle.providers.discovery import current_matrix
+
+            matrix = current_matrix()
+        found: list[tuple[BaseNode, Any]] = []
+        for node in self.nodes.values():
+            modality = getattr(node, "modality", None)
+            if not modality:
+                continue
+            result = matrix.check(node.provider_id, modality, node.model_id)
+            if result.blocking or (include_warnings and result.severity == "warning"):
+                found.append((node, result))
+        return found
 
     def local_only_violations(self) -> list[BaseNode]:
         """Nodes marked Local only (sensitive) that are configured for a cloud provider."""

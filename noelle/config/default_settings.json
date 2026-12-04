@@ -154,5 +154,12 @@
     "power_draw_watts": 450,
     "active_hours_per_day": 8,
     "projected_monthly_queries": 100000
+  },
+  "ollama": {
+    "base_url": "http://127.0.0.1:11434"
+  },
+  "discovery": {
+    "auto_refresh": true,
+    "cache_ttl_s": 3600
   }
 }

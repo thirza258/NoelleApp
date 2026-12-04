@@ -59,7 +59,9 @@ class RecordingProvider:
 @pytest.fixture()
 def ctx(qapp: Any) -> Any:
     from noelle.app import main as appmain
-    return appmain.build_context()
+    context = appmain.build_context()
+    context.settings.set("discovery.auto_refresh", False)  # no provider probing from tests
+    return context
 
 
 @pytest.fixture()
