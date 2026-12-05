@@ -6,6 +6,19 @@ from noelle.runtime.protocol import Command, Event
 from noelle.runtime.worker_service import MAX_SUBSCRIBERS, Worker
 
 
+def test_worker_service_disables_hub_kernels_by_default(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import os
+
+    from noelle.runtime.worker_service import _configure_hub_kernels
+
+    monkeypatch.delenv("USE_HUB_KERNELS", raising=False)
+    _configure_hub_kernels()
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    _configure_hub_kernels()
+    assert os.environ["USE_HUB_KERNELS"] == "YES"
+
+
 def test_idle_subscribers_are_not_expired_and_table_is_capped() -> None:
     worker = Worker(port=0)
     try:

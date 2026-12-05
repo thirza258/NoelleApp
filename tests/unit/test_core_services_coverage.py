@@ -114,6 +114,17 @@ def test_worker_command_prefers_pythonw_on_windows(tmp_path: Any, monkeypatch: p
     assert cmd == [str(pythonw_exe), "-m", "noelle"]
 
 
+def test_worker_env_disables_hub_kernels_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from noelle.runtime.client import build_worker_env
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    # transformers 5 would otherwise try to download kernels-community layers while the
+    # inference worker is offline, failing before the model can load.
+    assert build_worker_env(None, offline=True)["USE_HUB_KERNELS"] == "NO"
+    # An explicitly online worker keeps the ambient setting.
+    assert build_worker_env(None, offline=False)["USE_HUB_KERNELS"] == "YES"
+
+
 def test_main_does_not_attach_console_for_gui(monkeypatch: pytest.MonkeyPatch) -> None:
     from noelle import __main__ as nmain
     import noelle.app.main as app_main
