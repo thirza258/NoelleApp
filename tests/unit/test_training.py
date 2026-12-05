@@ -34,6 +34,19 @@ def _rows(path: Path, rows: list[Any]) -> Path:
     return path
 
 
+def test_training_disables_hub_kernels_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from noelle.training.trainer import _configure_hub_kernels
+
+    monkeypatch.delenv("USE_HUB_KERNELS", raising=False)
+    _configure_hub_kernels()
+    # transformers 5 would otherwise fetch kernels-community/liger-kernels and import triton,
+    # which has no Windows wheel.
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
+    monkeypatch.setenv("USE_HUB_KERNELS", "YES")
+    _configure_hub_kernels()
+    assert os.environ["USE_HUB_KERNELS"] == "YES"  # an explicit opt-in is respected
+
+
 def _config(tmp_path: Path, **changes: Any) -> TrainingConfig:
     dataset = _rows(tmp_path / "data.jsonl", [
         {"messages": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]},

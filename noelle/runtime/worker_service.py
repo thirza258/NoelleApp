@@ -58,6 +58,19 @@ from noelle.runtime.protocol import (
 )
 
 log = logging.getLogger("noelle.worker")
+
+
+def _configure_hub_kernels() -> None:
+    """Standalone workers must not fetch Hub kernels unless the user opts in.
+
+    transformers 5 enables them whenever ``kernels`` is installed; the kernels need triton,
+    which has no Windows wheel, so model loading would fail. An explicit
+    ``USE_HUB_KERNELS=YES`` still wins.
+    """
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
+
+_configure_hub_kernels()
 OUTBOX = "inproc://noelle-worker-outbox"
 HEARTBEAT_INTERVAL_S = 1.0
 MAX_SUBSCRIBERS = 64

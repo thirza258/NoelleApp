@@ -35,7 +35,8 @@ except Exception:
 
 datas = collect_data_files("noelle")
 for package in ("transformers", "diffusers", "tokenizers", "sqlite_vec", "huggingface_hub",
-                "kernels"):  # kernels opens _internals/python_depends.json at import (pulled in by peft)
+                "kernels",  # kernels opens _internals/python_depends.json at import (pulled in by peft)
+                "trl", "peft", "datasets"):  # trl reads chat_templates/*.jinja at import
     try:
         datas += collect_data_files(package)
     except Exception:

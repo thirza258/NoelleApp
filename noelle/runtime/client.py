@@ -71,6 +71,9 @@ def build_worker_env(token: str | None = None, *, hf_home: str | None = None, of
         env.pop("HF_HUB_CACHE", None)
     if offline:
         env["HF_HUB_OFFLINE"] = "1"  # the inference plane never talks to the Hub
+        # transformers 5 otherwise resolves kernels-community layers from the Hub at model
+        # load; the offline worker must use the native PyTorch path.
+        env["USE_HUB_KERNELS"] = "NO"
     env["HF_HUB_DISABLE_TELEMETRY"] = "1"
     env["DO_NOT_TRACK"] = "1"
     env["TOKENIZERS_PARALLELISM"] = "false"

@@ -58,7 +58,7 @@ Inference worker  (`noelle worker`, separate process)
 | OS | Installer | How |
 |---|---|---|
 | macOS 13+ | `Noelle-1.1.1-macos-arm64.pkg` (or the `.dmg`) | Double-click and follow the steps. "Install for me only" needs no administrator password. |
-| Windows 10/11 | `Noelle-1.1.1-windows-x64-setup.exe` | Step-by-step wizard. It includes an optional page for your Hugging Face token. |
+| Windows 10/11 | `Noelle-1.1.1-windows-x64-setup.exe` (+ `-setup-*.bin` slices) | Step-by-step wizard. It includes an optional page for your Hugging Face token. Keep the `.bin` slices in the same folder as the `.exe`; they are the installer payload. |
 | Linux (Debian/Ubuntu) | `noelle_1.1.1_amd64.deb` | `sudo apt install ./noelle_1.1.1_amd64.deb`, then open *Noelle AI Studio* from the app menu. |
 
 Download the installers from the repository's Releases page, or from [SourceForge](https://sourceforge.net/projects/noelleapp/)

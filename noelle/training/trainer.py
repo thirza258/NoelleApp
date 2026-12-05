@@ -27,6 +27,16 @@ log = logging.getLogger("noelle.training")
 Emit = Callable[[dict[str, Any]], None]
 
 
+def _configure_hub_kernels() -> None:
+    """Keep training on native PyTorch ops unless the user explicitly opts in.
+
+    transformers 5 enables Hub kernels whenever ``kernels`` is installed. SFTTrainer then
+    fetches ``kernels-community/liger-kernels`` and imports triton, which has no Windows
+    wheel, so training fails before the first step.
+    """
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
+
+
 class TrainingDependencyError(RuntimeError):
     def __init__(self, missing: list[str], versions: Mapping[str, Any]) -> None:
         super().__init__("Training dependencies are missing: " + ", ".join(missing))
@@ -203,6 +213,7 @@ def _final_evaluation(trainer: Any, run_id: str, emit: Emit) -> dict[str, Any]:
 def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
                  stop_event: Any) -> dict[str, Any]:
     """Run one training job. Emits JSON-serialisable events; returns the final manifest."""
+    _configure_hub_kernels()
     config.validate()
     if config.backend == "mlx":
         # MLX needs neither TRL nor datasets: dispatch before the Transformers dependency check.
