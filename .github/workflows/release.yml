@@ -92,6 +92,7 @@ jobs:
             dist/*.pkg
             dist/*.dmg
             dist/*-setup.exe
+            dist/*-setup-*.bin
             dist/*.deb
             dist/*.tar.gz
       - uses: softprops/action-gh-release@v2
@@ -101,5 +102,6 @@ jobs:
             dist/*.pkg
             dist/*.dmg
             dist/*-setup.exe
+            dist/*-setup-*.bin
             dist/*.deb
             dist/*.tar.gz

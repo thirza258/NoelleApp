@@ -33,6 +33,10 @@ UninstallDisplayIcon={app}\Noelle.exe
 WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
+; GitHub Releases cap each asset at 2 GiB. Split the payload into < 2 GB slices;
+; upload the Setup .exe and every Setup-*.bin slice together.
+DiskSpanning=yes
+DiskSliceSize=1900000000
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest

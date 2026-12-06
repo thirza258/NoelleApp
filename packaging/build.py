@@ -8,6 +8,7 @@ Outputs in dist/:
   macOS    Noelle-<v>-macos-<arch>.pkg  (step-by-step Installer.app wizard; opens the Setup Assistant)
            Noelle-<v>-macos-<arch>.dmg  (drag-to-Applications alternative)
   Windows  Noelle-<v>-windows-x64-setup.exe  (Inno Setup wizard with an optional Hugging Face token page)
+           Noelle-<v>-windows-x64-setup-*.bin  (payload slices; upload every slice with the .exe)
   Linux    noelle_<v>_<arch>.deb  and  Noelle-<v>-linux-<arch>.tar.gz
 
 Signing reads secrets from the environment only:
@@ -147,13 +148,16 @@ def build_windows_installer(sign: bool) -> list[Path]:
     run([iscc, f"/DAppVersion={VERSION}", f"/DSourceDir={folder}", f"/DOutputDir={DIST}",
          PACKAGING / "windows" / "noelle.iss"])
     setup = DIST / f"Noelle-{VERSION}-windows-x64-setup.exe"
+    # DiskSpanning writes the payload as Noelle-<v>-windows-x64-setup-1.bin, -2.bin, ...
+    # GitHub Releases rejects assets of 2 GiB or more, so the slices must ship with the .exe.
+    slices = sorted(DIST.glob(f"{setup.stem}-*.bin"))
     cert, password = os.environ.get("NOELLE_WIN_CERT_PATH"), os.environ.get("NOELLE_WIN_CERT_PASSWORD")
     if sign and cert and password:
         signtool = shutil.which("signtool") or "signtool"
         for target in (folder / "Noelle.exe", setup):
             run([signtool, "sign", "/f", cert, "/p", password, "/fd", "sha256", "/tr",
                  "http://timestamp.digicert.com", "/td", "sha256", target])
-    return [setup]
+    return [setup, *slices]
 
 
 # ------------------------------------------------------------------- Linux
