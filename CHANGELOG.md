@@ -9,6 +9,23 @@ Online documentation and release notes are also available at [https://noelle.nev
 
 ---
 
+## [1.6.2] - 2026-12-06
+
+### Added
+- **Enterprise UI foundation**: bundled Inter and JetBrains Mono (SIL OFL), a centralised design-token system, light/dark blue-neutral palettes, and a configurable interface scale (85–130 %), compact/comfortable density and reduced-motion preference.
+- **Workstation shell**: menu bar, global toolbar with page search and active-model selector, grouped collapsible navigation, contextual inspector, notification history, dockable Workspace Explorer and Command Console, and five workspace profiles.
+- **Visual regression suite**: opt-in screenshot baselines for Discover, Mission, Evaluate and Compare in both themes (`NOELLE_VISUAL=1`).
+
+### Changed
+- Redesigned Discover, Mission, Workspace, Evaluate, Compare, Storage, Training, Labs and Knowledge with compact page headers, dense tables, resizable panels and human-readable task tags on model cards.
+- Settings is now a category sidebar (General, Appearance, Providers, Account, Security, Runtime, Environments, Storage, Grounding, Assistant, Components, About); language and update preferences live under General, privacy and routing under Security.
+- Storage maintenance actions are consolidated into a Maintenance menu.
+
+### Fixed
+- Visible keyboard focus rings for buttons and tool buttons, and an opt-out for the Discover hero animation.
+
+---
+
 ## [1.5.1] - 2026-12-01
 
 ### Fixed

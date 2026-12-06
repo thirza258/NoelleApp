@@ -37,6 +37,30 @@ TASK_FAMILIES: dict[str, str] = {
     "feature-extraction": EMBEDDING,
 }
 
+# Human-readable task names for model cards and detail pages.
+TASK_LABELS: dict[str, str] = {
+    "text-generation": "Text generation",
+    "text2text-generation": "Text generation",
+    "conversational": "Chat",
+    "summarization": "Summarization",
+    "translation": "Translation",
+    "image-text-to-text": "Vision chat",
+    "image-to-text": "Image to text",
+    "visual-question-answering": "Visual Q&A",
+    "document-question-answering": "Document Q&A",
+    "video-text-to-text": "Video chat",
+    "object-detection": "Object detection",
+    "image-classification": "Image classification",
+    "automatic-speech-recognition": "Speech recognition",
+    "text-to-speech": "Text to speech",
+    "text-to-audio": "Text to audio",
+    "text-to-image": "Image generation",
+    "image-to-image": "Image to image",
+    "unconditional-image-generation": "Image generation",
+    "sentence-similarity": "Embeddings",
+    "feature-extraction": "Embeddings",
+}
+
 
 @dataclass(frozen=True)
 class Modality:
@@ -68,6 +92,13 @@ def task_family(pipeline_tag: str | None) -> str | None:
     if not pipeline_tag:
         return None
     return TASK_FAMILIES.get(pipeline_tag)
+
+
+def task_label(pipeline_tag: str | None) -> str | None:
+    """Human-readable name for a Hub pipeline tag (``text-to-speech`` → ``Text to speech``)."""
+    if not pipeline_tag:
+        return None
+    return TASK_LABELS.get(pipeline_tag, pipeline_tag.replace("-", " ").replace("_", " ").capitalize())
 
 
 def modality_for_tag(pipeline_tag: str | None) -> str | None:

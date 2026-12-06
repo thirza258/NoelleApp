@@ -108,3 +108,11 @@ def test_task_families() -> None:
     assert tasks.task_family("text-to-speech") == tasks.TTS
     assert tasks.modality_for_tag("image-text-to-text") == "vision"
     assert not tasks.is_supported("robotics")
+
+
+def test_task_labels_are_human_readable() -> None:
+    assert tasks.task_label("text-generation") == "Text generation"
+    assert tasks.task_label("text-to-speech") == "Text to speech"
+    assert tasks.task_label("automatic-speech-recognition") == "Speech recognition"
+    assert tasks.task_label("text-ranking") == "Text ranking"  # unknown tag: cleaned up, not dropped
+    assert tasks.task_label(None) is None

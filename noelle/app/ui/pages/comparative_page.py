@@ -66,6 +66,7 @@ class ComparativePage(QWidget):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
+        titles.addWidget(label("COMPARE WORKSPACE", "eyebrow"))
         titles.addWidget(label("Compare models", "h2"))
         titles.addWidget(label("One prompt, several local models. Views run in order on a single GPU lane and swap "
                                "weights when they don't all fit.", "muted", wrap=True))
@@ -132,7 +133,9 @@ class ComparativePage(QWidget):
         table_layout.addWidget(label("BENCHMARK", "eyebrow"))
         self.table = QTableWidget(len(METRIC_ROWS), 2)
         self.table.setVerticalHeaderLabels([name for name, _ in METRIC_ROWS])
+        self.table.verticalHeader().setDefaultSectionSize(theme.TABLE_ROW_HEIGHT)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setShowGrid(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         table_layout.addWidget(self.table)
         splitter.addWidget(table_host)

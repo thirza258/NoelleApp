@@ -94,6 +94,7 @@ class ServerPage(QWidget):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
+        titles.addWidget(label("DEVELOPER TOOLS", "eyebrow"))
         titles.addWidget(label("Local API server", "h2"))
         titles.addWidget(label("An OpenAI-compatible endpoint on 127.0.0.1 so coding assistants and scripts can use "
                                "your local models. It never listens on other network interfaces.", "muted", wrap=True))

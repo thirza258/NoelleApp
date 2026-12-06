@@ -72,6 +72,53 @@ def test_navigation_and_grid_population(window: Any, qtbot: Any) -> None:
         assert window.stack.currentWidget() is window.pages[key]
 
 
+def test_sidebar_collapses_and_persists(window: Any) -> None:
+    from noelle.app.ui.navigation_bar import COLLAPSED_WIDTH, EXPANDED_WIDTH
+
+    nav = window.nav
+    assert nav.width() == EXPANDED_WIDTH
+    nav.set_collapsed(True)
+    assert nav.collapsed and nav.width() == COLLAPSED_WIDTH
+    assert window.ctx.settings.get("ui.nav_collapsed") is True
+    nav.set_collapsed(False)
+    assert nav.width() == EXPANDED_WIDTH
+
+
+def test_inspector_toggles_and_menus_exist(window: Any) -> None:
+    assert not window.inspector.isVisible()
+    window._set_inspector_visible(True)
+    assert window.inspector.isVisible()
+    assert window.ctx.settings.get("ui.inspector_visible") is True
+    assert len(window.menuBar().actions()) >= 6
+    window._set_inspector_visible(False)
+
+
+def test_command_console_and_workspace_profiles(window: Any) -> None:
+    window.console_input.setText("navigate mission")
+    window.console_input.returnPressed.emit()
+    assert window.stack.currentWidget() is window.pages["mission"]
+    window.console_input.setText("inspector on")
+    window.console_input.returnPressed.emit()
+    assert window.inspector.isVisible()
+    window.console_input.setText("inspector off")
+    window.console_input.returnPressed.emit()
+
+    window._apply_profile("Developer")
+    assert window.explorer_dock.isVisible() and window.console_dock.isVisible()
+    assert window.explorer.topLevelItemCount() == 2
+    window._apply_profile("Standard")
+    assert not window.explorer_dock.isVisible() and not window.console_dock.isVisible()
+
+
+def test_model_cards_show_the_task_instead_of_initials(window: Any, qtbot: Any) -> None:
+    page = window.pages["discover"]
+    qtbot.waitUntil(lambda: len(page.grid.cards) >= 1, timeout=5000)
+    card = page.grid.cards[0]
+    assert card.task.text() == "TEXT GENERATION"  # human-readable, not the raw pipeline tag
+    qtbot.waitUntil(lambda: page.hero.current() is not None, timeout=5000)
+    assert page.hero.task.text() == "TEXT GENERATION"
+
+
 def test_hero_collapses_and_expands_with_scroll(window: Any, qtbot: Any) -> None:
     page = window.pages["discover"]
     qtbot.waitUntil(lambda: len(page.grid.cards) >= 30, timeout=5000)

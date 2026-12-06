@@ -20,7 +20,7 @@ from noelle.app import icons, theme
 from noelle.app.context import AppContext, summary_from_record
 from noelle.app.services.task_runner import runner
 from noelle.app.ui.animations.scroll_transitions import HeroCollapseController
-from noelle.app.ui.widgets.common import Banner, SearchField, button, icon_button, label
+from noelle.app.ui.widgets.common import Banner, FlowLayout, SearchField, button, icon_button, label
 from noelle.app.ui.widgets.hero_card import HERO_WIDTH, HeroCard
 from noelle.app.ui.widgets.model_card_grid import ModelCardGrid
 from noelle.runtime import tasks
@@ -63,9 +63,9 @@ class DiscoveryPage(QWidget):
         # ------------------------------------------------ modality sidebar
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(212)
+        sidebar.setFixedWidth(232)
         side = QVBoxLayout(sidebar)
-        side.setContentsMargins(12, 18, 12, 14)
+        side.setContentsMargins(14, 18, 14, 14)
         side.setSpacing(3)
         side.addWidget(label("BROWSE", "eyebrow"))
         side.addSpacing(6)
@@ -106,37 +106,44 @@ class DiscoveryPage(QWidget):
         column.setContentsMargins(20, 18, 20, 0)
         column.setSpacing(12)
 
-        header = QHBoxLayout()
+        header = QVBoxLayout()
         header.setSpacing(10)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
         titles = QVBoxLayout()
         titles.setSpacing(2)
         self.title = label("Trending", "h2")
         self.subtitle = label("What the community is running this week", "muted")
         titles.addWidget(self.title)
         titles.addWidget(self.subtitle)
-        header.addLayout(titles, 1)
+        title_row.addLayout(titles, 1)
+        self.refresh_btn = icon_button("refresh", "Refresh")
+        title_row.addWidget(self.refresh_btn, 0, Qt.AlignmentFlag.AlignTop)
+        header.addLayout(title_row)
+
+        filters_host = QWidget()
+        filters = FlowLayout(filters_host, spacing=8)
         self.search = SearchField("Search models on the Hub")
-        self.search.setFixedWidth(300)
-        header.addWidget(self.search)
+        self.search.setFixedWidth(200)
+        filters.addWidget(self.search)
         self.sort = QComboBox()
         for text, key in SORT_OPTIONS:
             self.sort.addItem(text, key)
-        self.sort.setFixedWidth(160)
-        header.addWidget(self.sort)
+        self.sort.setFixedWidth(140)
+        filters.addWidget(self.sort)
         self.spec_filter = QComboBox()
         for text, key in SPEC_FILTER_OPTIONS:
             self.spec_filter.addItem(text, key)
-        self.spec_filter.setFixedWidth(145)
-        header.addWidget(self.spec_filter)
+        self.spec_filter.setFixedWidth(125)
+        filters.addWidget(self.spec_filter)
         self.runs_filter = QComboBox()
         for text, key in RUNS_FILTER_OPTIONS:
             self.runs_filter.addItem(text, key)
-        self.runs_filter.setFixedWidth(150)
+        self.runs_filter.setFixedWidth(135)
         self.runs_filter.setToolTip("Hide models Noelle has no engine for (Kokoro, OmniVoice, single-file "
                                     "diffusion checkpoints, ONNX-only repos, …)")
-        header.addWidget(self.runs_filter)
-        self.refresh_btn = icon_button("refresh", "Refresh")
-        header.addWidget(self.refresh_btn)
+        filters.addWidget(self.runs_filter)
+        header.addWidget(filters_host)
         column.addLayout(header)
 
         self.error_banner = Banner("danger", "")
@@ -163,7 +170,8 @@ class DiscoveryPage(QWidget):
 
         self.collapse = HeroCollapseController(
             self.hero_column, self.scroll, threshold=int(ctx.settings.get("ui.hero_collapse_threshold", 120)),
-            width=HERO_WIDTH, duration_ms=int(ctx.settings.get("ui.hero_animation_ms", 250)), grid=self.grid)
+            width=HERO_WIDTH, duration_ms=0 if ctx.settings.get("ui.reduced_motion", False)
+            else int(ctx.settings.get("ui.hero_animation_ms", 250)), grid=self.grid)
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)

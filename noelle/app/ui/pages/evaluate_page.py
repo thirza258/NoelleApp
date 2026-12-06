@@ -60,10 +60,12 @@ def _table(headers: list[str], stretch: int | None = None) -> QTableWidget:
     table = QTableWidget(0, len(headers))
     table.setHorizontalHeaderLabels(headers)
     table.verticalHeader().setVisible(False)
+    table.verticalHeader().setDefaultSectionSize(theme.TABLE_ROW_HEIGHT)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     table.setAlternatingRowColors(True)
+    table.setShowGrid(False)
     header = table.horizontalHeader()
     header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     if stretch is not None:
@@ -137,10 +139,11 @@ class EvaluatePage(QWidget):
         root.setSpacing(12)
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        titles.addWidget(label("Evaluation Lab", "h2"))
-        titles.addWidget(label("Run a dataset against several local models. Every case is scored on this machine, "
-                               "and each run is saved with the dataset digest, model revisions and hardware so it can "
-                               "be reproduced.", "muted", wrap=True))
+        titles.addWidget(label("EVALUATION LAB", "eyebrow"))
+        titles.addWidget(label("Run reproducible experiments", "h2"))
+        titles.addWidget(label("Score a dataset against several local models. Every case runs on this machine, and "
+                               "each experiment stores the dataset digest, model revisions and hardware.", "muted",
+                               wrap=True))
         root.addLayout(titles)
         self.banner = Banner("danger", "")
         self.banner.hide()
@@ -159,9 +162,10 @@ class EvaluatePage(QWidget):
         side.setSpacing(10)
         side.addWidget(label("MODELS", "eyebrow"))
         self.models = QListWidget()
-        self.models.setMinimumHeight(140)
+        self.models.setMinimumHeight(120)
+        self.models.setMaximumHeight(170)
         self.models.itemChanged.connect(lambda _i: self._update_run_state())
-        side.addWidget(self.models, 1)
+        side.addWidget(self.models)
         self.models_hint = label("", "faint", wrap=True)
         side.addWidget(self.models_hint)
 
@@ -195,6 +199,7 @@ class EvaluatePage(QWidget):
         form.addRow("System", self.system_prompt)
         side.addLayout(form)
 
+        side.addStretch(1)
         self.run_btn = button("Run evaluation", "play", "primary")
         self.run_btn.clicked.connect(self._run_or_stop)
         side.addWidget(self.run_btn)
@@ -216,6 +221,7 @@ class EvaluatePage(QWidget):
         res.setContentsMargins(0, 10, 0, 0)
         res.setSpacing(8)
         head = QHBoxLayout()
+        head.addWidget(label("RESULTS", "eyebrow"))
         self.result_title = label("No results yet", "h3")
         head.addWidget(self.result_title, 1)
         self.export_json_btn = button("JSON", "download", "ghost", tooltip="Export the experiment as JSON")

@@ -83,6 +83,8 @@ _PATHS: dict[str, str] = {
     "save": '<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><rect x="8" y="13" width="8" height="6" rx="1"/>',
     "wand": '<path d="M4 20L15 9"/><path d="M15 3.5v2M15 12.5v2M10.5 8h-2M21.5 8h-2M12 5l1 1M18 11l-1-1M18 5l-1 1"/>',
     "activity": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    "bell": '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>'
+            '<path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
 }
 
 

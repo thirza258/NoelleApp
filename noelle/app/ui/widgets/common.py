@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontMetrics, QGuiApplication, QPainter, QPen
 from shiboken6 import isValid as _qt_is_valid
 from PySide6.QtWidgets import (
     QFrame,
@@ -245,6 +245,25 @@ def icon_button(icon_name: str, tooltip: str, *, size: int = 32, icon_size: int 
     return widget
 
 
+class Tag(QLabel):
+    """Compact, neutral category label (uppercase) — e.g. a model's task type."""
+
+    def __init__(self, text: str = "", tooltip: str | None = None) -> None:
+        super().__init__()
+        self.setStyleSheet(
+            f"QLabel {{ background: {theme.SURFACE_3}; color: {theme.TEXT_MUTED}; border: 1px solid {theme.BORDER};"
+            f" border-radius: 6px; padding: 2px 7px; font-size: 10px; font-weight: 700; letter-spacing: 0.6px; }}"
+        )
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        if tooltip:
+            self.setToolTip(tooltip)
+        self.set_text(text)
+
+    def set_text(self, text: str) -> None:
+        self.setText(text.upper())
+        self.setVisible(bool(text))
+
+
 class Pill(QLabel):
     """Rounded badge. ``level`` picks colours from theme.LEVEL_COLORS."""
 
@@ -271,39 +290,6 @@ class Pill(QLabel):
             self.setText(f"● {text}" if self._icon_name == "dot" else text)
         else:
             self.setText(text)
-
-
-class Avatar(QWidget):
-    def __init__(self, name: str = "", size: int = 36, radius: int | None = None) -> None:
-        super().__init__()
-        self._name = name
-        self._radius = radius if radius is not None else max(6, size // 4)
-        self.setFixedSize(size, size)
-
-    def set_name(self, name: str) -> None:
-        self._name = name
-        self.update()
-
-    def paintEvent(self, _event: Any) -> None:  # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = self.rect()
-        color = QColor(theme.avatar_color(self._name))
-        path = QPainterPath()
-        path.addRoundedRect(rect, self._radius, self._radius)
-        bg = QColor(color)
-        bg.setAlpha(46)
-        painter.fillPath(path, bg)
-        painter.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 120), 1))
-        painter.drawPath(path)
-        initials = "".join(part[:1] for part in self._name.replace("-", " ").replace("_", " ").split()[:2]).upper()
-        initials = initials or (self._name[:1].upper() if self._name else "?")
-        font = QFont(self.font())
-        font.setPixelSize(max(10, int(self.height() * 0.38)))
-        font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(font)
-        painter.setPen(color.lighter(130) if theme.IS_DARK else color.darker(135))
-        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, initials[:2])
 
 
 class Card(QFrame):
