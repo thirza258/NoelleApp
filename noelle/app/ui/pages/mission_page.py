@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QScrollArea,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -25,7 +26,7 @@ from noelle.app.context import AppContext
 from noelle.app.services import experiments, mission
 from noelle.app.services.model_registry import ModelRecord
 from noelle.app.services.task_runner import runner
-from noelle.app.ui.widgets.common import Banner, FlowLayout, Panel, Pill, Spinner, button, clear_layout, label
+from noelle.app.ui.widgets.common import Banner, Panel, Pill, Spinner, button, clear_layout, divider, label
 from noelle.runtime import advisor, evaluation
 from noelle.runtime.preflight import format_bytes
 from noelle.runtime.protocol import Command
@@ -49,59 +50,122 @@ class MissionPage(QWidget):
         self._handle: Any = None
         self._planning = False
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scroll)
-        body = QWidget()
-        scroll.setWidget(body)
-        root = QVBoxLayout(body)
-        root.setContentsMargins(28, 22, 28, 24)
-        root.setSpacing(14)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 16, 22, 16)
+        root.setSpacing(12)
 
-        root.addWidget(label("MISSION", "eyebrow"))
-        root.addWidget(label("What do you want to build?", "h1"))
-        root.addWidget(label("Describe the goal in your own words — the task, languages, and anything about your "
-                             "hardware. Noelle picks models that fit, then downloads, converts, indexes, tests and "
-                             "serves them one step at a time, asking before anything is downloaded or started.",
-                             "muted", wrap=True))
-        row = QHBoxLayout()
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        titles.addWidget(label("MISSION PLANNER", "eyebrow"))
+        titles.addWidget(label("Plan a local AI mission", "h2"))
+        titles.addWidget(label("Describe the outcome in your own words. Noelle matches models to this machine, "
+                               "lists alternatives, and builds an approval-gated execution plan.", "muted", wrap=True))
+        root.addLayout(titles)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        root.addWidget(splitter, 1)
+
+        # ------------------------------------------------------------ objective
+        setup = Panel()
+        setup.setMinimumWidth(340)
+        setup.setMaximumWidth(410)
+        side = QVBoxLayout(setup)
+        side.setContentsMargins(16, 14, 16, 14)
+        side.setSpacing(8)
+        side.addWidget(label("OBJECTIVE", "eyebrow"))
         self.goal = QLineEdit()
         self.goal.setPlaceholderText("e.g. A local Indonesian legal assistant for my PDF contracts")
-        self.goal.setMinimumHeight(40)
         self.goal.returnPressed.connect(self.start_planning)
-        row.addWidget(self.goal, 1)
+        side.addWidget(self.goal)
         self.plan_btn = button("Plan mission", "sparkles", "primary")
-        self.plan_btn.setMinimumHeight(40)
         self.plan_btn.clicked.connect(self.start_planning)
-        row.addWidget(self.plan_btn)
-        root.addLayout(row)
-        chips_host = QWidget()
-        chips = FlowLayout(chips_host, spacing=6)
+        side.addWidget(self.plan_btn)
+        self.example = QComboBox()
+        self.example.addItem("Start from an example…", None)
         for example in EXAMPLES:
-            chip = button(example, None, "chip")
-            chip.clicked.connect(lambda _=False, text=example: (self.goal.setText(text), self.start_planning()))
-            chips.addWidget(chip)
-        root.addWidget(chips_host)
+            self.example.addItem(example, example)
+        self.example.currentIndexChanged.connect(self._pick_example)
+        side.addWidget(self.example)
         status_row = QHBoxLayout()
-        self.spinner = Spinner(16)
+        status_row.setSpacing(6)
+        self.spinner = Spinner(14)
         status_row.addWidget(self.spinner)
         self.status = label("", "faint", wrap=True)
         status_row.addWidget(self.status, 1)
-        root.addLayout(status_row)
+        side.addLayout(status_row)
         self.banner = Banner("warning", "")
         self.banner.hide()
-        root.addWidget(self.banner)
+        side.addWidget(self.banner)
 
-        self.plan_host = QWidget()
-        self.plan_layout = QVBoxLayout(self.plan_host)
-        self.plan_layout.setContentsMargins(0, 0, 0, 0)
-        self.plan_layout.setSpacing(14)
-        root.addWidget(self.plan_host)
-        root.addStretch(1)
+        side.addWidget(divider())
+        side.addWidget(label("HARDWARE CONTEXT", "eyebrow"))
+        budget = self.ctx.hardware.memory_budget()
+        self.hw_gpu = self._fact(side, "Accelerator", self.ctx.hardware.gpu.name)
+        self.hw_memory = self._fact(side, "Usable memory", f"{format_bytes(budget.usable_bytes)} after headroom")
+
+        side.addWidget(divider())
+        side.addWidget(label("TASK", "eyebrow"))
+        self.task_class = label("Not planned yet", "muted", wrap=True)
+        side.addWidget(self.task_class)
+        self.task_detail = label("", "faint", wrap=True)
+        side.addWidget(self.task_detail)
+        side.addStretch(1)
+        side.addWidget(label("Every download, conversion and server start asks for approval before it runs.",
+                             "faint", wrap=True))
+        splitter.addWidget(setup)
+
+        # ---------------------------------------------------------------- plan
+        self.plan_scroll = QScrollArea()
+        self.plan_scroll.setWidgetResizable(True)
+        self.plan_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        plan_body = QWidget()
+        self.plan_layout = QVBoxLayout(plan_body)
+        self.plan_layout.setContentsMargins(4, 0, 4, 12)
+        self.plan_layout.setSpacing(12)
+        self.plan_scroll.setWidget(plan_body)
+        splitter.addWidget(self.plan_scroll)
+        splitter.setStretchFactor(1, 1)
+
+        self._render_empty_state()
+        ctx.hardware.hardware_telemetry_updated.connect(self._update_hardware)
         ctx.downloads.job_finished.connect(self._on_download_finished)
+
+    def _fact(self, layout: QVBoxLayout, caption: str, value: str) -> Any:
+        host = QWidget()
+        box = QVBoxLayout(host)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        box.addWidget(label(caption, "faint"))
+        text = label(value, "mono")
+        text.setWordWrap(True)
+        box.addWidget(text)
+        layout.addWidget(host)
+        return text
+
+    def _pick_example(self, _index: int) -> None:
+        text = self.example.currentData()
+        if text:
+            self.goal.setText(str(text))
+            self.goal.setFocus()
+
+    def _update_hardware(self, metrics: Any) -> None:
+        self.hw_gpu.setText(metrics.gpu.name)
+        usable = metrics.budget_usable or self.ctx.hardware.memory_budget().usable_bytes
+        self.hw_memory.setText(f"{format_bytes(usable)} after headroom" if usable else "—")
+
+    def _render_empty_state(self) -> None:
+        clear_layout(self.plan_layout)
+        panel = Panel()
+        box = QVBoxLayout(panel)
+        box.setContentsMargins(18, 16, 18, 16)
+        box.setSpacing(6)
+        box.addWidget(label("NO MISSION PLANNED", "eyebrow"))
+        box.addWidget(label("Describe an objective on the left and press Plan mission.", "muted", wrap=True))
+        box.addWidget(label("The planner scores candidate models against this machine, explains each choice, and "
+                            "produces a step-by-step plan you approve before anything runs.", "faint", wrap=True))
+        self.plan_layout.addWidget(panel)
+        self.plan_layout.addStretch(1)
 
     # ----------------------------------------------------------- planning
     def start_planning(self) -> None:
@@ -112,6 +176,8 @@ class MissionPage(QWidget):
         self.plan_btn.setEnabled(False)
         self.spinner.start()
         self.status.setText("Reading your goal, checking this machine and searching the Hub…")
+        self.task_class.setText("Classifying the objective…")
+        self.task_detail.setText("")
         self.banner.hide()
         hardware = self.ctx.hardware_profile()
         registry = self.ctx.registry
@@ -128,6 +194,8 @@ class MissionPage(QWidget):
 
     def _plan_failed(self, message: str) -> None:
         self.status.setText("")
+        self.task_class.setText("Not planned yet")
+        self.task_detail.setText("")
         self.banner.set_text(f"<b>Could not plan this mission:</b> {message}")
         self.banner.show()
 
@@ -136,6 +204,13 @@ class MissionPage(QWidget):
         self._queue = []
         self._current = None
         self.status.setText(f"Plan ready — {plan.goal.title}.")
+        self.task_class.setText(plan.goal.title)
+        detail = [f"Profile: {advisor.PROFILES.get(plan.goal.profile, plan.goal.profile)}"]
+        if plan.eval_dataset:
+            detail.append(f"Eval dataset: {plan.eval_dataset}")
+        if plan.goal.commercial:
+            detail.append("Commercial use")
+        self.task_detail.setText(" · ".join(detail))
         self._render()
 
     # ------------------------------------------------------------ render
@@ -185,6 +260,7 @@ class MissionPage(QWidget):
         self.steps_layout.setSpacing(8)
         self.plan_layout.addWidget(self.steps_host)
         self._render_steps()
+        self.plan_layout.addStretch(1)
 
     def _component_card(self, component: mission.Component) -> QWidget:
         card = QFrame()

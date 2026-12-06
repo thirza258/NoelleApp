@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QMessageBox,
     QScrollArea,
+    QSplitter,
     QStackedWidget,
     QTabWidget,
     QVBoxLayout,
@@ -28,13 +29,13 @@ from noelle.app.services.hf_client import ModelSummary
 from noelle.app.services.model_registry import ModelRecord
 from noelle.app.services.task_runner import runner
 from noelle.app.ui.widgets.common import (
-    Avatar,
     Banner,
     EmptyState,
     ErrorLine,
     FlowLayout,
     Pill,
     Spinner,
+    Tag,
     button,
     clear_layout,
     error_html,
@@ -114,12 +115,15 @@ class ModelDetailPage(QWidget):
 
         # ------------------------------------------------ content
         content = QWidget()
-        row = QHBoxLayout(content)
+        row = QVBoxLayout(content)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
-        left_scroll.setFixedWidth(372)
+        left_scroll.setMinimumWidth(320)
+        left_scroll.setMaximumWidth(480)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         left = QFrame()
         left.setObjectName("Sidebar")
@@ -127,13 +131,14 @@ class ModelDetailPage(QWidget):
         self.left_layout.setContentsMargins(18, 18, 18, 18)
         self.left_layout.setSpacing(16)
         left_scroll.setWidget(left)
-        row.addWidget(left_scroll)
+        splitter.addWidget(left_scroll)
 
         # identity
+        self.left_layout.addWidget(label("MODEL WORKSPACE", "eyebrow"))
         ident = QHBoxLayout()
         ident.setSpacing(12)
-        self.avatar = Avatar("", 46, radius=12)
-        ident.addWidget(self.avatar)
+        self.task = Tag("")
+        ident.addWidget(self.task)
         names = QVBoxLayout()
         names.setSpacing(1)
         self.name = label("", "h2", wrap=True, selectable=True)
@@ -233,7 +238,11 @@ class ModelDetailPage(QWidget):
         tabs_layout = QVBoxLayout(tabs_host)
         tabs_layout.setContentsMargins(12, 8, 0, 0)
         tabs_layout.addWidget(self.tabs)
-        row.addWidget(tabs_host, 1)
+        splitter.addWidget(tabs_host)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([372, 900])
+        row.addWidget(splitter)
         self.stack.addWidget(content)
         self.playground_host = QWidget()
         self.playground_layout = QVBoxLayout(self.playground_host)
@@ -337,12 +346,12 @@ class ModelDetailPage(QWidget):
         s = self.summary
         if s is None:
             return
-        self.avatar.set_name(s.namespace)
+        task = tasks.task_label(s.pipeline_tag)
+        self.task.set_text(task or "")
+        self.task.setToolTip(s.pipeline_tag or "")
         self.name.setText(s.name)
         self.author.setText(s.namespace)
         self.pills.clear()
-        if s.pipeline_tag:
-            self.pills.addWidget(Pill(s.pipeline_tag, "info"))
         if s.param_count:
             self.pills.addWidget(Pill(f"{format_params(s.param_count)} params", "accent"))
         if s.license:
@@ -370,7 +379,7 @@ class ModelDetailPage(QWidget):
             arch = self.config["architectures"][0]
         arch = arch or s.architecture
         rows = [
-            ("Task", s.pipeline_tag or "—"),
+            ("Task", tasks.task_label(s.pipeline_tag) or "—"),
             ("Architecture", arch or "—"),
             ("Parameters", format_params(s.param_count) if s.param_count else "—"),
             ("Context window", f"{ctx_len:,} tokens" if ctx_len else "—"),

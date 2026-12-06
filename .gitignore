@@ -1,4 +1,6 @@
 env/
+.venv/
+.venv-win/
 __pycache__/
 .agents/
 .claude/

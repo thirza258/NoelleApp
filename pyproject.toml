@@ -83,7 +83,7 @@ noelle-studio = "noelle.__main__:main"
 include = ["noelle*"]
 
 [tool.setuptools.package-data]
-noelle = ["config/*.json", "config/eval_datasets/*.jsonl", "app/assets/*", "app/i18n/*.json"]
+noelle = ["config/*.json", "config/eval_datasets/*.jsonl", "app/assets/*", "app/assets/fonts/*", "app/i18n/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

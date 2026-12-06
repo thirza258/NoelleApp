@@ -164,6 +164,7 @@ class KnowledgePage(QWidget):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
+        titles.addWidget(label("KNOWLEDGE", "eyebrow"))
         titles.addWidget(label("Knowledge", "h2"))
         titles.addWidget(label("Local knowledge bases for grounded answers: index documents, search them and measure "
                                "how well retrieval finds the right ones. Everything runs on this machine.", "muted",
@@ -672,6 +673,9 @@ class DocumentsTab(QWidget):
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Document", "Chunks", "Size", "Added"])
         self.tree.setRootIsDecorated(False)
+        self.tree.setUniformRowHeights(True)
+        self.tree.setAlternatingRowColors(True)
+        self.tree.setIndentation(0)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column, width in ((1, 70), (2, 90), (3, 110)):
@@ -869,6 +873,9 @@ class SearchTab(QWidget):
         self.results.setHeaderLabels(["#", "Score", "Document", "Page", "Passage"])
         self.results.headerItem().setToolTip(1, SCORE_TIP)
         self.results.setRootIsDecorated(False)
+        self.results.setUniformRowHeights(True)
+        self.results.setAlternatingRowColors(True)
+        self.results.setIndentation(0)
         self.results.header().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         for column, width in ((0, 36), (1, 64), (2, 200), (3, 50)):
             self.results.setColumnWidth(column, width)
@@ -999,6 +1006,9 @@ class RunView(QWidget):
         layout.addLayout(self.grid)
         self.table = QTableWidget(0, len(self.COLUMNS))
         self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        self.table.verticalHeader().setDefaultSectionSize(theme.TABLE_ROW_HEIGHT)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.horizontalHeaderItem(4).setToolTip("Reciprocal rank: 1 / rank of the first relevant hit")
         self.table.horizontalHeaderItem(6).setToolTip("Rank of the first relevant hit")
         header = self.table.horizontalHeader()
@@ -1090,6 +1100,9 @@ class EvaluateTab(QWidget):
         editor_layout.addLayout(head)
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Query", "Relevant documents"])
+        self.table.verticalHeader().setDefaultSectionSize(theme.TABLE_ROW_HEIGHT)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

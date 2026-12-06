@@ -3,20 +3,44 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
-from PySide6.QtWidgets import QMainWindow, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import QTimer, Qt, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QDockWidget,
+    QHBoxLayout,
+    QLineEdit,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QStackedWidget,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
 
-from noelle import APP_NAME
-from noelle.app import icons
+from noelle import APP_NAME, __version__, paths
+from noelle.app import icons, theme
 from noelle.app.context import AppContext
-from noelle.app.ui.navigation_bar import NavigationBar
+from noelle.app.ui.app_bar import AppToolBar
+from noelle.app.ui.inspector import InspectorPanel
+from noelle.app.ui.navigation_bar import PAGES, NavigationBar
 from noelle.app.ui.widgets.common import Banner, Toast, open_external_url, widget_alive
 from noelle.app.ui.widgets.vram_meter import TelemetryBar
 
 log = logging.getLogger("noelle.ui")
+
+WORKSPACE_PROFILES: dict[str, dict[str, bool]] = {
+    "Standard": {"nav": True, "inspector": False, "explorer": False, "console": False},
+    "Model development": {"nav": True, "inspector": True, "explorer": True, "console": False},
+    "Research & evaluation": {"nav": True, "inspector": True, "explorer": False, "console": True},
+    "Monitoring": {"nav": False, "inspector": True, "explorer": False, "console": True},
+    "Developer": {"nav": True, "inspector": False, "explorer": True, "console": True},
+}
 
 
 class MainWindow(QMainWindow):
@@ -28,6 +52,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1280, 800)
         self.resize(1440, 900)
         self._toasts: list[Toast] = []
+        self._notifications: list[tuple[str, str]] = []
+        self._unread = 0
 
         ctx.toast = self.toast
         ctx.open_model = self.open_model
@@ -40,11 +66,30 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self.nav = NavigationBar()
+        self.appbar = AppToolBar()
+        self.appbar.page_search_requested.connect(self._search_pages)
+        self.appbar.model_selected.connect(self._open_model_by_id)
+        self.appbar.settings_requested.connect(self.open_settings)
+        self.appbar.notifications_requested.connect(self._show_notifications)
+        self.appbar.inspector_toggled.connect(self._set_inspector_visible)
+        layout.addWidget(self.appbar)
+
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+
+        self.nav = NavigationBar(ctx.settings)
         self.nav.page_requested.connect(self.navigate)
         self.nav.settings_requested.connect(self.open_settings)
         self.nav.downloads_requested.connect(lambda: self.navigate("storage"))
-        layout.addWidget(self.nav)
+        if not bool(ctx.settings.get("ui.nav_visible", True)):
+            self.nav.hide()
+        body.addWidget(self.nav)
+
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
 
         self.crash_banner = Banner("danger", "")
         self.crash_banner.add_action("Restart runtime", self._restart_runtime, "primary")
@@ -52,17 +97,26 @@ class MainWindow(QMainWindow):
         self.crash_banner.hide()
         banner_host = QWidget()
         banner_layout = QVBoxLayout(banner_host)
-        banner_layout.setContentsMargins(16, 10, 16, 0)
+        banner_layout.setContentsMargins(16, 8, 16, 0)
         banner_layout.addWidget(self.crash_banner)
         self.update_banner = Banner("info", "")
         self.update_banner.hide()
         banner_layout.addWidget(self.update_banner)
         self._banner_host = banner_host
         banner_host.hide()
-        layout.addWidget(banner_host)
+        content_layout.addWidget(banner_host)
 
         self.stack = QStackedWidget()
-        layout.addWidget(self.stack, 1)
+        content_layout.addWidget(self.stack, 1)
+        body.addWidget(content, 1)
+
+        self.inspector = InspectorPanel(ctx)
+        self._inspector_visible = bool(ctx.settings.get("ui.inspector_visible", False))
+        self.inspector.setVisible(self._inspector_visible)
+        self.appbar.set_inspector_visible(self._inspector_visible)
+        body.addWidget(self.inspector)
+
+        layout.addLayout(body, 1)
         self.telemetry = TelemetryBar()
         self.telemetry.restart_requested.connect(self._restart_runtime)
         self.telemetry.server_clicked.connect(lambda: self.navigate("server"))
@@ -99,6 +153,7 @@ class MainWindow(QMainWindow):
         ctx.extras["evaluate_page"] = self.pages["evaluate"]
         self.pages["discover"].model_selected.connect(self.open_model)  # type: ignore[attr-defined]
         self.pages["knowledge"].collections_changed.connect(self._knowledge_changed)  # type: ignore[attr-defined]
+        self._build_workspace_docks()
 
         ctx.runtime.models_changed.connect(self._record_model_use)
         ctx.runtime.state_changed.connect(self._on_runtime_state)
@@ -109,8 +164,9 @@ class MainWindow(QMainWindow):
         ctx.downloads.job_finished.connect(self._on_download_finished)
         self.telemetry.set_runtime_state(ctx.runtime.state)
 
-        from noelle.app.ui.navigation_bar import PAGES
-
+        self.appbar.set_search_suggestions([text for _key, text, _icon in PAGES])
+        self._refresh_model_selector()
+        self._build_menus()
         for index, key in enumerate([key for key, _text, _icon in PAGES][:9], start=1):
             shortcut = QShortcut(QKeySequence(f"Ctrl+{index}"), self)
             shortcut.activated.connect(lambda k=key: self.navigate(k))
@@ -122,6 +178,7 @@ class MainWindow(QMainWindow):
             start = getattr(page, "start", None)
             if callable(start):
                 start()
+        self._refresh_model_selector()
         QTimer.singleShot(400, self._refresh_account)
         QTimer.singleShot(2500, self._check_updates)
         if not self.ctx.registry.list_models():
@@ -134,6 +191,7 @@ class MainWindow(QMainWindow):
         def done(added: list[str]) -> None:
             if added:
                 self.toast(f"Found {len(added)} model(s) already on this machine — see Discover › Downloaded.", "success")
+                self._refresh_model_selector()
                 for key in ("discover", "evaluate", "labs", "compare", "storage"):
                     refresh = getattr(self.pages[key], "on_library_changed", None)
                     if callable(refresh):
@@ -145,8 +203,14 @@ class MainWindow(QMainWindow):
         page = self.pages.get(key)
         if page is None:
             return
+        self._current_key = key
         self.stack.setCurrentWidget(page)
         self.nav.set_current(key)
+        self.inspector.set_page(key)
+        if key == "workspace":
+            summary = getattr(page, "summary", None)
+            if summary is not None:
+                self.inspector.set_model(summary)
         activated = getattr(page, "on_activated", None)
         if callable(activated):
             activated()
@@ -154,6 +218,12 @@ class MainWindow(QMainWindow):
     def open_model(self, model: Any) -> None:
         self.pages["workspace"].set_model(model)  # type: ignore[attr-defined]
         self.navigate("workspace")
+        self.inspector.set_model(getattr(self.pages["workspace"], "summary", None))
+        repo_id = getattr(model, "repo_id", None) or getattr(model, "id", None)
+        if repo_id is None and isinstance(model, str):
+            repo_id = model
+        if repo_id:
+            self.appbar.set_active_model(str(repo_id))
 
     def toast(self, text: str, kind: str = "info") -> None:
         # Qt deletes a faded-out toast; its Python wrapper then raises on any attribute access
@@ -164,6 +234,10 @@ class MainWindow(QMainWindow):
         offset = sum(t.height() + 8 for t in self._toasts)
         toast.show_at_corner(offset)
         self._toasts.append(toast)
+        self._notifications.append((kind, text))
+        del self._notifications[:-50]
+        self._unread += 1
+        self.appbar.set_notification_count(self._unread)
 
     def _forget_toast(self, toast: Toast) -> None:
         try:
@@ -179,7 +253,8 @@ class MainWindow(QMainWindow):
             self._refresh_account()
             if dialog.theme_changed:
                 answer = QMessageBox.question(self, "Restart Noelle?",
-                                              "The new theme is applied when Noelle restarts. Restart now?",
+                                              "The new appearance settings are applied when Noelle restarts. "
+                                              "Restart now?",
                                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
                 if answer == QMessageBox.StandardButton.Yes:
                     self.restart_app()
@@ -187,6 +262,343 @@ class MainWindow(QMainWindow):
             if dialog.runtime_restart_needed:
                 self.toast("Runtime settings changed — restarting the model runtime.", "info")
                 self._restart_runtime()
+
+    # -------------------------------------------------------- workspace docks
+    def _build_workspace_docks(self) -> None:
+        self.explorer = QTreeWidget()
+        self.explorer.setHeaderHidden(True)
+        self.explorer.setMinimumWidth(190)
+        self.explorer.itemDoubleClicked.connect(self._explorer_open)
+        self.explorer_dock = QDockWidget("Workspace Explorer", self)
+        self.explorer_dock.setObjectName("WorkspaceExplorer")
+        self.explorer_dock.setMinimumWidth(200)
+        self.explorer_dock.setWidget(self.explorer)
+        self.explorer_dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea
+                                           | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.explorer_dock)
+        self.explorer_dock.visibilityChanged.connect(self._explorer_visibility_changed)
+
+        self.console_output = QPlainTextEdit()
+        self.console_output.setReadOnly(True)
+        self.console_output.setProperty("code", True)
+        self.console_output.setMaximumBlockCount(500)
+        self.console_input = QLineEdit()
+        self.console_input.setPlaceholderText("help · navigate discover · open <repo> · theme dark · inspector on")
+        self.console_input.returnPressed.connect(self._run_console_command)
+        console_body = QWidget()
+        console_layout = QVBoxLayout(console_body)
+        console_layout.setContentsMargins(6, 6, 6, 6)
+        console_layout.setSpacing(4)
+        console_layout.addWidget(self.console_output, 1)
+        console_layout.addWidget(self.console_input)
+        self.console_dock = QDockWidget("Command Console", self)
+        self.console_dock.setObjectName("CommandConsole")
+        self.console_dock.setMinimumHeight(110)
+        self.console_dock.setWidget(console_body)
+        self.console_dock.setAllowedAreas(Qt.DockWidgetArea.BottomDockWidgetArea
+                                          | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.console_dock)
+        self.console_dock.visibilityChanged.connect(self._console_visibility_changed)
+
+        self._populate_explorer()
+        self._set_explorer_visible(bool(self.ctx.settings.get("ui.explorer_visible", False)))
+        self._set_console_visible(bool(self.ctx.settings.get("ui.console_visible", False)))
+
+    def _populate_explorer(self) -> None:
+        if not hasattr(self, "explorer"):
+            return
+        self.explorer.clear()
+        pages_root = QTreeWidgetItem(["Pages"])
+        for key, text, _icon in PAGES:
+            item = QTreeWidgetItem([text])
+            item.setData(0, Qt.ItemDataRole.UserRole, ("page", key))
+            pages_root.addChild(item)
+        models_root = QTreeWidgetItem(["Models"])
+        for repo_id in sorted({record.repo_id for record in self.ctx.registry.list_models()}):
+            item = QTreeWidgetItem([repo_id])
+            item.setData(0, Qt.ItemDataRole.UserRole, ("model", repo_id))
+            models_root.addChild(item)
+        self.explorer.addTopLevelItems([pages_root, models_root])
+        self.explorer.expandAll()
+
+    def _explorer_open(self, item: QTreeWidgetItem, _column: int) -> None:
+        data = item.data(0, Qt.ItemDataRole.UserRole)
+        if not data:
+            return
+        kind, value = data
+        if kind == "page":
+            self.navigate(str(value))
+        elif kind == "model":
+            self._open_model_by_id(str(value))
+
+    def _explorer_visibility_changed(self, visible: bool) -> None:
+        self.ctx.settings.set("ui.explorer_visible", bool(visible))
+        action = getattr(self, "explorer_action", None)
+        if action is not None:
+            action.blockSignals(True)
+            action.setChecked(bool(visible))
+            action.blockSignals(False)
+        if visible:
+            self._populate_explorer()
+
+    def _console_visibility_changed(self, visible: bool) -> None:
+        self.ctx.settings.set("ui.console_visible", bool(visible))
+        action = getattr(self, "console_action", None)
+        if action is not None:
+            action.blockSignals(True)
+            action.setChecked(bool(visible))
+            action.blockSignals(False)
+
+    def _set_explorer_visible(self, visible: bool) -> None:
+        self.explorer_dock.setVisible(bool(visible))
+        if visible:
+            self.resizeDocks([self.explorer_dock], [230], Qt.Orientation.Horizontal)
+
+    def _set_console_visible(self, visible: bool) -> None:
+        self.console_dock.setVisible(bool(visible))
+        if visible:
+            self.resizeDocks([self.console_dock], [180], Qt.Orientation.Vertical)
+
+    def _console_write(self, text: str) -> None:
+        self.console_output.appendPlainText(text)
+
+    def _run_console_command(self) -> None:
+        line = self.console_input.text().strip()
+        self.console_input.clear()
+        if not line:
+            return
+        self._console_write(f"› {line}")
+        parts = line.split()
+        command = parts[0].lower()
+        argument = parts[1].lower() if len(parts) > 1 else ""
+        pages = {key: text for key, text, _icon in PAGES}
+        if command in ("help", "?"):
+            self._console_write("Commands: navigate <page> · open <repo_id> · pages · theme <light|dark|system> · "
+                                "inspector <on|off|toggle> · nav <on|off|toggle> · profile <name> · clear")
+        elif command == "clear":
+            self.console_output.clear()
+        elif command == "pages":
+            self._console_write(" · ".join(pages.values()))
+        elif command == "navigate" and len(parts) > 1:
+            key = parts[1].lower()
+            if key in pages:
+                self.navigate(key)
+                self._console_write(f"Opened {pages[key]}.")
+            else:
+                self._console_write(f"Unknown page “{parts[1]}”. Try: {', '.join(pages)}")
+        elif command == "open" and len(parts) > 1:
+            self._open_model_by_id(parts[1])
+            self._console_write(f"Opening {parts[1]}…")
+        elif command == "theme" and argument in theme.THEMES:
+            self.ctx.settings.set("ui.theme", argument)
+            self._console_write(f"Theme set to {theme.THEMES[argument]}. Restart Noelle to apply it.")
+        elif command == "inspector":
+            visible = not self._inspector_visible if argument in ("", "toggle") else argument == "on"
+            self._set_inspector_visible(visible)
+            self._console_write(f"Inspector {'shown' if visible else 'hidden'}.")
+        elif command == "nav":
+            visible = (not self.nav.isVisible()) if argument in ("", "toggle") else argument == "on"
+            self._toggle_nav(visible)
+            self._console_write(f"Navigation {'shown' if visible else 'hidden'}.")
+        elif command == "profile":
+            name = " ".join(parts[1:])
+            if name:
+                self._apply_profile(name)
+        else:
+            self._console_write("Unknown command. Type “help” for the supported operations.")
+
+    def _apply_profile(self, name: str) -> None:
+        match = next((key for key in WORKSPACE_PROFILES if key.lower() == name.strip().lower()), None)
+        if match is None:
+            self._console_write(f"Unknown profile “{name}”. Try: {', '.join(WORKSPACE_PROFILES)}")
+            return
+        profile = WORKSPACE_PROFILES[match]
+        self._toggle_nav(profile["nav"])
+        self._set_inspector_visible(profile["inspector"])
+        self._set_explorer_visible(profile["explorer"])
+        self._set_console_visible(profile["console"])
+        self.toast(f"Workspace profile: {match}", "info")
+
+    # ------------------------------------------------------------- shell UI
+    def _menu_action(self, menu: QMenu, text: str, slot: Any, shortcut: str | None = None, *,
+                     checkable: bool = False, checked: bool = False) -> QAction:
+        action = QAction(text, self)
+        if shortcut:
+            action.setShortcut(QKeySequence(shortcut))
+        if checkable:
+            action.setCheckable(True)
+            action.setChecked(checked)
+        action.triggered.connect(slot)
+        menu.addAction(action)
+        return action
+
+    def _build_menus(self) -> None:
+        bar = self.menuBar()
+        file_menu = bar.addMenu("&File")
+        self._menu_action(file_menu, "Discover models", lambda: self.navigate("discover"))
+        self._menu_action(file_menu, "Import models from disk", self.import_cached_models)
+        file_menu.addSeparator()
+        self._menu_action(file_menu, "Settings…", self.open_settings, "Ctrl+,")
+        file_menu.addSeparator()
+        self._menu_action(file_menu, "Exit", self.close, "Ctrl+Q")
+
+        edit_menu = bar.addMenu("&Edit")
+        self._menu_action(edit_menu, "Find…", self.appbar.focus_search, "Ctrl+F")
+
+        view_menu = bar.addMenu("&View")
+        self.nav_action = self._menu_action(view_menu, "Navigation sidebar", self._toggle_nav,
+                                            checkable=True, checked=self.nav.isVisible())
+        self.inspector_action = self._menu_action(view_menu, "Context inspector", self._set_inspector_visible,
+                                                  checkable=True, checked=self._inspector_visible)
+        self._menu_action(view_menu, "Status bar", self._toggle_status_bar, checkable=True, checked=True)
+        self.explorer_action = self._menu_action(view_menu, "Workspace explorer", self._set_explorer_visible,
+                                                 checkable=True, checked=self.explorer_dock.isVisible())
+        self.console_action = self._menu_action(view_menu, "Command console", self._set_console_visible,
+                                                checkable=True, checked=self.console_dock.isVisible())
+        profile_menu = view_menu.addMenu("Workspace profile")
+        for name in WORKSPACE_PROFILES:
+            self._menu_action(profile_menu, name, lambda _checked=False, n=name: self._apply_profile(n))
+        view_menu.addSeparator()
+        theme_menu = view_menu.addMenu("Theme")
+        theme_group = QActionGroup(self)
+        theme_group.setExclusive(True)
+        current_theme = str(self.ctx.settings.get("ui.theme") or "system")
+        for key, text in theme.THEMES.items():
+            action = QAction(text, self)
+            action.setCheckable(True)
+            action.setChecked(key == current_theme)
+            action.triggered.connect(lambda _checked=False, k=key: self._set_theme(k))
+            theme_group.addAction(action)
+            theme_menu.addAction(action)
+        view_menu.addSeparator()
+        self._menu_action(view_menu, "Full screen", self._toggle_full_screen, "F11")
+
+        models_menu = bar.addMenu("&Models")
+        self._menu_action(models_menu, "Discover", lambda: self.navigate("discover"))
+        self._menu_action(models_menu, "Downloaded library", self._open_library)
+        self._menu_action(models_menu, "Workspace", lambda: self.navigate("workspace"))
+        self._menu_action(models_menu, "Compare", lambda: self.navigate("compare"))
+
+        runtime_menu = bar.addMenu("&Runtime")
+        self._menu_action(runtime_menu, "Restart runtime", self._restart_runtime)
+        self._menu_action(runtime_menu, "API server", lambda: self.navigate("server"))
+        self._menu_action(runtime_menu, "Storage", lambda: self.navigate("storage"))
+
+        tools_menu = bar.addMenu("&Tools")
+        for key in ("mission", "evaluate", "labs", "training", "workflow", "knowledge"):
+            text = next(text for k, text, _icon in PAGES if k == key)
+            self._menu_action(tools_menu, text, lambda _checked=False, k=key: self.navigate(k))
+
+        window_menu = bar.addMenu("&Window")
+        self._menu_action(window_menu, "Next page", lambda: self._cycle_page(1), "Alt+Right")
+        self._menu_action(window_menu, "Previous page", lambda: self._cycle_page(-1), "Alt+Left")
+
+        help_menu = bar.addMenu("&Help")
+        self._menu_action(help_menu, f"About {APP_NAME}", self._show_about)
+        self._menu_action(help_menu, "Open data folder", self._open_data_folder)
+
+    def _refresh_model_selector(self) -> None:
+        ids = sorted({record.repo_id for record in self.ctx.registry.list_models()})
+        active = self.appbar.model.currentData()
+        self.appbar.set_models(ids, active=active)
+        self._populate_explorer()
+
+    def _open_model_by_id(self, repo_id: str) -> None:
+        record = self.ctx.registry.get_model(repo_id)
+        if record is None:
+            self.toast(f"{repo_id} is not in the local library yet.", "warning")
+            return
+        self.open_model(record)
+
+    def _open_library(self) -> None:
+        self.navigate("discover")
+        page = self.pages["discover"]
+        set_category = getattr(page, "set_category", None)
+        if callable(set_category):
+            set_category("library")
+
+    def _search_pages(self, text: str) -> None:
+        needle = text.strip().lower()
+        if not needle:
+            return
+        for key, title, _icon in PAGES:
+            if needle in title.lower():
+                self.navigate(key)
+                return
+        self.toast(f"No page matches “{text}”.", "info")
+
+    def _show_notifications(self) -> None:
+        menu = QMenu(self)
+        if not self._notifications:
+            empty = menu.addAction("No notifications yet")
+            empty.setEnabled(False)
+        else:
+            for kind, text in reversed(self._notifications[-12:]):
+                action = menu.addAction(f"[{kind}] {re.sub(r'<[^>]+>', '', text)}")
+                action.setEnabled(False)
+            menu.addSeparator()
+            menu.addAction("Clear notifications", self._clear_notifications)
+        self._unread = 0
+        self.appbar.set_notification_count(0)
+        button = self.appbar.notify_btn
+        menu.exec(button.mapToGlobal(button.rect().bottomRight()))
+
+    def _clear_notifications(self) -> None:
+        self._notifications.clear()
+        self._unread = 0
+        self.appbar.set_notification_count(0)
+
+    def _set_inspector_visible(self, visible: bool) -> None:
+        self._inspector_visible = bool(visible)
+        self.inspector.setVisible(self._inspector_visible)
+        self.appbar.set_inspector_visible(self._inspector_visible)
+        self.ctx.settings.set("ui.inspector_visible", self._inspector_visible)
+        action = getattr(self, "inspector_action", None)
+        if action is not None:
+            action.blockSignals(True)
+            action.setChecked(self._inspector_visible)
+            action.blockSignals(False)
+
+    def _toggle_nav(self, visible: bool) -> None:
+        self.nav.setVisible(bool(visible))
+        self.ctx.settings.set("ui.nav_visible", bool(visible))
+        action = getattr(self, "nav_action", None)
+        if action is not None:
+            action.blockSignals(True)
+            action.setChecked(bool(visible))
+            action.blockSignals(False)
+
+    def _toggle_status_bar(self, visible: bool) -> None:
+        self.telemetry.setVisible(bool(visible))
+
+    def _toggle_full_screen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def _cycle_page(self, step: int) -> None:
+        keys = [key for key, _text, _icon in PAGES]
+        try:
+            index = keys.index(getattr(self, "_current_key", "discover"))
+        except ValueError:
+            index = 0
+        self.navigate(keys[(index + step) % len(keys)])
+
+    def _set_theme(self, key: str) -> None:
+        self.ctx.settings.set("ui.theme", key)
+        answer = QMessageBox.question(self, "Restart Noelle?",
+                                      "The theme is applied when Noelle restarts. Restart now?",
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes:
+            self.restart_app()
+
+    def _show_about(self) -> None:
+        QMessageBox.about(self, f"About {APP_NAME}",
+                          f"<b>{APP_NAME}</b> {__version__}<br>Local-first AI engineering workstation.")
+
+    def _open_data_folder(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.home())))
 
     def restart_app(self) -> None:
         """Close this window (with the usual download check) and start a fresh instance."""
@@ -301,6 +713,7 @@ class MainWindow(QMainWindow):
 
     def _on_download_finished(self, repo_id: str, ok: bool) -> None:
         self._update_download_indicator()
+        self._refresh_model_selector()
         job = self.ctx.downloads.job(repo_id)
         if ok:
             self.toast(f"Downloaded {repo_id}", "success")

@@ -6,10 +6,24 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from noelle.app import icons, theme
-from noelle.app.ui.widgets.common import Avatar, FlowLayout, Pill, Spinner, button, human_count, icon_button, label, time_ago
+from noelle.app.ui.widgets.common import (
+    ElidedLabel,
+    FlowLayout,
+    Pill,
+    Spinner,
+    Tag,
+    button,
+    clear_layout,
+    divider,
+    human_count,
+    icon_button,
+    label,
+    time_ago,
+)
+from noelle.runtime import tasks
 from noelle.runtime.preflight import Compatibility, format_params
 
 HERO_WIDTH = 380
@@ -52,8 +66,8 @@ class HeroCard(QFrame):
 
         ident = QHBoxLayout()
         ident.setSpacing(12)
-        self.avatar = Avatar("", 52, radius=14)
-        ident.addWidget(self.avatar)
+        self.task = Tag("")
+        ident.addWidget(self.task)
         names = QVBoxLayout()
         names.setSpacing(2)
         self.author = label("", "muted")
@@ -72,8 +86,22 @@ class HeroCard(QFrame):
         root.addWidget(self.badges_host)
 
         self.blurb = label("", "muted", wrap=True)
-        self.blurb.setMaximumHeight(120)
+        self.blurb.setMaximumHeight(150)
         root.addWidget(self.blurb)
+        root.addStretch(1)
+
+        self.more_label = label("ALSO TRENDING", "eyebrow")
+        self.more_label.hide()
+        root.addWidget(self.more_label)
+        self.more_host = QWidget()
+        self.more_host.hide()
+        self.more_layout = QVBoxLayout(self.more_host)
+        self.more_layout.setContentsMargins(0, 0, 0, 0)
+        self.more_layout.setSpacing(2)
+        root.addWidget(self.more_host)
+
+        root.addStretch(1)
+        root.addWidget(divider())
 
         stats = QHBoxLayout()
         stats.setSpacing(18)
@@ -97,7 +125,6 @@ class HeroCard(QFrame):
 
         self.notice = label("", "faint", wrap=True)
         root.addWidget(self.notice)
-        root.addStretch(1)
 
         actions = QHBoxLayout()
         self.try_btn = button("Try This Model", "play", "primary")
@@ -148,6 +175,8 @@ class HeroCard(QFrame):
         self.title.setText("Trending is unavailable")
         self.notice.setText(message)
         self.try_btn.setEnabled(False)
+        self.more_label.setVisible(False)
+        self.more_host.setVisible(False)
 
     def set_models(self, models: list[Any], compat: Callable[[Any], Compatibility]) -> None:
         self._models = models
@@ -156,6 +185,8 @@ class HeroCard(QFrame):
         self.try_btn.setEnabled(bool(models))
         if not models:
             self.title.setText("Nothing trending here yet")
+            self.more_label.setVisible(False)
+            self.more_host.setVisible(False)
             return
         self.show_index(0)
         if len(models) > 1:
@@ -174,13 +205,13 @@ class HeroCard(QFrame):
         self._index = index % len(self._models)
         model = self._models[self._index]
         self.eyebrow.setText(f"TRENDING #{self._index + 1}")
-        self.avatar.set_name(model.namespace)
         self.author.setText(model.namespace)
         self.updated.setText(f"Updated {time_ago(model.last_modified)}" if model.last_modified else "")
+        task = tasks.task_label(model.pipeline_tag)
+        self.task.set_text(task or "")
+        self.task.setToolTip(model.pipeline_tag or "")
         self.title.setText(model.name)
         self.badges.clear()
-        if model.pipeline_tag:
-            self.badges.addWidget(Pill(model.pipeline_tag, "info"))
         if model.param_count:
             self.badges.addWidget(Pill(f"{format_params(model.param_count)} params", "accent"))
         if model.context_length:
@@ -211,6 +242,43 @@ class HeroCard(QFrame):
         self.notice.setText("" if supported else "This task has no playground in Noelle yet.")
         self.dots.setText("  ".join("●" if i == self._index else "○" for i in range(len(self._models))))
         self.dots.setStyleSheet(f"color: {theme.TEXT_FAINT}; font-size: 9px;")
+        self._render_more()
+
+    def _render_more(self) -> None:
+        clear_layout(self.more_layout)
+        others = [(i, model) for i, model in enumerate(self._models) if i != self._index][:4]
+        self.more_label.setVisible(bool(others))
+        self.more_host.setVisible(bool(others))
+        for index, model in others:
+            self.more_layout.addWidget(self._more_row(index, model))
+
+    def _more_row(self, index: int, model: Any) -> QWidget:
+        row = QPushButton()
+        row.setProperty("variant", "ghost")
+        row.setStyleSheet("QPushButton { padding: 0; text-align: left; }")
+        row.setCursor(Qt.CursorShape.PointingHandCursor)
+        row.setFixedHeight(42)
+        row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        row.setToolTip(f"{model.namespace} · {tasks.task_label(model.pipeline_tag) or 'Model'}")
+        row.clicked.connect(lambda _=False, i=index: self.show_index(i))
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(6, 3, 6, 3)
+        layout.setSpacing(8)
+        rank = label(f"{index + 1:02d}", "faint")
+        rank.setFixedWidth(20)
+        layout.addWidget(rank)
+        text = QVBoxLayout()
+        text.setSpacing(0)
+        name = ElidedLabel(model.name, "h3")
+        text.addWidget(name)
+        text.addWidget(ElidedLabel(model.namespace, "faint"))
+        layout.addLayout(text, 1)
+        task = tasks.task_label(model.pipeline_tag)
+        if task:
+            layout.addWidget(Tag(task))
+        for child in row.findChildren(QLabel):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        return row
 
     def _set_blurb(self, repo_id: str, text: str) -> None:
         self._blurbs[repo_id] = text

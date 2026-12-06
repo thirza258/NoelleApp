@@ -237,6 +237,7 @@ class TrainingPage(QWidget):
         root.setSpacing(10)
         titles = QVBoxLayout()
         titles.setSpacing(2)
+        titles.addWidget(label("TRAINING", "eyebrow"))
         titles.addWidget(label("Training Studio", "h2"))
         titles.addWidget(label("Prepare data, estimate the hardware budget, fine-tune locally and keep every "
                                "checkpoint. Data and models never leave this machine unless you export them.",

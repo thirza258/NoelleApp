@@ -8,12 +8,22 @@ from PySide6.QtCore import QSize, QTimer, Signal
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from noelle.app import icons, theme
-from noelle.app.ui.widgets.common import Avatar, Card, ElidedLabel, Pill, Spinner, human_count, label, time_ago
-from noelle.runtime import runnability
+from noelle.app.ui.widgets.common import (
+    Card,
+    ElidedLabel,
+    Pill,
+    Spinner,
+    Tag,
+    divider,
+    human_count,
+    label,
+    time_ago,
+)
+from noelle.runtime import runnability, tasks
 from noelle.runtime.preflight import Compatibility, format_params
 
 CARD_MIN_WIDTH = 286
-CARD_HEIGHT = 140
+CARD_HEIGHT = 150
 SPACING = 12
 _BADGE_TEXT = {"green": "Runs natively", "yellow": "Needs 4-bit", "red": "CPU fallback", "unknown": "Unknown size"}
 
@@ -45,40 +55,41 @@ class ModelCard(Card):
         root.setContentsMargins(14, 13, 14, 12)
         root.setSpacing(8)
 
-        head = QHBoxLayout()
-        head.setSpacing(10)
-        head.addWidget(Avatar(model.namespace, 34, radius=9))
-        names = QVBoxLayout()
-        names.setSpacing(1)
+        head = QVBoxLayout()
+        head.setSpacing(1)
+        task = tasks.task_label(model.pipeline_tag)
+        self.task = Tag(task or "", tooltip=model.pipeline_tag)
+        head.addWidget(self.task)
         self.name = ElidedLabel(model.name, "h3")
-        names.addWidget(self.name)
+        head.addWidget(self.name)
         self.author = ElidedLabel(model.namespace, "muted")
-        names.addWidget(self.author)
-        head.addLayout(names, 1)
+        head.addWidget(self.author)
         root.addLayout(head)
 
-        pills = QHBoxLayout()
-        pills.setSpacing(6)
-        if model.pipeline_tag:
-            pills.addWidget(Pill(model.pipeline_tag, "info"))
+        meta = QHBoxLayout()
+        meta.setSpacing(6)
+        facts = []
         if model.param_count:
-            pills.addWidget(Pill(format_params(model.param_count), "accent"))
+            facts.append(f"{format_params(model.param_count)} params")
+        if model.license:
+            facts.append(str(model.license)[:24])
+        if facts:
+            meta.addWidget(label(" · ".join(facts), "faint"))
         if downloaded:
-            pills.addWidget(Pill("downloaded", "green"))
+            meta.addWidget(Pill("downloaded", "green"))
         elif self.verdict is not None and not self.verdict.supported:
-            pills.addWidget(Pill(_verdict_badge(self.verdict), "red", tooltip=self.verdict.reason))
-        elif model.license:
-            pills.addWidget(Pill(str(model.license)[:16], "unknown"))
+            meta.addWidget(Pill(_verdict_badge(self.verdict), "red", tooltip=self.verdict.reason))
         if self.verdict is not None and self.verdict.verdict == runnability.NEEDS_COMPONENT:
-            pills.addWidget(Pill(f"needs {self.verdict.engine or 'component'}", "yellow",
-                                 tooltip=self.verdict.reason))
+            meta.addWidget(Pill(f"needs {self.verdict.engine or 'component'}", "yellow",
+                                tooltip=self.verdict.reason))
         if bool(getattr(model, "gated", False)):
-            pills.addWidget(Pill("gated", "yellow",
-                                 tooltip="Accept the licence on huggingface.co and add your token"))
-        pills.addStretch(1)
-        root.addLayout(pills)
+            meta.addWidget(Pill("gated", "yellow",
+                                tooltip="Accept the licence on huggingface.co and add your token"))
+        meta.addStretch(1)
+        root.addLayout(meta)
 
         root.addStretch(1)
+        root.addWidget(divider())
         foot = QHBoxLayout()
         foot.setSpacing(12)
         if model.downloads or model.likes:  # local-only library entries have no Hub stats

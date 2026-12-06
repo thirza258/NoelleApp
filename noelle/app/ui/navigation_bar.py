@@ -1,12 +1,22 @@
-"""Top navigation bar."""
+"""Grouped, collapsible application navigation sidebar."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Signal
-from PySide6.QtWidgets import QButtonGroup, QFrame, QHBoxLayout, QLabel, QWidget
+from typing import Any
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from noelle.app import icons, theme
-from noelle.app.ui.widgets.common import button, icon_button, label
+from noelle.app.ui.widgets.common import button, divider, icon_button, label
 
 PAGES = [
     ("discover", "Discover", "compass"),
@@ -22,51 +32,117 @@ PAGES = [
     ("server", "API", "server"),
 ]
 
+PAGE_INFO = {key: (text, icon_name) for key, text, icon_name in PAGES}
+
+# Information architecture from the enterprise shell specification.
+NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("WORKSPACE", ("mission", "workspace")),
+    ("MODELS", ("discover", "compare")),
+    ("ENGINEERING LABS", ("evaluate", "labs", "training", "workflow")),
+    ("KNOWLEDGE", ("knowledge",)),
+    ("DEVELOPER TOOLS", ("server",)),
+    ("SYSTEM", ("storage",)),
+)
+
+EXPANDED_WIDTH = 220
+COLLAPSED_WIDTH = 52
+
 
 class NavigationBar(QFrame):
     page_requested = Signal(str)
     settings_requested = Signal()
     downloads_requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, settings: Any | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("TopBar")
-        self.setFixedHeight(54)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 0, 12, 0)
-        layout.setSpacing(6)
+        self.setObjectName("Sidebar")
+        self._settings = settings
+        self._collapsed = bool(settings.get("ui.nav_collapsed", False)) if settings is not None else False
+        self._group_labels: list[QLabel] = []
+        self._texts: dict[str, str] = {}
+        self._downloads_label = ""
 
-        logo = QLabel()
-        logo.setPixmap(icons.app_icon().pixmap(QSize(26, 26)))
-        layout.addWidget(logo)
-        brand = label("Noelle", "h3")
-        brand.setStyleSheet("font-size: 15px; font-weight: 700;")
-        layout.addWidget(brand)
-        studio = label("AI Studio", "faint")
-        layout.addWidget(studio)
-        layout.addSpacing(22)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 10, 8, 8)
+        root.setSpacing(6)
+        root.setAlignment(Qt.AlignmentFlag.AlignTop)
 
+        brand = QHBoxLayout()
+        brand.setSpacing(8)
+        self.logo = QLabel()
+        self.logo.setPixmap(icons.app_icon().pixmap(QSize(22, 22)))
+        brand.addWidget(self.logo)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        self.brand = label("Noelle", "h3")
+        self.brand.setStyleSheet("font-weight: 700;")
+        self.studio = label("AI Studio", "faint")
+        names.addWidget(self.brand)
+        names.addWidget(self.studio)
+        brand.addLayout(names, 1)
+        self.collapse_btn = icon_button("chevron-left", "Collapse navigation", size=24, icon_size=14)
+        self.collapse_btn.clicked.connect(self.toggle_collapsed)
+        brand.addWidget(self.collapse_btn)
+        root.addLayout(brand)
+        root.addWidget(divider())
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(0, 2, 0, 0)
+        body_layout.setSpacing(2)
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
-        self._buttons = {}
-        for key, text, icon_name in PAGES:
-            btn = button(text, icon_name, "nav", checkable=True)
-            btn.setIcon(icons.icon(icon_name, theme.TEXT_MUTED, 16, active_color=theme.ACCENT))
-            btn.clicked.connect(lambda _=False, k=key: self.page_requested.emit(k))
-            self._group.addButton(btn)
-            self._buttons[key] = btn
-            layout.addWidget(btn)
-        layout.addStretch(1)
+        self._buttons: dict[str, Any] = {}
+        for group_name, keys in NAV_GROUPS:
+            group_label = label(group_name, "eyebrow")
+            group_label.setContentsMargins(4, 8, 0, 2)
+            body_layout.addWidget(group_label)
+            self._group_labels.append(group_label)
+            for key in keys:
+                text, icon_name = PAGE_INFO[key]
+                btn = button(text, icon_name, "nav", checkable=True)
+                btn.setIcon(icons.icon(icon_name, theme.TEXT_MUTED, 16, active_color=theme.ACCENT))
+                btn.clicked.connect(lambda _=False, k=key: self.page_requested.emit(k))
+                self._group.addButton(btn)
+                self._buttons[key] = btn
+                self._texts[key] = text
+                body_layout.addWidget(btn)
+        body_layout.addStretch(1)
+        scroll.setWidget(body)
+        root.addWidget(scroll, 1)
 
         self.downloads_btn = button("", "download", "ghost", tooltip="Downloads")
         self.downloads_btn.clicked.connect(self.downloads_requested)
         self.downloads_btn.hide()
-        layout.addWidget(self.downloads_btn)
+        root.addWidget(self.downloads_btn)
+
+        bottom = QHBoxLayout()
+        bottom.setSpacing(4)
         self.account = label("", "faint")
-        layout.addWidget(self.account)
+        bottom.addWidget(self.account, 1)
         self.settings_btn = icon_button("sliders", "Settings")
         self.settings_btn.clicked.connect(self.settings_requested)
-        layout.addWidget(self.settings_btn)
+        bottom.addWidget(self.settings_btn)
+        root.addLayout(bottom)
+
+        self._apply_collapsed()
+
+    # ----------------------------------------------------------------- API
+    @property
+    def collapsed(self) -> bool:
+        return self._collapsed
+
+    def toggle_collapsed(self) -> None:
+        self.set_collapsed(not self._collapsed)
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        self._collapsed = bool(collapsed)
+        self._apply_collapsed()
+        if self._settings is not None:
+            self._settings.set("ui.nav_collapsed", self._collapsed)
 
     def set_current(self, key: str) -> None:
         btn = self._buttons.get(key)
@@ -75,10 +151,13 @@ class NavigationBar(QFrame):
 
     def set_active_downloads(self, count: int, fraction: float | None = None) -> None:
         if count <= 0:
+            self._downloads_label = ""
             self.downloads_btn.hide()
             return
         pct = f" · {fraction * 100:.0f}%" if fraction is not None else ""
-        self.downloads_btn.setText(f"{count} downloading{pct}")
+        self._downloads_label = f"{count} downloading{pct}"
+        self.downloads_btn.setToolTip(self._downloads_label)
+        self.downloads_btn.setText("" if self._collapsed else self._downloads_label)
         self.downloads_btn.show()
 
     def set_account(self, name: str | None) -> None:
@@ -88,3 +167,24 @@ class NavigationBar(QFrame):
         else:
             self.account.setText("")
 
+    # -------------------------------------------------------------- internal
+    def _apply_collapsed(self) -> None:
+        self.setFixedWidth(COLLAPSED_WIDTH if self._collapsed else EXPANDED_WIDTH)
+        for group_label in self._group_labels:
+            group_label.setVisible(not self._collapsed)
+        for key, btn in self._buttons.items():
+            btn.setText("" if self._collapsed else self._texts[key])
+            btn.setToolTip(self._texts[key])
+            btn.setStyleSheet("QPushButton { padding-left: 0; padding-right: 0; }" if self._collapsed else "")
+        self.logo.setVisible(not self._collapsed)
+        self.brand.setVisible(not self._collapsed)
+        self.studio.setVisible(not self._collapsed)
+        self.account.setVisible(not self._collapsed)
+        self.collapse_btn.setIcon(icons.icon("chevron-right" if self._collapsed else "chevron-left",
+                                             theme.TEXT_MUTED, 14))
+        self.collapse_btn.setToolTip("Expand navigation" if self._collapsed else "Collapse navigation")
+        if self.downloads_btn.isVisible():
+            self.downloads_btn.setText("" if self._collapsed else self._downloads_label)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(EXPANDED_WIDTH, 600)

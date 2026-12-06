@@ -45,9 +45,14 @@ def test_toast_after_dismissal_does_not_touch_a_deleted_wrapper(qtbot: Any) -> N
         _forget_toast = MainWindow._forget_toast
 
         def __init__(self) -> None:
+            from types import SimpleNamespace
+
             super().__init__()
             self.setCentralWidget(QWidget())
             self._toasts: list[Any] = []
+            self._notifications: list[tuple[str, str]] = []
+            self._unread = 0
+            self.appbar = SimpleNamespace(set_notification_count=lambda _count: None)
 
     host = Host()
     host.resize(1200, 800)

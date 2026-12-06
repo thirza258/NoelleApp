@@ -27,6 +27,7 @@ class LabsPage(QWidget):
         root.setSpacing(10)
         titles = QVBoxLayout()
         titles.setSpacing(2)
+        titles.addWidget(label("ENGINEERING LABS", "eyebrow"))
         titles.addWidget(label("Evaluation Labs", "h2"))
         titles.addWidget(label("Benchmark on-device models against cloud APIs on identical inputs: retrieval quality, "
                                "speech recognition under noise, blind listening tests and document extraction. "

@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -26,8 +26,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
-    QTabWidget,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -61,33 +62,57 @@ class SettingsDialog(QDialog):
         self._before = {key: ctx.settings.get(key) for key in RUNTIME_KEYS}
         self._env_stop: threading.Event | None = None
         self.setWindowTitle("Settings")
-        self.setMinimumSize(760, 560)
+        self.setMinimumSize(880, 600)
+        self.resize(960, 720)
         root = QVBoxLayout(self)
-        root.setContentsMargins(18, 16, 18, 14)
-        tabs = QTabWidget()
-        tabs.setDocumentMode(True)
-        tabs.addTab(self._account_tab(), "Account")
-        tabs.addTab(self._ai_providers_tab(), "AI Providers")
-        tabs.addTab(self._appearance_tab(), "Appearance")
-        tabs.addTab(self._runtime_tab(), "Runtime")
-        tabs.addTab(self._environments_tab(), "Environments")
-        tabs.addTab(self._storage_tab(), "Storage")
-        tabs.addTab(self._grounding_tab(), "Grounding")
-        tabs.addTab(self._chat_voice_tab(), "Chat & Voice")
-        tabs.addTab(self._components_tab(), "Components")
-        tabs.addTab(self._about_tab(), "About")
-        root.addWidget(tabs, 1)
+        root.setContentsMargins(0, 0, 0, 0)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.category_list = QListWidget()
+        self.category_list.setObjectName("SettingsNav")
+        self.category_list.setFixedWidth(190)
+        self.category_pages = QStackedWidget()
+        for builder, title in (
+            (self._general_tab, "General"),
+            (self._appearance_tab, "Appearance"),
+            (self._ai_providers_tab, "Providers"),
+            (self._account_tab, "Account"),
+            (self._security_tab, "Security"),
+            (self._runtime_tab, "Runtime"),
+            (self._environments_tab, "Environments"),
+            (self._storage_tab, "Storage"),
+            (self._grounding_tab, "Grounding"),
+            (self._chat_voice_tab, "Assistant"),
+            (self._components_tab, "Components"),
+            (self._about_tab, "About"),
+        ):
+            self.category_pages.addWidget(builder())
+            self.category_list.addItem(QListWidgetItem(title))
+        self.category_list.currentRowChanged.connect(self.category_pages.setCurrentIndex)
+        self.category_list.setCurrentRow(0)
+        body.addWidget(self.category_list)
+        body.addWidget(self.category_pages, 1)
+        root.addLayout(body, 1)
+        footer = QWidget()
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(16, 10, 16, 12)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
+        footer_layout.addWidget(buttons)
+        root.addWidget(footer)
 
     # ---------------------------------------------------------------- tabs
     def _page(self) -> tuple[QWidget, QVBoxLayout]:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(6, 14, 6, 6)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(18, 16, 16, 10)
         layout.setSpacing(12)
+        page = QScrollArea()
+        page.setWidgetResizable(True)
+        page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page.setWidget(content)
         return page, layout
 
     def _account_tab(self) -> QWidget:
@@ -297,8 +322,32 @@ class SettingsDialog(QDialog):
         self.theme_choice.setCurrentIndex(max(self.theme_choice.findData(current), 0))
         form.addRow("Theme", self.theme_choice)
         layout.addLayout(form)
-        layout.addWidget(Banner("info", "Noelle restarts to apply a new theme. Downloads in progress pause and "
-                                        "resume afterwards."))
+
+        layout.addWidget(divider())
+        layout.addWidget(label("Display", "h3"))
+        layout.addWidget(label("Scale the entire interface and choose how dense controls, tables and spacing are.",
+                               "muted", wrap=True))
+        display_form = QFormLayout()
+        self.ui_scale = QComboBox()
+        for text, value in (("85% — most compact", 0.85), ("100% — default", 1.0),
+                            ("115% — larger", 1.15), ("130% — largest", 1.30)):
+            self.ui_scale.addItem(text, value)
+        current_scale = float(self.ctx.settings.get("ui.scale", 1.0) or 1.0)
+        best = min(range(self.ui_scale.count()), key=lambda i: abs(float(self.ui_scale.itemData(i)) - current_scale))
+        self.ui_scale.setCurrentIndex(best)
+        display_form.addRow("Interface scale", self.ui_scale)
+        self.density_choice = QComboBox()
+        self.density_choice.addItem("Compact", "compact")
+        self.density_choice.addItem("Comfortable", "comfortable")
+        density = str(self.ctx.settings.get("ui.density") or "compact")
+        self.density_choice.setCurrentIndex(max(self.density_choice.findData(density), 0))
+        display_form.addRow("Density", self.density_choice)
+        layout.addLayout(display_form)
+        self.reduced_motion = QCheckBox("Reduce animations (hero collapse and panel transitions)")
+        self.reduced_motion.setChecked(bool(self.ctx.settings.get("ui.reduced_motion", False)))
+        layout.addWidget(self.reduced_motion)
+        layout.addWidget(Banner("info", "Theme, scale and density apply after Noelle restarts. Downloads in progress "
+                                        "pause and resume afterwards."))
         layout.addStretch(1)
         return page
 
@@ -475,6 +524,58 @@ class SettingsDialog(QDialog):
             components.remove_llama_cpp()
             self._refresh_component()
 
+    def _general_tab(self) -> QWidget:
+        page, layout = self._page()
+        s = self.ctx.settings
+        layout.addWidget(label("Language", "h3"))
+        layout.addWidget(label("Application language for menus, labels and messages.", "muted", wrap=True))
+        self.ui_language = QComboBox()
+        for text, value in (("System default", "system"), ("English", "en"), ("Bahasa Indonesia", "id")):
+            self.ui_language.addItem(text, value)
+        self.ui_language.setCurrentIndex(max(self.ui_language.findData(s.get("ui.language", "system")), 0))
+        layout.addWidget(self.ui_language)
+
+        layout.addWidget(divider())
+        layout.addWidget(label("Updates & notifications", "h3"))
+        self.check_app_updates = QComboBox()
+        self.check_app_updates.addItem("Ask at first run", None)
+        self.check_app_updates.addItem("Check automatically", True)
+        self.check_app_updates.addItem("Never check", False)
+        self.check_app_updates.setCurrentIndex(max(self.check_app_updates.findData(s.get("updates.check_app")), 0))
+        layout.addWidget(self.check_app_updates)
+        self.check_model_updates = QCheckBox("Check downloaded models for new Hub revisions")
+        self.check_model_updates.setChecked(bool(s.get("updates.check_models", True)))
+        layout.addWidget(self.check_model_updates)
+        layout.addWidget(label("Background work (downloads, training, evaluations) reports completion through "
+                               "notifications and the bell menu in the toolbar.", "faint", wrap=True))
+        layout.addStretch(1)
+        return page
+
+    def _security_tab(self) -> QWidget:
+        page, layout = self._page()
+        s = self.ctx.settings
+        layout.addWidget(label("Privacy", "h3"))
+        layout.addWidget(label("Noelle keeps inference, indexing and training on this machine. These switches control "
+                               "the optional network paths.", "muted", wrap=True))
+        self.local_only = QCheckBox("Local-only mode: no optional network calls (search, updates, cloud fallback)")
+        self.local_only.setChecked(bool(s.get("privacy.local_only", False)))
+        layout.addWidget(self.local_only)
+        self.cloud_fallback = QCheckBox("Allow cloud fallback when the local model cannot run")
+        self.cloud_fallback.setChecked(bool(s.get("cloud_fallback.enabled", False)))
+        layout.addWidget(self.cloud_fallback)
+
+        layout.addWidget(divider())
+        layout.addWidget(label("Routing", "h3"))
+        self.provider_chat = QComboBox()
+        self.provider_chat.addItem("Local first (cloud fallback allowed)", "local")
+        self.provider_chat.addItem("Cloud first", "cloud")
+        self.provider_chat.setCurrentIndex(max(self.provider_chat.findData(s.get("providers.chat", "local")), 0))
+        layout.addWidget(self.provider_chat)
+        layout.addWidget(label("Cloud providers are configured in the Providers tab. API keys live in the operating "
+                               "system credential store, never in the settings file.", "faint", wrap=True))
+        layout.addStretch(1)
+        return page
+
     def _chat_voice_tab(self) -> QWidget:
         page, layout = self._page()
         s = self.ctx.settings
@@ -525,39 +626,6 @@ class SettingsDialog(QDialog):
             self.tool_checks[name] = check
             layout.addWidget(check)
 
-        layout.addWidget(divider())
-        layout.addWidget(label("Providers", "eyebrow"))
-        self.provider_chat = QComboBox()
-        self.provider_chat.addItem("Local first (cloud fallback allowed)", "local")
-        self.provider_chat.addItem("Cloud first", "cloud")
-        self.provider_chat.setCurrentIndex(max(self.provider_chat.findData(s.get("providers.chat", "local")), 0))
-        layout.addWidget(self.provider_chat)
-        self.cloud_fallback = QCheckBox("Allow cloud fallback when the local model cannot run")
-        self.cloud_fallback.setChecked(bool(s.get("cloud_fallback.enabled", False)))
-        layout.addWidget(self.cloud_fallback)
-        self.local_only = QCheckBox("Local-only mode: no optional network calls (search, updates, cloud fallback)")
-        self.local_only.setChecked(bool(s.get("privacy.local_only", False)))
-        layout.addWidget(self.local_only)
-
-        layout.addWidget(divider())
-        layout.addWidget(label("Updates", "eyebrow"))
-        self.check_app_updates = QComboBox()
-        self.check_app_updates.addItem("Ask at first run", None)
-        self.check_app_updates.addItem("Check automatically", True)
-        self.check_app_updates.addItem("Never check", False)
-        self.check_app_updates.setCurrentIndex(max(self.check_app_updates.findData(s.get("updates.check_app")), 0))
-        layout.addWidget(self.check_app_updates)
-        self.check_model_updates = QCheckBox("Check downloaded models for new Hub revisions")
-        self.check_model_updates.setChecked(bool(s.get("updates.check_models", True)))
-        layout.addWidget(self.check_model_updates)
-
-        layout.addWidget(divider())
-        layout.addWidget(label("Language", "eyebrow"))
-        self.ui_language = QComboBox()
-        for text, value in (("System default", "system"), ("English", "en"), ("Bahasa Indonesia", "id")):
-            self.ui_language.addItem(text, value)
-        self.ui_language.setCurrentIndex(max(self.ui_language.findData(s.get("ui.language", "system")), 0))
-        layout.addWidget(self.ui_language)
         layout.addStretch(1)
         return page
 
@@ -772,8 +840,16 @@ class SettingsDialog(QDialog):
             "ui.language": self.ui_language.currentData(),
         })
         theme_choice = self.theme_choice.currentData() or "system"
-        self.theme_changed = theme_choice != (s.get("ui.theme") or "system")
+        scale_choice = float(self.ui_scale.currentData() or 1.0)
+        density_choice = str(self.density_choice.currentData() or "compact")
+        display_changed = (scale_choice != float(s.get("ui.scale", 1.0) or 1.0)
+                           or density_choice != str(s.get("ui.density") or "compact")
+                           or self.reduced_motion.isChecked() != bool(s.get("ui.reduced_motion", False)))
+        self.theme_changed = theme_choice != (s.get("ui.theme") or "system") or display_changed
         s.set("ui.theme", theme_choice)
+        s.set("ui.scale", scale_choice)
+        s.set("ui.density", density_choice)
+        s.set("ui.reduced_motion", self.reduced_motion.isChecked())
         from noelle.app import i18n
 
         i18n.set_language(s.get("ui.language"))
