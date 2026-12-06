@@ -55,16 +55,77 @@ Inference worker  (`noelle worker`, separate process)
 
 ## Install
 
-| OS | Installer | How |
+Download the latest installers from the [Releases page](https://github.com/thirza258/NoelleApp/releases/latest),
+[SourceForge](https://sourceforge.net/projects/noelleapp/), or the artifacts of the `release` workflow
+(`gh workflow run release.yml`, then `gh run download`). The instructions below use `<version>` for the release
+number; the current release is **1.6.2**.
+
+### Windows 10/11 (x64) — the `.bin` files are part of the installer
+
+Open the release's **Assets** section and download **all three** Windows files:
+
+| File | Example for 1.6.2 | What it is |
 |---|---|---|
-| macOS 13+ | `Noelle-1.1.1-macos-arm64.pkg` (or the `.dmg`) | Double-click and follow the steps. "Install for me only" needs no administrator password. |
-| Windows 10/11 | `Noelle-1.1.1-windows-x64-setup.exe` (+ `-setup-*.bin` slices) | Step-by-step wizard. It includes an optional page for your Hugging Face token. Keep the `.bin` slices in the same folder as the `.exe`; they are the installer payload. |
-| Linux (Debian/Ubuntu) | `noelle_1.1.1_amd64.deb` | `sudo apt install ./noelle_1.1.1_amd64.deb`, then open *Noelle AI Studio* from the app menu. |
+| `Noelle-<version>-windows-x64-setup.exe` | `Noelle-1.6.2-windows-x64-setup.exe` (3.5 MiB) | The setup wizard |
+| `Noelle-<version>-windows-x64-setup-1.bin` | `Noelle-1.6.2-windows-x64-setup-1.bin` (1.8 GiB) | Installer payload, part 1 |
+| `Noelle-<version>-windows-x64-setup-2.bin` | `Noelle-1.6.2-windows-x64-setup-2.bin` (188 MiB) | Installer payload, part 2 |
 
-Download the installers from the repository's Releases page, or from [SourceForge](https://sourceforge.net/projects/noelleapp/)
-(or from the artifacts of the `release` workflow with `gh workflow run release.yml`, then `gh run download`). On first launch the **Setup Assistant** walks you through:
+The `.exe` is only the wizard. The application itself lives in the `.bin` slices, so the `.exe` cannot install
+anything on its own.
 
-1. Hugging Face token (optional). It is stored in the OS credential vault.
+1. Put all three files in the same folder, for example `Downloads\Noelle-1.6.2\`. Do not rename them and do not
+   double-click the `.bin` files.
+2. Run the `.exe`. If Windows SmartScreen appears, choose **More info → Run anyway**.
+3. The wizard reads the slices from the same folder. If it asks for a file, browse to that folder, or download the
+   missing slice and retry.
+4. Follow the wizard: optional Hugging Face token page, install scope, destination folder, then **Install**.
+5. Keep the `.bin` files until setup finishes. After it completes you can remove them.
+
+**Reliable download without browser renaming** (PowerShell with the GitHub CLI):
+
+```powershell
+New-Item -ItemType Directory -Force .\Noelle-1.6.2 | Out-Null
+gh release download v1.6.2 --repo thirza258/NoelleApp --pattern "*windows-x64*" --dir .\Noelle-1.6.2
+```
+
+Or download each asset with `curl` (keep every file in the same folder):
+
+```powershell
+curl.exe -L -O https://github.com/thirza258/NoelleApp/releases/download/v1.6.2/Noelle-1.6.2-windows-x64-setup.exe
+curl.exe -L -O https://github.com/thirza258/NoelleApp/releases/download/v1.6.2/Noelle-1.6.2-windows-x64-setup-1.bin
+curl.exe -L -O https://github.com/thirza258/NoelleApp/releases/download/v1.6.2/Noelle-1.6.2-windows-x64-setup-2.bin
+```
+
+If setup reports a missing or corrupt slice:
+
+- The file names must match the release exactly. Browsers sometimes save a second copy as
+  `...-setup-1 (1).bin`; rename it back to `...-setup-1.bin` or download it again.
+- An interrupted download cannot be repaired by setup. Re-download that `.bin` file completely.
+- Do not move or rename the slices while the wizard is running; it looks them up next to the `.exe`.
+
+**Why is there a `.bin`?** GitHub caps each release asset at 2 GiB. Inno Setup uses *disk spanning* to split the
+payload into parts smaller than that, so the small `.exe` plus every `-*.bin` slice together form one installer.
+
+### macOS 13+ (Apple silicon)
+
+- **`.pkg` (recommended):** double-click it, continue through the wizard, choose **Install for me only** (no
+  administrator password) or **Install on all users**, then open *Noelle AI Studio* from Applications.
+- **`.dmg`:** open it, drag *Noelle AI Studio* into Applications, eject the disk image, then launch the app.
+- If Gatekeeper blocks the unsigned build, right-click the app → **Open** → **Open**, or allow it from
+  *System Settings → Privacy & Security*.
+
+### Linux (x64)
+
+- **Debian/Ubuntu `.deb`:** `sudo apt install ./noelle_<version>_amd64.deb`, then open *Noelle AI Studio* from the
+  app menu (or run `noelle` in a terminal).
+- **Portable `.tar.gz`:** `tar -xzf Noelle-<version>-linux-x64.tar.gz`, then `./Noelle/Noelle`. The archive is
+  self-contained; no system Python is required.
+
+### First launch
+
+The **Setup Assistant** walks you through:
+
+1. Hugging Face token (optional). It is stored in the OS credential vault, never in the settings file.
 2. A hardware check: what your GPU and memory can run.
 3. Optional downloads: llama.cpp tools for GGUF and a starter chat model. **Nothing downloads unless you tick it.**
 
