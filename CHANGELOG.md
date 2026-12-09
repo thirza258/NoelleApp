@@ -9,6 +9,34 @@ Online documentation and release notes are also available at [https://noelle.nev
 
 ---
 
+## [1.7.0] - 2026-12-09
+
+Stability and reliability release: a failed model, worker, provider or background task no longer takes the
+app down or leaves it stuck. See [docs/STABILITY.md](docs/STABILITY.md).
+
+### Added
+- **Runtime supervision**: a crashed worker is restarted automatically with backoff (back to ready in a few seconds), a crash loop opens a restart circuit, a wedged worker is detected by heartbeat and restarted, start-up and per-request inactivity timeouts stop stuck work, and a lost socket reconnects to a live worker.
+- **Task manager**: one registry for worker requests, background jobs, downloads, training and provider streams, with queued/initializing/running/completed/failed/cancelled states, duplicate prevention, concurrency limits, timeouts, cancellation and a history that reports operations interrupted by a crash or quit.
+- **Unified error codes** (`NOELLE-<AREA>-NNN`) on every error, with a next step for each.
+- **Diagnostics**: structured JSON logs with correlation ids and secret redaction, crash logs for native faults, a UI stall watchdog, resource and leak monitoring, low-disk warnings, and a diagnostics dialog (Ctrl+Shift+D or the status dot) with an exportable report.
+- **Data integrity**: atomic writes for settings and state files, schema checks before any write, backups before migrations, quarantine of damaged databases and settings, transactional multi-step writes, a start-up integrity check, download disk reservation and a download queue restored after restart.
+- **Provider resilience**: bounded retries that honour Retry-After, a per-provider circuit breaker, credential pre-flight, cancellation that closes the connection, and consent before any model or provider substitution.
+- **Worker hardening**: scoped and targeted cancellation, queue limits (`BUSY`), duplicate request refusal, lane supervision and respawn, helper-process registry with orphan sweep, verified unload, model-file pre-flight, optional loaded-model limit, and slow-job warnings.
+- `scripts/soak_test.py` for long-running load/generate/cancel/kill cycles with a memory-leak check.
+- **Download for Ollama and LM Studio** (Storage › Ollama / LM Studio, or "For LM Studio…" on a GGUF model page). Ollama models (`llama3.2:3b`, `hf.co/<user>/<repo>:<quant>`) are pulled from the registry straight into Ollama's model folder, laid out like `ollama pull` (layers verified by SHA-256, manifest written last, shared layers reused); Ollama does not need to be running. LM Studio downloads save the chosen GGUF quant (all parts of a split model, plus an optional vision projector) to `<LM Studio models>/<publisher>/<repo>/`. Both use the normal download queue (pause, resume, cancel, disk checks, restored after restart) and are added to the library when they finish. `noelle download --source ollama <name>` does the same from the terminal.
+
+### Changed
+- `STOP_GENERATION` without a target now stops only the sender's own requests; use `{"target_id": "*", "scope": "all"}` to stop everything.
+- Cloud fallbacks and model substitutions always ask first; `ModelRouter` fallback is off by default.
+- A model that cannot fit next to pinned models is refused before loading ("Load anyway" overrides).
+- "Find Ollama / LM Studio models" no longer lists vision projectors or the second and later parts of a split GGUF as separate models, and reads an Ollama model's quantization from its config.
+
+### Fixed
+- A crash in the Qt process teardown when the worker process was replaced or stopped.
+- Damaged settings were silently replaced by defaults; a copy is now kept in `~/.noelle/backups` and the user is told.
+
+---
+
 ## [1.6.2] - 2026-12-06
 
 ### Added
