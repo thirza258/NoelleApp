@@ -423,7 +423,8 @@ class RuntimeClient(QObject):
     def kill_for_test(self) -> None:
         """Simulate a hard crash (used by the OOM-resilience test)."""
         if self.pid:
-            os.kill(self.pid, signal.SIGKILL)
+            # Windows has no SIGKILL; os.kill with SIGTERM is TerminateProcess there (also a hard stop).
+            os.kill(self.pid, getattr(signal, "SIGKILL", signal.SIGTERM))
 
     # -------------------------------------------------------------- requests
     def request(self, cmd: Command, payload: dict[str, Any] | None = None) -> RequestHandle:

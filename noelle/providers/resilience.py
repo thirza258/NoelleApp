@@ -19,12 +19,14 @@ attempt number, delay and error code only.
 
 from __future__ import annotations
 
+import _socket
 import contextlib
 import hashlib
 import logging
 import math
 import random
 import socket
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -372,6 +374,13 @@ def _interrupt_stream(stream: Any) -> bool:
         socket.socket.shutdown(sock, socket.SHUT_RDWR)
     except OSError:
         pass
+    if sys.platform == "win32":
+        # Winsock does not wake a select()/recv() blocked in another thread on shutdown; closing the
+        # handle does. Close at the C level only, so an SSL wrapper is left for its own thread to unwind.
+        try:
+            _socket.socket.close(sock)
+        except OSError:
+            pass
     return True
 
 

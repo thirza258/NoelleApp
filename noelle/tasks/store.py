@@ -130,18 +130,21 @@ class TaskStore:
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), timeout=10, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        # Check the version before anything that writes (journal_mode=WAL rewrites the file header):
-        # a database from a newer Noelle is refused and left exactly as it was.
-        version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-        if version > SCHEMA_VERSION:
-            conn.close()
-            raise SchemaTooNew(f"{self.path} was written by a newer Noelle (schema {version}).")
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        with conn:
-            conn.executescript(_SCHEMA)
-            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        try:
+            conn.row_factory = sqlite3.Row
+            # Check the version before anything that writes (journal_mode=WAL rewrites the file header):
+            # a database from a newer Noelle is refused and left exactly as it was.
+            version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if version > SCHEMA_VERSION:
+                raise SchemaTooNew(f"{self.path} was written by a newer Noelle (schema {version}).")
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            with conn:
+                conn.executescript(_SCHEMA)
+                conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        except BaseException:
+            conn.close()  # an open handle would stop Windows from moving a damaged file aside
+            raise
         return conn
 
     def _write_loop(self) -> None:
