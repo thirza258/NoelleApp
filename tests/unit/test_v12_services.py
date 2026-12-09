@@ -80,7 +80,8 @@ def test_cost_ledger_records_and_summarises(tmp_path: Path) -> None:
 
 # ----------------------------------------------------------------- model router
 def test_router_heuristics_and_fallbacks() -> None:
-    router = ModelRouter(available_providers={"openrouter"}, local_model="local/qwen", local_ready=True)
+    router = ModelRouter(available_providers={"openrouter"}, local_model="local/qwen", local_ready=True,
+                         allow_fallback=True)  # the chain is opt-in now
     assert router.resolve("auto", [{"role": "user", "content": "hello there"}]).model_id == "deepseek/deepseek-chat"
     assert router.resolve("auto", [{"role": "user", "content": "solve this integral step by step"}]).model_id == \
         "deepseek/deepseek-r1"
@@ -179,8 +180,8 @@ def test_external_model_scan_and_register(tmp_path: Path) -> None:
     manifest = ollama / "manifests" / "registry.ollama.ai" / "library" / "llama3" / "latest"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps({"layers": [
-        {"mediaType": external_models.OLLAMA_MANIFEST, "digest": "sha256:abc123"}]}), encoding="utf-8")
-    blob = ollama / "blobs" / "sha256-abc123"
+        {"mediaType": external_models.OLLAMA_MANIFEST, "digest": "sha256:" + "abc123" * 10 + "abcd"}]}), encoding="utf-8")
+    blob = ollama / "blobs" / ("sha256-" + "abc123" * 10 + "abcd")
     blob.parent.mkdir(parents=True)
     blob.write_bytes(b"GGUF")
     lmstudio = tmp_path / "lmstudio" / "publisher" / "repo"
@@ -189,7 +190,7 @@ def test_external_model_scan_and_register(tmp_path: Path) -> None:
 
     found = external_models.discover_external_models(ollama=ollama, lmstudio=tmp_path / "lmstudio")
     assert {model.source for model in found} == {"ollama", "lmstudio"}
-    assert any(model.gguf_file == "sha256-abc123" for model in found)
+    assert any(model.gguf_file == "sha256-" + "abc123" * 10 + "abcd" for model in found)
     registry = ModelRegistry(tmp_path / "registry.db")
     try:
         added = external_models.register_external_models(registry, found)

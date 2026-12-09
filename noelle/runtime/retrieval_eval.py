@@ -262,4 +262,6 @@ def load_cases(path: str | Path) -> list[EvalCase]:
 
 
 def save_cases(path: str | Path, cases: Iterable[EvalCase]) -> None:
-    Path(path).write_text(dumps_cases(cases), encoding="utf-8", newline="\n")
+    from noelle.storage import atomic
+
+    atomic.atomic_write_text(path, dumps_cases(cases))  # "\n" line endings on every platform, never torn

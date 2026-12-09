@@ -6,13 +6,18 @@ manifest stores the dataset hash, not its contents.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import json
+import os
 import random
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Iterator, Mapping, TextIO
+
+from noelle.storage import atomic
 
 SUPPORTED_SUFFIXES = (".jsonl", ".json", ".csv", ".parquet", ".txt", ".md", ".markdown")
 ROLES = ("system", "user", "assistant", "tool")
@@ -628,7 +633,8 @@ def prepare_dataset(path: str | Path, output_dir: str | Path, *, tokenizer: Call
     train_rows = rows[validation_count:]
 
     def write(target: Path, items: Iterable[dict[str, Any]]) -> None:
-        with target.open("w", encoding="utf-8") as handle:
+        # Streamed to a temporary file, then renamed: a crash never leaves a torn split behind.
+        with _atomic_text_writer(target) as handle:
             for item in items:
                 handle.write(json.dumps(item, ensure_ascii=False) + "\n")
 
@@ -643,8 +649,25 @@ def prepare_dataset(path: str | Path, output_dir: str | Path, *, tokenizer: Call
     report.validation = len(validation_rows)
     report.invalid = max(report.invalid, invalid)
     report_path = output / "report.json"
-    report_path.write_text(json.dumps(report.to_dict(), indent=2), encoding="utf-8")
+    atomic.atomic_write_text(report_path, json.dumps(report.to_dict(), indent=2))
     return PreparedDataset(train_path, validation_path, report_path, report)
+
+
+@contextlib.contextmanager
+def _atomic_text_writer(target: Path) -> Iterator[TextIO]:
+    """Stream text into ``target`` atomically (temp file in the same folder, fsync, rename)."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=atomic.TMP_SUFFIX, dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            yield handle
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, target)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+    atomic.sync_directory(target.parent)
 
 
 def from_feedback(records: Iterable[Mapping[str, Any]], *, min_rating: float = 4.0,

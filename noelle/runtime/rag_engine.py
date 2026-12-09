@@ -50,7 +50,7 @@ from typing import Any
 
 import numpy as np
 
-from noelle.runtime.errors import BadRequest, Cancelled
+from noelle.runtime.errors import BadRequest, Cancelled, NeedsNewerRuntime
 
 log = logging.getLogger("noelle.rag")
 
@@ -1075,6 +1075,13 @@ class RagEngine:
         self.store_dir.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), timeout=30.0, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        try:
+            # Before anything writes (the WAL switch rewrites the header): a knowledge base from a
+            # newer Noelle is refused and left exactly as it is.
+            _refuse_newer_schema(conn, self.db_path)
+        except BaseException:
+            conn.close()
+            raise
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
@@ -1082,7 +1089,11 @@ class RagEngine:
         fts = self._fts_available()
         with self._conn_lock:
             if not self._schema_ready:
-                self._init_schema(conn, vec, fts)
+                try:
+                    self._init_schema(conn, vec, fts)
+                except BaseException:
+                    conn.close()
+                    raise
                 self._schema_ready = True
             self._connections.append(conn)
             self._local.conn = conn
@@ -1092,29 +1103,38 @@ class RagEngine:
 
     @staticmethod
     def _init_schema(conn: sqlite3.Connection, vec: bool, fts: bool = False) -> None:
-        version = None
-        try:
-            found = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-            version = found[0] if found else None
-        except sqlite3.OperationalError:
-            pass
-        if version != str(SCHEMA_VERSION):
-            conn.executescript(_SCHEMA)
-            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
-                         (str(SCHEMA_VERSION),))
+        version = _stored_schema_version(conn)
+        if version is not None and version > SCHEMA_VERSION:
+            raise RagSchemaTooNew(_conn_path(conn), version)
+        if version != SCHEMA_VERSION:
+            # Older or new file: create what is missing and stamp it, in one transaction (the stamp
+            # is only written with the schema it describes). Never re-stamp a newer file.
+            try:
+                conn.executescript(f"BEGIN IMMEDIATE;\n{_SCHEMA}\n;INSERT OR REPLACE INTO meta (key, value) "
+                                   f"VALUES ('schema_version', '{int(SCHEMA_VERSION)}');\nCOMMIT;")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
         conn.execute(_FTS_STATE_SCHEMA)
         if vec or fts:  # drop indexes of collections deleted by a process that could not load them
             live = {int(r[0]) for r in conn.execute("SELECT id FROM collections")}
             tables = conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'").fetchall()
+            orphans = []
             for (table,) in tables:
                 for pattern, usable in ((_VEC_TABLE_RE, vec), (_FTS_TABLE_RE, fts)):
                     match = pattern.fullmatch(table)
                     if usable and match and int(match.group(1)) not in live:
-                        conn.execute(f"DROP TABLE IF EXISTS {table}")
+                        orphans.append(table)
             orphan_sql = "FROM fts_state WHERE collection_id NOT IN (SELECT id FROM collections)"
-            if conn.execute(f"SELECT 1 {orphan_sql} LIMIT 1").fetchone():  # reads must not take the write lock
-                conn.execute(f"DELETE {orphan_sql}")
+            stale_state = conn.execute(f"SELECT 1 {orphan_sql} LIMIT 1").fetchone() is not None
+            if orphans or stale_state:  # reads must not take the write lock: only open a transaction to write
+                with _transaction(conn):
+                    for table in orphans:
+                        conn.execute(f"DROP TABLE IF EXISTS {table}")
+                    if stale_state:
+                        conn.execute(f"DELETE {orphan_sql}")
 
     def _collection_row(self, name: str) -> sqlite3.Row | None:
         conn = self._connect(create=False)
@@ -1139,6 +1159,47 @@ class RagEngine:
 # ============================================================================
 # helpers
 # ============================================================================
+
+
+class RagSchemaTooNew(NeedsNewerRuntime):
+    """rag.db was written by a newer Noelle; it was not modified."""
+
+    storage_code = "SCHEMA_TOO_NEW"
+
+    def __init__(self, path: Path | str, found: int) -> None:
+        super().__init__(
+            f"The knowledge base {path} was written by a newer version of Noelle (schema {found}; this version "
+            f"understands up to {SCHEMA_VERSION}). It was left unchanged.",
+            hint="Update Noelle to use these collections.", noelle_code="NOELLE-STORAGE-004",
+            storage_code="SCHEMA_TOO_NEW", found=int(found), supported=SCHEMA_VERSION)
+
+
+def _stored_schema_version(conn: sqlite3.Connection) -> int | None:
+    """The version stamped in ``meta`` (None for a new file); unreadable values count as 0."""
+    try:
+        found = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    except sqlite3.OperationalError:  # no meta table yet
+        return None
+    if found is None:
+        return None
+    try:
+        return int(found[0])
+    except (TypeError, ValueError):
+        return 0
+
+
+def _refuse_newer_schema(conn: sqlite3.Connection, path: Path) -> None:
+    version = _stored_schema_version(conn)
+    if version is not None and version > SCHEMA_VERSION:
+        raise RagSchemaTooNew(path, version)
+
+
+def _conn_path(conn: sqlite3.Connection) -> str:
+    try:
+        row = conn.execute("PRAGMA database_list").fetchone()
+        return str(row[2]) if row and row[2] else "rag.db"
+    except sqlite3.Error:
+        return "rag.db"
 
 
 @contextmanager

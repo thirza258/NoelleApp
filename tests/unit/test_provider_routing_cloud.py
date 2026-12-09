@@ -243,14 +243,24 @@ def test_openrouter_equivalents_without_direct_keys(monkeypatch: pytest.MonkeyPa
 def test_foreign_ids_are_replaced_by_the_providers_own_default(monkeypatch: pytest.MonkeyPatch) -> None:
     messages = [{"role": "user", "content": "hi"}]
     _keys(monkeypatch, "anthropic")
-    cloud, _ = _cloud()
-    # A local model id arriving through the hybrid fallback, or another vendor's id.
+    cloud, fakes = _cloud()
+    # A local model id arriving through the hybrid fallback, or another vendor's id. The swap
+    # to the provider's own default used to happen silently; it now needs consent naming the
+    # substitute, and without a consent callback nothing is sent.
+    with pytest.raises(ProviderError) as info:
+        cloud.chat(messages, model="Qwen/Qwen2.5-7B-Instruct")
+    assert info.value.code == "MODEL_NOT_FOUND" and "Anthropic (claude-opus-5-5)" in info.value.info.message
+    assert not any(fake.calls for fake in fakes.values())
+    asked: list[str] = []
+    cloud.consent = lambda _reason, destination: asked.append(destination) or True
     assert cloud.chat(messages, model="Qwen/Qwen2.5-7B-Instruct") == "anthropic:claude-opus-5-5"
     assert cloud.chat(messages, model="gemini-4-hydrogen") == "anthropic:claude-opus-5-5"
     _keys(monkeypatch, "gemini")
     assert cloud.chat(messages, model="anthropic/claude-opus-5.5") == "gemini:gemini-4-hydrogen"
     _keys(monkeypatch, "openai")
     assert cloud.chat(messages, model="gemini-4-hydrogen") == "openai:gpt-4o-mini"
+    assert asked == ["Anthropic (claude-opus-5-5)", "Anthropic (claude-opus-5-5)", "Google Gemini (gemini-4-hydrogen)",
+                     "OpenAI (gpt-4o-mini)"]
     _keys(monkeypatch)
     with pytest.raises(ProviderError) as info:
         cloud.chat(messages, model="claude-opus-5-5")
@@ -377,7 +387,8 @@ def test_router_prefers_direct_providers_and_falls_back_to_openrouter(monkeypatc
     both = ModelRouter(available_providers={"anthropic", "openrouter"})
     retired = both.resolve("anthropic/claude-3.5-sonnet")  # not served directly any more: stays on OpenRouter
     assert (retired.provider_id, retired.model_id) == ("openrouter", "anthropic/claude-3.5-sonnet")
-    only_gemini = ModelRouter(available_providers={"gemini"}, local_model="org/local", local_ready=True)
+    only_gemini = ModelRouter(available_providers={"gemini"}, local_model="org/local", local_ready=True,
+                              allow_fallback=True)  # the chain is opt-in now
     fast = only_gemini.resolve("frontier-fast")
     assert (fast.provider_id, fast.model_id) == ("gemini", "gemini-3.5-flash-lite")
     assert fast.chain()[-1] == ("local", "org/local")

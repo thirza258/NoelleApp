@@ -43,6 +43,10 @@ WORKSPACE_PROFILES: dict[str, dict[str, bool]] = {
 }
 
 
+def _field(item: Any, name: str) -> Any:
+    return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -158,6 +162,15 @@ class MainWindow(QMainWindow):
         ctx.runtime.models_changed.connect(self._record_model_use)
         ctx.runtime.state_changed.connect(self._on_runtime_state)
         ctx.runtime.worker_crashed.connect(self._on_worker_crashed)
+        if hasattr(ctx.runtime, "restart_scheduled"):
+            ctx.runtime.restart_scheduled.connect(self._on_restart_scheduled)
+            ctx.runtime.circuit_opened.connect(self._on_circuit_opened)
+        diagnostics_requested = getattr(self.telemetry, "diagnostics_requested", None)
+        if diagnostics_requested is not None:
+            diagnostics_requested.connect(self.open_diagnostics)
+        low_disk = getattr(ctx.hardware, "low_disk", None)
+        if low_disk is not None:
+            low_disk.connect(self._on_low_disk)
         ctx.hardware.hardware_telemetry_updated.connect(self.telemetry.update_metrics)
         ctx.server.state_changed.connect(lambda s: self.telemetry.set_server_state(s, ctx.server.port))
         ctx.downloads.job_updated.connect(lambda _r: self._update_download_indicator())
@@ -170,6 +183,11 @@ class MainWindow(QMainWindow):
         for index, key in enumerate([key for key, _text, _icon in PAGES][:9], start=1):
             shortcut = QShortcut(QKeySequence(f"Ctrl+{index}"), self)
             shortcut.activated.connect(lambda k=key: self.navigate(k))
+        diagnostics = QShortcut(QKeySequence("Ctrl+Shift+D"), self)
+        diagnostics.activated.connect(self.open_diagnostics)
+        self._restart_countdown = QTimer(self)
+        self._restart_countdown.setInterval(500)
+        self._restart_countdown.timeout.connect(self._update_restart_countdown)
         self.navigate("discover")
 
     # ----------------------------------------------------------------- API
@@ -179,6 +197,7 @@ class MainWindow(QMainWindow):
             if callable(start):
                 start()
         self._refresh_model_selector()
+        self._start_reliability()
         QTimer.singleShot(400, self._refresh_account)
         QTimer.singleShot(2500, self._check_updates)
         if not self.ctx.registry.list_models():
@@ -198,6 +217,93 @@ class MainWindow(QMainWindow):
                         refresh()
 
         runner().submit(import_cached_models, self.ctx.registry, on_result=done)
+
+    # ------------------------------------------------------------ reliability
+    def _start_reliability(self) -> None:
+        """Task history recovery, start-up integrity checks, stall watchdog and resource monitor."""
+        tasks = getattr(self.ctx, "tasks", None)
+        if tasks is not None:
+            tasks.attach_downloads(self.ctx.downloads)
+            tasks.attach_training(self.ctx.training)
+            interrupted = tasks.start()
+            if interrupted:
+                names = ", ".join(sorted({r.title or r.kind for r in interrupted})[:3])
+                more = f" and {len(interrupted) - 3} more" if len(interrupted) > 3 else ""
+                self.toast(f"{len(interrupted)} operation(s) were interrupted when Noelle last closed: "
+                           f"{names}{more}. Start them again if needed.", "warning")
+        problem = getattr(self.ctx.settings, "load_problem", None)
+        if problem:
+            message = problem.get("message") if isinstance(problem, dict) else None
+            self.toast(str(message or f"Your settings file could not be read, so defaults are in use ({problem})."),
+                       "error")
+        self._run_integrity_checks()
+        try:
+            from noelle.app.services import ui_watchdog
+
+            self._ui_watchdog = ui_watchdog.UiWatchdog.from_settings(self.ctx.settings, parent=self)
+            self.ctx.extras["ui_watchdog"] = self._ui_watchdog  # the diagnostics dialog reads it
+            self._ui_watchdog.start()
+        except (ImportError, AttributeError):
+            self._ui_watchdog = None
+        except Exception:  # noqa: BLE001 - diagnostics must never stop the app
+            log.exception("could not start the UI stall watchdog")
+            self._ui_watchdog = None
+
+    def _run_integrity_checks(self) -> None:
+        try:
+            from noelle.storage import integrity
+        except ImportError:
+            return
+        from noelle.app.services.task_runner import runner
+
+        def done(findings: Any) -> None:
+            findings = list(findings or [])
+            self.ctx.extras["integrity_findings"] = findings
+            serious = [f for f in findings if _field(f, "severity") in ("warning", "error")]
+            for finding in serious[:3]:
+                kind = "error" if _field(finding, "severity") == "error" else "warning"
+                self.toast(f"{_field(finding, 'title')}: {_field(finding, 'detail')}", kind)
+
+        runner().submit(integrity.run_startup_checks, self.ctx.settings, on_result=done,
+                        on_error=lambda message: log.warning("start-up integrity check failed: %s", message),
+                        task_kind="startup.integrity", task_title="Start-up data integrity check")
+
+    def open_diagnostics(self) -> None:
+        try:
+            from noelle.app.ui.diagnostics_dialog import open_diagnostics
+        except ImportError:
+            return
+        open_diagnostics(self.ctx, self)
+
+    def _on_restart_scheduled(self, seconds: float) -> None:
+        status = self.ctx.runtime.supervisor_status()
+        crash = status.get("last_crash") or {}
+        self.crash_banner.set_text(f"<b>The model runtime stopped unexpectedly.</b> {crash.get('diagnosis', '')} "
+                                   f"Restarting it automatically in {seconds:.0f} s — your work in the app is safe.")
+        self._banner_host.show()
+        self._update_restart_countdown()
+        self._restart_countdown.start()
+
+    def _update_restart_countdown(self) -> None:
+        remaining = self.ctx.runtime.supervisor_status().get("next_restart_in_s")
+        setter = getattr(self.telemetry, "set_restart_countdown", None)
+        if callable(setter):
+            setter(remaining)
+        if remaining is None:
+            self._restart_countdown.stop()
+
+    def _on_low_disk(self, path: str, free_bytes: Any) -> None:
+        try:
+            free = f"{float(free_bytes) / 1024 ** 3:.1f} GB"
+        except (TypeError, ValueError):
+            free = "little space"
+        self.toast(f"Low disk space: {free} free on the drive holding {path}. Downloads, quantization and "
+                   "training need room; free some space in Storage.", "warning")
+
+    def _on_circuit_opened(self, message: str) -> None:
+        self._restart_countdown.stop()
+        self.crash_banner.set_text(f"<b>Automatic restarts paused.</b> {message}")
+        self._banner_host.show()
 
     def navigate(self, key: str) -> None:
         page = self.pages.get(key)
@@ -675,19 +781,31 @@ class MainWindow(QMainWindow):
 
     def _on_runtime_state(self, state: str) -> None:
         self.telemetry.set_runtime_state(state)
+        if state != "restarting":
+            self._restart_countdown.stop()
+            setter = getattr(self.telemetry, "set_restart_countdown", None)
+            if callable(setter):
+                setter(None)
         if state in ("ready", "warming", "starting"):
             self.crash_banner.hide()
             if not self.update_banner.isVisible():
                 self._banner_host.hide()
         elif state == "unresponsive":
             self.crash_banner.set_text("<b>The model runtime stopped responding.</b> It may be stuck under heavy "
-                                       "memory pressure. You can restart it; the app itself is unaffected.")
+                                       "memory pressure. Noelle restarts it automatically if it does not recover; "
+                                       "the app itself is unaffected.")
+            self.crash_banner.show()
+            self._banner_host.show()
+        elif state == "reconnecting":
+            self.crash_banner.set_text("<b>Reconnecting to the model runtime…</b> The connection was interrupted.")
+            self.crash_banner.show()
             self._banner_host.show()
 
     def _on_worker_crashed(self, exit_code: int, diagnosis: str) -> None:
         log.error("runtime crash reported to the user (code %s): %s", exit_code, diagnosis)
         self.crash_banner.set_text(f"<b>The model runtime stopped unexpectedly.</b> {diagnosis} "
                                    "Your work in the app is safe — restart the runtime to continue.")
+        self.crash_banner.show()
         self._banner_host.show()
 
     def _restart_runtime(self) -> None:
@@ -715,10 +833,11 @@ class MainWindow(QMainWindow):
         self._update_download_indicator()
         self._refresh_model_selector()
         job = self.ctx.downloads.job(repo_id)
+        name = job.display_name if job is not None else repo_id
         if ok:
-            self.toast(f"Downloaded {repo_id}", "success")
+            self.toast(f"Downloaded {name}", "success")
         elif job is not None and job.status == "error":
-            self.toast(f"Download failed: {job.error or repo_id}", "error")
+            self.toast(f"Download failed: {job.error or name}", "error")
 
     # --------------------------------------------------------------- close
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
@@ -741,6 +860,11 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
+        # The quit is confirmed: stop the stall watchdog before the (blocking) shutdown below,
+        # or every quit would be reported as a UI stall.
+        watchdog = getattr(self, "_ui_watchdog", None)
+        if watchdog is not None:
+            watchdog.stop()
         log.info("shutting down: %d active download(s), %d training run(s), server=%s, runtime=%s",
                  len(active), len(training), self.ctx.server.state, self.ctx.runtime.state)
         for page in self.pages.values():
@@ -753,6 +877,8 @@ class MainWindow(QMainWindow):
         self.ctx.server.stop()
         self.ctx.hardware.stop()
         self.ctx.runtime.stop()
+        if getattr(self.ctx, "tasks", None) is not None:
+            self.ctx.tasks.shutdown()
         log.info("shutdown complete")
         event.accept()
         if getattr(self, "_relaunch", False):

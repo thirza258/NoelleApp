@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 from noelle import paths
 from noelle.runtime import devices
@@ -42,3 +43,25 @@ def hardware_info() -> HardwareInfo:
                         ram_total_bytes=int(budget.system_ram_bytes or 0),
                         disk_free_bytes=_free_disk(paths.home()), gpu_count=len(gpu_memory),
                         gpu_memory=gpu_memory)
+
+DISK_MARGIN = 1.1  # the plan's estimate plus 10%: checkpoints and the final save must all fit
+
+
+def disk_shortfall(needed_bytes: int, free_bytes: int, *, margin: float = DISK_MARGIN) -> str | None:
+    """A user-facing refusal when ``free_bytes`` < ``needed_bytes`` × ``margin``; None when it fits.
+
+    An unknown free space (0, e.g. the disk could not be queried) or estimate never blocks a run.
+    """
+    if needed_bytes <= 0 or free_bytes <= 0:
+        return None
+    required = int(needed_bytes * margin)
+    if free_bytes >= required:
+        return None
+    return (f"Not enough disk space for this training run: it needs about {required / 1e9:.1f} GB "
+            f"(checkpoints and the final model, plus 10%) but only {free_bytes / 1e9:.1f} GB is free in "
+            f"{paths.home()}. Free some space or keep fewer checkpoints (save_total_limit), then start again.")
+
+
+def disk_problem(plan: Any, hardware: Any) -> str | None:
+    """:func:`disk_shortfall` for a :class:`~noelle.training.config.TrainingPlan` on this hardware."""
+    return disk_shortfall(int(getattr(plan, "disk_bytes", 0) or 0), int(getattr(hardware, "disk_free_bytes", 0) or 0))

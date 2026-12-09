@@ -16,8 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from noelle import paths
+from noelle.storage import sqlite_util
 
 log = logging.getLogger("noelle.chats")
+SCHEMA_VERSION = 1
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS conversations (
@@ -79,16 +81,20 @@ BUILTIN_PROMPTS = (
 
 
 class ConversationStore:
-    def __init__(self, path: Path | str | None = None) -> None:
+    def __init__(self, path: Path | str | None = None, *, timeout: float = 10.0) -> None:
         self.path = Path(path) if path else paths.home() / "chats.db"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._conn.row_factory = sqlite3.Row
+        # A damaged chats.db is moved to backups/ and recreated (recovered_path says where);
+        # a locked or read-only file and one from a newer Noelle propagate unchanged.
+        self._conn, self.open_report = sqlite_util.open_database(
+            self.path, schema_version=SCHEMA_VERSION, migrations={1: _SCHEMA}, name="Chat history",
+            foreign_keys=True, synchronous="FULL", timeout=timeout, row_factory=sqlite3.Row, legacy_version=1)
+        self.recovered_path: Path | None = self.open_report.recovered_path
+        # Every statement is IF NOT EXISTS: re-running it repairs files from builds that predate a table
+        # (as every open did before user_version existed); a no-op takes no write lock.
+        self._conn.executescript(_SCHEMA)
         with self._lock:
-            self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.executescript(_SCHEMA)
             self.fts = True
             try:
                 self._conn.executescript(_FTS_SCHEMA)
@@ -190,7 +196,9 @@ class ConversationStore:
         if role not in ("user", "assistant", "system", "tool"):
             raise ValueError(f"Unsupported message role: {role!r}")
         now = time.time()
-        with self._lock:
+        # One transaction: the message, the conversation's timestamp and its auto-title land
+        # together or not at all (a failure never leaves a half-written turn to be committed later).
+        with self._lock, sqlite_util.transaction(self._conn):
             cur = self._conn.execute(
                 """INSERT INTO messages (conversation_id, role, content, sources_json, metrics_json, audio_path,
                                          created_at) VALUES (?,?,?,?,?,?,?)""",
@@ -205,7 +213,6 @@ class ConversationStore:
                         "UPDATE conversations SET title=? WHERE id=? AND (title='' OR title='New chat')",
                         (title.rsplit(" ", 1)[0] + "…" if len(title) == 60 and " " in title else title,
                          conversation_id))
-            self._conn.commit()
             return int(cur.lastrowid or 0)
 
     def messages(self, conversation_id: int) -> list[dict[str, Any]]:

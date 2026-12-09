@@ -316,9 +316,9 @@ class ABSession:
                     (folder / name).write_bytes(candidate.audio_bytes)
                     trial.audio_files[key] = name
         target = folder / "session.json"
-        tmp = target.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(target)
+        from noelle.storage import atomic
+
+        atomic.atomic_write_text(target, json.dumps(self.to_dict(), indent=2, ensure_ascii=False))
         self.path = str(target)
         return target
 

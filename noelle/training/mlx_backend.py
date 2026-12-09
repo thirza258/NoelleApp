@@ -23,6 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Iterable, Mapping
 
+from noelle.storage import atomic
 from noelle.training.config import (
     MLX_PLATFORM_MESSAGE,
     ConfigError,
@@ -356,12 +357,17 @@ def run_mlx_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit
               "message": "The validation split is smaller than the batch size; training without validation."})
         validation_rows = []
 
-    from noelle.training.hardware import hardware_info
+    from noelle.training.hardware import disk_problem, hardware_info
 
     hardware = hardware_info()
     plan = estimate_plan(config, hardware, param_count=_param_count(config), dataset_samples=len(train_rows),
                          dataset_avg_tokens=int(prepared.report.avg_tokens or 0))
     emit({"type": "training.plan", "plan": plan.to_dict()})
+    disk = disk_problem(plan, hardware)
+    if disk:
+        emit({"type": "training.error", "code": "DISK_FULL", "message": disk, "plan": plan.to_dict()})
+        store.update(run_id, status="failed", error=disk, finished_at=time.time())
+        raise ConfigError([disk])
     if _abort_if_stopped(stop_event, run_id, store, emit):
         return {"run_id": run_id, "status": "stopped"}
 
@@ -405,8 +411,12 @@ def run_mlx_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit
             model.load_weights(str(resume), strict=False)
             offset = checkpoint_step(resume) or 0
             emit({"type": "training.warning", "message": f"Resuming from iteration {offset}."})
-        else:
-            emit({"type": "training.warning", "message": f"Resume checkpoint not found: {resume}"})
+        else:  # never restart from scratch silently
+            message = (f"The checkpoint to resume from no longer exists: {resume}. "
+                       "Start a new run to train from the beginning.")
+            emit({"type": "training.error", "code": "CHECKPOINT_MISSING", "message": message})
+            store.update(run_id, status="failed", error=message, finished_at=time.time())
+            raise ConfigError([message])
     total_iters = mlx_iterations(config, len(train_rows))
     iters = max(total_iters - offset, 1)
     adapter_dir = store.checkpoints_dir(run_id) / (f"resume-{offset:07d}" if offset else "mlx")
@@ -414,7 +424,7 @@ def run_mlx_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit
     adapter_file = adapter_dir / ADAPTER_FILE
     adapter_settings = adapter_config(config, num_layers=num_layers, lora_params=lora_params, iters=total_iters,
                                       source=source)
-    (adapter_dir / ADAPTER_CONFIG).write_text(json.dumps(adapter_settings, indent=2), encoding="utf-8")
+    atomic.atomic_write_text(adapter_dir / ADAPTER_CONFIG, json.dumps(adapter_settings, indent=2))
     args = TrainingArgs(**filter_kwargs(TrainingArgs, training_args(config, iters=iters, adapter_file=adapter_file)))
     schedule = schedule_config(config, iters)
     learning_rate = build_schedule(schedule) if schedule else config.params.learning_rate
@@ -484,7 +494,7 @@ def run_mlx_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit
         final = store.final_dir(run_id)
         final.mkdir(parents=True, exist_ok=True)
         shutil.copy2(adapter_file, final / ADAPTER_FILE)
-        (final / ADAPTER_CONFIG).write_text(json.dumps(adapter_settings, indent=2), encoding="utf-8")
+        atomic.atomic_write_text(final / ADAPTER_CONFIG, json.dumps(adapter_settings, indent=2))
         output = str(final)
         if config.mlx.fuse and not stopped:
             emit({"type": "training.preparing", "stage": "fuse"})
@@ -506,7 +516,7 @@ def run_mlx_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit
         "iterations": done, "checkpoints": [str(item["path"]) for item in store.checkpoints(run_id)],
         "trial": config.trial, "finished_at": time.time(),
     }
-    (store.run_dir(run_id) / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+    atomic.atomic_write_text(store.run_dir(run_id) / "manifest.json", json.dumps(manifest, indent=2, default=str))
     status = "stopped" if stopped else "completed"
     store.update(run_id, status=status, output_path=output, manifest_json=json.dumps(manifest, default=str),
                  finished_at=time.time())

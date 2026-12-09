@@ -17,8 +17,10 @@ from typing import Any
 
 from noelle import paths
 from noelle.providers.pricing import has_published_price, known_cost
+from noelle.storage import sqlite_util
 
 log = logging.getLogger("noelle.providers.cost")
+SCHEMA_VERSION = 1
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS token_transactions (
@@ -42,13 +44,15 @@ class CostLedger:
         self.path = Path(path) if path else paths.home() / "cost_ledger.db"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._conn.row_factory = sqlite3.Row
-        with self._lock:
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._conn.executescript(_SCHEMA)
-            self._conn.commit()
+        # Damaged file: moved to backups/ and recreated (recovered_path). Locked / read-only /
+        # newer schema: the error propagates and the file is left untouched.
+        self._conn, self.open_report = sqlite_util.open_database(
+            self.path, schema_version=SCHEMA_VERSION, migrations={1: _SCHEMA}, name="Cost ledger",
+            row_factory=sqlite3.Row, legacy_version=1)
+        self.recovered_path: Path | None = self.open_report.recovered_path
+        # Every statement is IF NOT EXISTS: re-running it repairs files from builds that predate a table
+        # (as every open did before user_version existed); a no-op takes no write lock.
+        self._conn.executescript(_SCHEMA)
 
     def close(self) -> None:
         with self._lock:

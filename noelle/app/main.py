@@ -12,7 +12,7 @@ from noelle.config import get_settings
 
 
 def _configure_logging() -> None:
-    logging_setup.configure_desktop_logging()
+    logging_setup.configure_desktop_logging(get_settings())
     _install_excepthook()
 
 
@@ -21,11 +21,63 @@ def _install_excepthook() -> None:
     log = logging.getLogger("noelle")
 
     def hook(exc_type: type[BaseException], exc: BaseException, tb: object) -> None:
-        log.critical("Unhandled exception", exc_info=(exc_type, exc, tb))  # type: ignore[arg-type]
+        log.critical("Unhandled exception", exc_info=(exc_type, exc, tb),  # type: ignore[arg-type]
+                     extra={"noelle_code": "NOELLE-UI-001"})
         sys.__excepthook__(exc_type, exc, tb)  # type: ignore[arg-type]
 
     if sys.excepthook is not hook:
         sys.excepthook = hook
+
+
+def _install_reliability_hooks() -> None:
+    """Thread/unraisable/fault/Qt-message hooks (see noelle.logging_setup); never fatal.
+
+    ``sys.excepthook`` stays with :func:`_install_excepthook` so a crash is logged once.
+    """
+    try:
+        logging_setup.install_desktop_hooks(sys_excepthook=False)
+    except Exception:  # noqa: BLE001
+        logging.getLogger("noelle").exception("could not install the crash-reporting hooks")
+
+
+def _sweep_orphaned_processes() -> None:
+    """Kill helper processes (llama-server, voice bridges) a crashed runtime left behind."""
+    try:
+        from noelle.runtime import children
+    except ImportError:
+        return
+    try:
+        killed = children.sweep_orphans()
+    except Exception:  # noqa: BLE001
+        logging.getLogger("noelle").exception("orphaned process sweep failed")
+        return
+    if killed:
+        logging.getLogger("noelle").warning("stopped %d orphaned runtime helper process(es)", len(killed))
+
+
+def _startup_failure_text(exc: BaseException) -> str:
+    """A plain explanation for the data problems that stop start-up (nothing was changed or deleted)."""
+    import sqlite3
+
+    name = type(exc).__name__
+    if name.endswith("SchemaTooNew") or getattr(exc, "code", None) == "SCHEMA_TOO_NEW":
+        return (f"{exc}\n\nThis data was written by a newer version of Noelle. Install that version again, or "
+                f"point NOELLE_HOME at a different folder. Nothing was changed.\n\nData folder: {paths.home()}")
+    if isinstance(exc, sqlite3.OperationalError):
+        return (f"Noelle could not open its database: {exc}.\n\nAnother copy of Noelle may still be running, "
+                "or the data folder is read-only or full. Close other copies, check free space and "
+                f"permissions, then start Noelle again. Nothing was changed.\n\nData folder: {paths.home()}")
+    return (f"Noelle could not start: {exc}\n\nThe details are in {paths.logs_dir()}. Nothing was deleted.")
+
+
+def _install_resource_monitor(ctx: object) -> None:
+    """RSS/VRAM history and leak heuristics fed by hardware telemetry (before ``hardware.start``)."""
+    try:
+        from noelle.app.services import resource_monitor
+
+        resource_monitor.install(ctx)
+    except Exception:  # noqa: BLE001 - diagnostics must never stop the app
+        logging.getLogger("noelle").exception("could not start the resource monitor")
 
 
 def _apply_environment() -> None:
@@ -50,6 +102,7 @@ def build_context():  # noqa: ANN201 - returns AppContext
     from noelle.app.services.hf_client import HFClient
     from noelle.app.services.model_registry import get_registry
     from noelle.app.services.server_manager import ServerManager
+    from noelle.app.services.task_manager import TaskManager
 
     from noelle.app import i18n
 
@@ -63,14 +116,20 @@ def build_context():  # noqa: ANN201 - returns AppContext
     from noelle.providers.registry import register_provider
 
     register_provider(LocalProvider(runtime_client=runtime))
-    hardware = HardwareManager(runtime)
+    hardware = HardwareManager(runtime, settings=settings)
     downloads = DownloadManager(settings, registry)
     server = ServerManager(settings, runtime)
-    from noelle.training.manager import TrainingManager
+    training = None
+    try:
+        from noelle.training.manager import TrainingManager
 
-    training = TrainingManager(settings, registry)
+        training = TrainingManager(settings, registry)
+    except Exception:  # noqa: BLE001 - a damaged training store must not stop the app from starting
+        logging.getLogger("noelle").exception("Training Studio is unavailable: its data could not be opened")
+    tasks = TaskManager(settings)
     return AppContext(settings=settings, registry=registry, hf=HFClient(settings.get("hub.endpoint")),
-                      runtime=runtime, hardware=hardware, downloads=downloads, server=server, training=training)
+                      runtime=runtime, hardware=hardware, downloads=downloads, server=server, training=training,
+                      tasks=tasks)
 
 
 def _clean_stale_token_handoffs() -> None:
@@ -135,7 +194,15 @@ def run(argv: list[str] | None = None) -> int:
         "Noelle %s starting (python %s, frozen=%s, home=%s, logs=%s)",
         __version__, sys.version.split()[0], getattr(sys, "frozen", False), paths.home(), paths.logs_dir())
 
-    ctx = build_context()
+    _install_reliability_hooks()
+    _sweep_orphaned_processes()
+    try:
+        ctx = build_context()
+    except Exception as exc:  # noqa: BLE001 - explain it instead of a crash with no window
+        logging.getLogger("noelle").critical("Noelle could not open its data", exc_info=True)
+        QMessageBox.critical(None, "Noelle cannot start", _startup_failure_text(exc))
+        return 1
+    _install_resource_monitor(ctx)
     window = MainWindow(ctx)
     window.show()
     if ctx.settings.get("runtime.autostart", False):

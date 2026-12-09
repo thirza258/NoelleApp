@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 import threading
 import time
@@ -21,6 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from noelle import paths
+from noelle.storage import sqlite_util
 
 log = logging.getLogger("noelle.workflow.store")
 
@@ -103,8 +103,22 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
+
+def _migration_steps() -> dict[int, Any]:
+    """:data:`MIGRATIONS` as :func:`~noelle.storage.sqlite_util.open_database` steps (version -> callable)."""
+    def step(statements: tuple[str, ...]) -> Any:
+        def apply(conn: sqlite3.Connection) -> None:
+            for statement in statements:
+                conn.execute(statement)
+        return apply
+
+    return {version: step(statements) for version, statements in enumerate(MIGRATIONS, start=1)}
+
+
 class WorkflowStoreError(RuntimeError):
     """The run database cannot be used (written by a newer Noelle, unwritable location...)."""
+
+    code = "STORAGE_ERROR"
 
 
 def default_path() -> Path:
@@ -132,76 +146,40 @@ def _loads(text: str | None) -> Any:
 class WorkflowRunStore:
     """Thread-safe access to the batch-run database."""
 
-    def __init__(self, path: Path | str | None = None) -> None:
+    def __init__(self, path: Path | str | None = None, *, timeout: float = 10.0) -> None:
         self.path = Path(path) if path else default_path()
         self.recovered_path: Path | None = None
+        self.backup_path: Path | None = None
         self._lock = threading.RLock()
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise WorkflowStoreError(f"cannot create {self.path.parent}: {exc}") from exc
         try:
-            self._open()
-        except sqlite3.OperationalError as exc:  # locked, read-only, disk full: never discard a healthy file
-            self.close()
+            # Version check, a backup before any migration, one transaction per step, and a
+            # damaged file ("file is not a database", malformed image) moved to backups/.
+            self._conn, report = sqlite_util.open_database(
+                self.path, schema_version=SCHEMA_VERSION, migrations=_migration_steps(), name="Workflow runs",
+                foreign_keys=True, timeout=timeout, row_factory=sqlite3.Row)
+        except sqlite_util.SchemaTooNew as exc:
+            error = WorkflowStoreError(
+                f"{self.path} was written by a newer Noelle (schema {exc.found}, this build knows "
+                f"{SCHEMA_VERSION}). It was left unchanged.")
+            error.code = sqlite_util.SchemaTooNew.code
+            raise error from exc
+        except sqlite3.Error as exc:  # locked, read-only, disk full: never discard a healthy file
             raise WorkflowStoreError(f"cannot open {self.path}: {exc}") from exc
-        except sqlite3.DatabaseError as exc:  # "file is not a database", malformed image
-            self.recovered_path = self._quarantine()
+        self.open_report = report
+        self.backup_path = report.backup_path
+        self.recovered_path = report.recovered_path
+        if report.recovered_path is not None:
             log.error("The workflow run database %s was unreadable (%s); it was moved to %s.",
-                      self.path, exc, self.recovered_path)
-            self._open()
-
-    # ------------------------------------------------------------ lifecycle
-    def _open(self) -> None:
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._conn.row_factory = sqlite3.Row
-        with self._lock:
-            self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._migrate()
-
-    def _migrate(self) -> None:
-        version = int(self._conn.execute("PRAGMA user_version").fetchone()[0])
-        if version > SCHEMA_VERSION:
-            self._conn.close()
-            raise WorkflowStoreError(
-                f"{self.path} was written by a newer Noelle (schema {version}, this build knows {SCHEMA_VERSION}).")
-        for target in range(version + 1, SCHEMA_VERSION + 1):
-            statements = MIGRATIONS[target - 1]
-            try:
-                self._conn.execute("BEGIN")
-                for statement in statements:
-                    self._conn.execute(statement)
-                self._conn.execute(f"PRAGMA user_version = {target}")
-                self._conn.execute("COMMIT")
-            except sqlite3.Error:
-                self._conn.execute("ROLLBACK")
-                raise
-            log.info("workflow run database migrated to schema %d", target)
+                      self.path, report.corruption, report.recovered_path)
 
     @property
     def schema_version(self) -> int:
         with self._lock:
             return int(self._conn.execute("PRAGMA user_version").fetchone()[0])
-
-    def _quarantine(self) -> Path:
-        conn = getattr(self, "_conn", None)
-        if conn is not None:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        target = self.path.with_name(f"{self.path.name}.corrupt-{stamp}-{os.getpid()}")
-        for suffix in ("", "-wal", "-shm"):
-            source = self.path.with_name(self.path.name + suffix)
-            if source.exists():
-                try:
-                    source.replace(target.with_name(target.name + suffix))
-                except OSError as exc:
-                    raise WorkflowStoreError(f"could not move the unreadable database aside: {exc}") from exc
-        return target
 
     def close(self) -> None:
         with self._lock:
@@ -234,8 +212,12 @@ class WorkflowRunStore:
             self._conn.commit()
 
     def record_case(self, run_id: str, case: dict[str, Any], nodes: Iterable[dict[str, Any]] = ()) -> None:
-        """Insert (or replace) one case and its node telemetry, and bump the run counters."""
-        with self._lock:
+        """Insert (or replace) one case and its node telemetry, and bump the run counters.
+
+        All of it is one transaction: a failure part-way rolls back instead of leaving a case
+        without its telemetry (or stale counters) to be committed by the next write.
+        """
+        with self._lock, sqlite_util.transaction(self._conn):
             index = int(case["index"])
             self._conn.execute("DELETE FROM node_telemetry WHERE run_id=? AND case_index=?", (run_id, index))
             self._conn.execute(
@@ -264,7 +246,6 @@ class WorkflowRunStore:
                      float(node.get("power_w") or 0.0), node.get("power_source") or "",
                      int(node.get("retries") or 0), _dumps(node.get("telemetry"))))
             self._refresh_counters(run_id)
-            self._conn.commit()
 
     def _refresh_counters(self, run_id: str) -> None:
         self._conn.execute(

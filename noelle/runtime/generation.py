@@ -923,6 +923,9 @@ class LlamaServerEngine:
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         process = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env, **kwargs)
         log.close()
+        from noelle.runtime import children
+
+        children.register(process, kind="llama-server")  # stopped even if the worker dies without release()
         engine = cls(process, port, n_ctx, device, api_key, jinja="--jinja" in args)
         deadline = time.monotonic() + startup_timeout
         while time.monotonic() < deadline:
@@ -1077,6 +1080,10 @@ class LlamaServerEngine:
                     process.wait(timeout=5)
                 except Exception:  # noqa: BLE001 - the OS owns it now; nothing else can be done here
                     pass
+        if process is not None:
+            from noelle.runtime import children
+
+            children.unregister(process)
 
 
 # ---------------------------------------------------------------------------

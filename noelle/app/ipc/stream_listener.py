@@ -4,6 +4,11 @@ ZeroMQ sockets are not thread-safe, and ``QSocketNotifier`` on ``ZMQ_FD`` is
 edge-triggered (easy to lose messages), so this thread polls the socket itself:
 outgoing frames are queued from the GUI thread and sent here, incoming events
 are decoded here and delivered to the GUI thread as queued Qt signals.
+
+Backpressure: everything that arrived in one poll cycle (up to :data:`MAX_BATCH`
+frames) is delivered as ONE queued signal, so a fast token stream costs one GUI
+event per cycle instead of one per token; the client then merges adjacent tokens.
+Undecodable frames are counted (``invalid_frames``) and dropped.
 """
 
 from __future__ import annotations
@@ -15,9 +20,11 @@ from PySide6.QtCore import QThread, Signal
 
 from noelle.runtime.protocol import ProtocolError, decode
 
+MAX_BATCH = 512
+
 
 class StreamListener(QThread):
-    message_received = Signal(dict)
+    messages_received = Signal(list)
     connection_error = Signal(str)
 
     def __init__(self, endpoint: str, parent: object | None = None) -> None:
@@ -25,6 +32,7 @@ class StreamListener(QThread):
         self._endpoint = endpoint
         self._outgoing: queue.Queue[bytes] = queue.Queue()
         self._running = True
+        self.invalid_frames = 0
 
     def send(self, frame: bytes) -> None:
         if not self._running:
@@ -61,16 +69,19 @@ class StreamListener(QThread):
                 ready = dict(poller.poll(15))
                 if sock not in ready:
                     continue
-                while True:
+                batch: list[dict] = []
+                while len(batch) < MAX_BATCH:
                     try:
                         data = sock.recv(zmq.NOBLOCK)
                     except zmq.Again:
                         break
                     try:
-                        message = decode(data)
+                        batch.append(decode(data))
                     except ProtocolError:
+                        self.invalid_frames += 1
                         continue
-                    self.message_received.emit(message)
+                if batch:
+                    self.messages_received.emit(batch)
         except zmq.ZMQError as exc:
             self._running = False
             self.connection_error.emit(str(exc))

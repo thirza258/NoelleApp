@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from noelle import __version__, paths
-from noelle.runtime.errors import BadRequest, Cancelled, ModelNotFound, NoelleRuntimeError, Unsupported
+from noelle.runtime.errors import BadRequest, Cancelled, DiskFull, ModelNotFound, NoelleRuntimeError, Unsupported
 
 log = logging.getLogger("noelle.quantize")
 
@@ -354,6 +354,63 @@ def _validate_source(source: Path) -> None:
         raise BadRequest(f"No weights (*.safetensors or *.bin) found in {source}.")
 
 
+DISK_MARGIN_BYTES = 1024**3  # free space kept on top of the estimate (+10 %)
+_FOUR_BIT_BYTES_PER_PARAM = 0.6  # 4-bit weights plus group scales/zeros and unquantized embeddings
+
+
+def _source_weight_bytes(source: Path) -> int:
+    files = [p for p in source.glob("*") if p.is_file() and p.suffix in (".safetensors", ".bin")]
+    safetensors = [p for p in files if p.suffix == ".safetensors"]
+    return sum(p.stat().st_size for p in (safetensors or files))
+
+
+def _stored_bytes_per_param(source: Path) -> float:
+    try:
+        config = json.loads((source / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 2.0
+    dtype = str(config.get("torch_dtype") or config.get("dtype") or "").lower()
+    return 4.0 if "float32" in dtype else 2.0
+
+
+def estimate_output_bytes(source: Path, method: str) -> int:
+    """Peak disk use of a conversion: the 4-bit result, plus the FP16 intermediate for GGUF."""
+    params = _source_weight_bytes(source) / _stored_bytes_per_param(source)
+    estimate = params * _FOUR_BIT_BYTES_PER_PARAM
+    if method.startswith("gguf"):
+        estimate += params * 2  # convert_hf_to_gguf.py writes a full FP16 GGUF before llama-quantize
+    return int(estimate)
+
+
+def _existing_ancestor(path: Path) -> Path:
+    current = path
+    while not current.exists() and current.parent != current:
+        current = current.parent
+    return current
+
+
+def check_disk_space(source: Path, target: Path, method: str) -> dict[str, int]:
+    """Refuse with ``DISK_FULL`` before writing when the output's file system is too full.
+
+    Requires ``estimate * 1.1 + 1 GB`` free where the staging folder is created (next to ``target``).
+    """
+    needed = estimate_output_bytes(source, method)
+    required = int(needed * 1.1) + DISK_MARGIN_BYTES
+    where = _existing_ancestor(target.parent)
+    try:
+        free = int(shutil.disk_usage(where).free)
+    except OSError:
+        log.warning("could not read the free space of %s; skipping the disk check", where)
+        return {"estimate_bytes": needed, "required_bytes": required, "free_bytes": -1}
+    if free < required:
+        raise DiskFull(
+            f"Quantizing needs about {required / 1024**3:.1f} GB of free disk space in {where}, "
+            f"but only {free / 1024**3:.1f} GB is free.",
+            hint="Free disk space or choose another output folder.",
+            required_bytes=required, free_bytes=free, estimate_bytes=needed, path=str(where))
+    return {"estimate_bytes": needed, "required_bytes": required, "free_bytes": free}
+
+
 def check_output_dir(target: Path, method: str) -> None:
     """Refuse a non-empty ``target`` unless it holds a previous output of ``method``."""
     if not target.exists():
@@ -573,6 +630,7 @@ def quantize(source_dir: str, method: str, *, model_id: str, output_dir: str | N
     name = derived_name(model_id or source.name)
     target = (Path(output_dir).expanduser() if output_dir else paths.models_dir() / f"{name}-{method}").absolute()
     check_output_dir(target, method)
+    check_disk_space(source, target, method)
     report = _Reporter(progress, spec.steps)
     report.step("prepare", f"Quantizing {model_id} to {spec.label} in {target}")
     _check_stop(stop_event)

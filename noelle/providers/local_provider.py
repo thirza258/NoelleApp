@@ -24,8 +24,15 @@ from noelle.providers.base import (
     TelemetryRecord,
 )
 from noelle.providers.provider import AsyncProviderMixin, ProviderCapabilities, ProviderError
-from noelle.runtime.client import WorkerClient, WorkerError, WorkerProcess, read_discovery_file, spawn_worker
-from noelle.runtime.protocol import Command, Event
+from noelle.runtime.client import (
+    DEFAULT_HEARTBEAT_TIMEOUT_S,
+    WorkerClient,
+    WorkerError,
+    WorkerProcess,
+    live_discovery,
+    spawn_worker,
+)
+from noelle.runtime.protocol import Command, Event, new_id
 
 log = logging.getLogger("noelle.providers.local")
 
@@ -40,7 +47,8 @@ _STATE_CRASHED = "WORKER_CRASHED"
 _STATE_TIMEOUT = "TIMEOUT"
 _STATE_CANCELLED = "CANCELLED"
 _TOOL_TIMEOUT_S = 180.0
-_RUNTIME_DOWN = frozenset({"WORKER_UNAVAILABLE", "WORKER_NOT_READY", "WORKER_CRASHED"})
+_RUNTIME_DOWN = frozenset({"WORKER_UNAVAILABLE", "WORKER_NOT_READY", "WORKER_CRASHED", "WORKER_UNRESPONSIVE"})
+_WORKER_GONE = frozenset({"WORKER_CRASHED", "WORKER_UNRESPONSIVE"})  # synthesised by the client's liveness checks
 _OFFLINE_TOOLS = frozenset({"calculator", "current_datetime"})  # need neither models nor the network
 
 
@@ -92,6 +100,10 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
         self.last_route = "local"
         self.last_request_id: str | None = None
         self.last_metrics: dict[str, Any] = {}
+        # Requests this provider has in flight: cancel() stops exactly these (never other clients' jobs).
+        self._active: set[str] = set()
+        self._active_lock = threading.Lock()
+        self._worker_pid: int | None = None
 
     # ------------------------------------------------------------ connection
     def _connection(self) -> tuple[str, str | None]:
@@ -105,10 +117,15 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
             if not endpoint:
                 raise ProviderError("WORKER_NOT_READY", "The model runtime is still starting.",
                                     recoverable=True, suggested_actions=("wait", "restart_runtime"))
+            pid = getattr(self.runtime_client, "pid", None)
+            self._worker_pid = pid if isinstance(pid, int) and not isinstance(pid, bool) else None
             return str(endpoint), token
         if self._endpoint:
+            if self._owned is not None:
+                self._worker_pid = self._owned.process.pid
             return self._endpoint, self._token
         if self._owned is not None:
+            self._worker_pid = self._owned.process.pid
             return self._owned.endpoint, self._owned.token
         if self._auto_spawn:
             with self._lock:
@@ -117,39 +134,75 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
                     self._owned = spawn_worker(parent_pid=os.getpid())
                     self._endpoint = self._owned.endpoint
                     self._token = self._owned.token
+            self._worker_pid = self._owned.process.pid
             return self._owned.endpoint, self._owned.token
-        discovered = read_discovery_file()
+        discovered = live_discovery()  # ignores a worker.json left behind by a killed worker
         if discovered and discovered.get("port"):
             token = os.environ.get("NOELLE_WORKER_TOKEN")
             if token:
+                self._worker_pid = discovered.get("pid") if isinstance(discovered.get("pid"), int) else None
                 return f"tcp://127.0.0.1:{discovered['port']}", token
         raise ProviderError(
             "WORKER_UNAVAILABLE", "The model runtime is not connected.",
             category="runtime", recoverable=True,
             suggested_actions=("start_runtime", "enable_cloud_fallback", "check_runtime_settings"))
 
+    def _heartbeat_timeout(self) -> float:
+        try:
+            from noelle.config import get_settings
+
+            value = float(get_settings().get("runtime.heartbeat_timeout_s", DEFAULT_HEARTBEAT_TIMEOUT_S))
+        except Exception:  # noqa: BLE001 - settings are optional here
+            value = DEFAULT_HEARTBEAT_TIMEOUT_S
+        return value if value > 0 else DEFAULT_HEARTBEAT_TIMEOUT_S
+
     def _client(self) -> WorkerClient:
         endpoint, token = self._connection()
-        return WorkerClient(endpoint, token)
+        # With the worker's pid a crash fails the request in about a second instead of after the timeout.
+        return WorkerClient(endpoint, token, pid=self._worker_pid, heartbeat_timeout=self._heartbeat_timeout())
+
+    def _track(self, request_id: str) -> None:
+        with self._active_lock:
+            self._active.add(request_id)
+        self.last_request_id = request_id
+
+    def _untrack(self, request_id: str) -> None:
+        with self._active_lock:
+            self._active.discard(request_id)
+
+    def _worker_error(self, exc: WorkerError) -> ProviderError:
+        payload_error = exc.payload if isinstance(exc.payload, Mapping) else {}
+        if payload_error.get("code") in _WORKER_GONE:
+            self.state = _STATE_CRASHED
+            error = ProviderError(str(payload_error.get("code")),
+                                  str(payload_error.get("message") or "The model runtime stopped."),
+                                  recoverable=True, suggested_actions=("restart_runtime", "enable_cloud_fallback"),
+                                  provider_id=self.id)
+        else:
+            error = ProviderError.from_worker_payload(payload_error, provider_id=self.id)
+            self.state = _STATE_LOADING if error.code in ("LOAD_FAILED", "NEEDS_NEWER_RUNTIME") else _STATE_ERROR
+        self.last_error = error
+        return error
 
     def _call(self, cmd: Command, payload: dict[str, Any], *, timeout: float | None = None) -> dict[str, Any]:
+        request_id = new_id()
         try:
             self.state = _STATE_READY
-            return self._client().call(cmd, payload, timeout=timeout or self._timeout)
+            client = self._client()
+            self._track(request_id)
+            return client.call(cmd, payload, timeout=timeout or self._timeout, request_id=request_id)
         except TimeoutError as exc:
             self.state = _STATE_TIMEOUT
             raise ProviderError("TIMEOUT", f"The runtime did not answer within {timeout or self._timeout:.0f}s.",
                                 recoverable=True, suggested_actions=("retry", "restart_runtime")) from exc
         except WorkerError as exc:
-            payload_error = exc.payload if isinstance(exc.payload, Mapping) else {}
-            error = ProviderError.from_worker_payload(payload_error, provider_id=self.id)
-            self.last_error = error
-            self.state = _STATE_LOADING if error.code in ("LOAD_FAILED", "NEEDS_NEWER_RUNTIME") else _STATE_ERROR
-            raise error from exc
+            raise self._worker_error(exc) from exc
         except (ConnectionError, OSError) as exc:
             self.state = _STATE_CRASHED
             raise ProviderError("WORKER_CRASHED", "Lost the connection to the model runtime.",
                                 suggested_actions=("restart_runtime", "enable_cloud_fallback")) from exc
+        finally:
+            self._untrack(request_id)
 
     def _payload(self, model: str | None, task: str, **extra: Any) -> dict[str, Any]:
         model_id = model or self._default_model
@@ -177,8 +230,11 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
                                 params=params or {}, **options)
         self.state = _STATE_GENERATING
         client = self._client()
+        request_id = new_id()
+        self._track(request_id)
         try:
-            for message in client.stream(Command.GENERATE_STREAM, payload, timeout=self._timeout):
+            for message in client.stream(Command.GENERATE_STREAM, payload, timeout=self._timeout,
+                                         request_id=request_id):
                 event = message.get("event")
                 body = message.get("payload") or {}
                 if event == Event.TOKEN_STREAM:
@@ -201,9 +257,9 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
             raise ProviderError("TIMEOUT", "The generation did not finish in time.", recoverable=True,
                                 suggested_actions=("retry", "reduce_max_tokens")) from exc
         except WorkerError as exc:
-            raise ProviderError.from_worker_payload(exc.payload if isinstance(exc.payload, Mapping) else {},
-                                                   provider_id=self.id) from exc
+            raise self._worker_error(exc) from exc
         finally:
+            self._untrack(request_id)
             self.last_request_id = None
 
     def chat(self, messages: list[dict[str, Any]], *, model: str | None = None, **params: Any) -> str:
@@ -283,11 +339,22 @@ class LocalProvider(AIProvider, AsyncProviderMixin):
         return data
 
     def cancel(self) -> None:
+        """Stop this provider's own in-flight requests by id; other clients' jobs are never touched."""
+        with self._active_lock:
+            request_ids = sorted(self._active)
+        if not request_ids:
+            return
         try:
-            self._client().stop()
-            self.state = _STATE_CANCELLED
+            client = self._client()
         except Exception as exc:  # noqa: BLE001 - cancellation is best effort
             log.debug("cancel failed: %s", exc)
+            return
+        for request_id in request_ids:
+            try:
+                client.stop(request_id)
+            except Exception as exc:  # noqa: BLE001
+                log.debug("cancel of %s failed: %s", request_id, exc)
+        self.state = _STATE_CANCELLED
 
     def capabilities(self) -> ProviderCapabilities:
         loaded = getattr(self.runtime_client, "loaded_models", []) if self.runtime_client is not None else []

@@ -36,6 +36,7 @@ from noelle.providers.credentials import get_api_key
 from noelle.providers.model_ids import direct_model_id, is_gemini_model, safe_gemini_id
 from noelle.providers.pricing import known_cost, normalize_model_id, published_price
 from noelle.providers.provider import AsyncProviderMixin, ProviderCapabilities as StrictCapabilities, ProviderError
+from noelle.providers.resilience import CallHandle, ProviderHealth, Resilience, RetryPolicy
 
 log = logging.getLogger("noelle.providers.gemini")
 
@@ -111,7 +112,8 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
     def __init__(self, api_key: str | None = None, base_url: str = GEMINI_BASE_URL,
                  client: httpx.Client | None = None, *, default_model: str = DEFAULT_MODEL,
                  embedding_model: str = DEFAULT_EMBEDDING_MODEL,
-                 local_only: cc.LocalOnlyCheck | None = None) -> None:
+                 local_only: cc.LocalOnlyCheck | None = None, retry: RetryPolicy | None = None,
+                 health: ProviderHealth | None = None) -> None:
         self._explicit_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = client
@@ -119,10 +121,14 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
         self.embedding_model = embedding_model
         self._local_only = local_only or cc.local_only_enabled
         self.last_metrics: dict[str, Any] = {}
+        #: Retries / circuit breaker / cancellation (``health`` is shared when passed in).
+        self.resilience = Resilience(self.id, self.display, policy=retry, health=health)
 
     @property
     def api_key(self) -> str | None:
-        return self._explicit_key or get_api_key("gemini")
+        """The configured key, stripped; a blank key counts as missing."""
+        key = (self._explicit_key or "").strip() or get_api_key("gemini")
+        return key.strip() if key and key.strip() else None
 
     # ------------------------------------------------------------ workflow layer
     def get_capabilities(self) -> ProviderCapabilities:
@@ -335,21 +341,26 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
                              detail=message, secrets=(key,), retry_after=retry_after)
 
     def _post(self, key: str, url: str, body: Mapping[str, Any], model: str) -> dict[str, Any]:
-        try:
-            with self._client_ctx() as client:
-                response = client.post(url, headers=self._headers(key), json=body)
-        except httpx.TransportError as exc:
-            raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model,
-                                     secrets=(key,)) from exc
-        if response.status_code >= 400:
-            raise self._http_error(response, model, key)
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise cc.make_error(cc.CLOUD_ERROR, provider_id=self.id, name=self.display,
-                                status=response.status_code, model=model, detail="the response was not JSON",
-                                secrets=(key,)) from exc
-        return data if isinstance(data, dict) else {}
+        """One POST with retries (transient failures only) and the circuit breaker."""
+        def attempt(handle: CallHandle) -> dict[str, Any]:
+            try:
+                with self._client_ctx() as client:
+                    response = client.post(url, headers=self._headers(key), json=body,
+                                           extensions=handle.extensions())
+            except httpx.TransportError as exc:
+                raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model,
+                                         secrets=(key,)) from exc
+            if response.status_code >= 400:
+                raise self._http_error(response, model, key)
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise cc.make_error(cc.CLOUD_ERROR, provider_id=self.id, name=self.display,
+                                    status=response.status_code, model=model, detail="the response was not JSON",
+                                    secrets=(key,)) from exc
+            return data if isinstance(data, dict) else {}
+
+        return self.resilience.call(attempt, key=key)
 
     @staticmethod
     def _body(contents: list[dict[str, Any]], *, system: str, max_tokens: int) -> dict[str, Any]:
@@ -474,26 +485,35 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
                                 recoverable=False, provider_id=self.id, model_id=model_id)
         body = self._body(contents, system=system, max_tokens=max_tokens)
         start = time.perf_counter()
-        try:
-            with self._client_ctx() as client:
-                with client.stream("POST", self._url(model_id, "streamGenerateContent"), params={"alt": "sse"},
-                                   headers=self._headers(key), json=body) as response:
-                    if response.status_code >= 400:
-                        response.read()
-                        raise self._http_error(response, model_id, key)
-                    yield from self._consume_stream(response, key, model_id, max_tokens, start)
-        except httpx.TransportError as exc:
-            raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model_id,
-                                     secrets=(key,)) from exc
+        url = self._url(model_id, "streamGenerateContent")
 
-    def _consume_stream(self, response: httpx.Response, key: str, model: str, max_tokens: int,
+        def open_stream(handle: CallHandle) -> Iterator[str]:
+            try:
+                with self._client_ctx() as client:
+                    with client.stream("POST", url, params={"alt": "sse"}, headers=self._headers(key), json=body,
+                                       extensions=handle.extensions()) as response:
+                        handle.attach(response)
+                        if response.status_code >= 400:
+                            response.read()
+                            raise self._http_error(response, model_id, key)
+                        yield from self._consume_stream(handle.lines(response), key, model_id, max_tokens, start)
+            except httpx.TransportError as exc:
+                raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model_id,
+                                         secrets=(key,)) from exc
+
+        yield from self.resilience.stream(open_stream, key=key)
+
+    def _consume_stream(self, lines: Any, key: str, model: str, max_tokens: int,
                         start: float) -> Iterator[str]:
+        """Parse the SSE ``lines`` (or an ``httpx.Response``) of a streamGenerateContent call."""
+        if isinstance(lines, httpx.Response):
+            lines = lines.iter_lines()
         served: str | None = None
         usage: Mapping[str, Any] = {}
         finish: str | None = None
         produced: list[str] = []
         feedback: dict[str, Any] = {}
-        for _event, data in cc.iter_sse(response.iter_lines()):
+        for _event, data in cc.iter_sse(lines):
             try:
                 chunk = json.loads(data)
             except ValueError:
@@ -568,15 +588,25 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
         return execute_tool(name, arguments).to_dict()
 
     def list_models(self) -> list[str]:
-        """``GET /v1beta/models`` (no tokens billed); used by the Settings connection test."""
+        """``GET /v1beta/models`` (no tokens billed); used by the Settings connection test.
+
+        A probe: one attempt, not gated by the circuit breaker or by an earlier key
+        rejection. Success forgets a rejected key; a 401/403 remembers it.
+        """
         key = self._guard()
-        try:
-            with self._client_ctx() as client:
-                response = client.get(f"{self.base_url}/models", headers=self._headers(key))
-        except httpx.TransportError as exc:
-            raise cc.transport_error(exc, provider_id=self.id, name=self.display, secrets=(key,)) from exc
-        if response.status_code >= 400:
-            raise self._http_error(response, None, key)
+
+        def fetch(handle: CallHandle) -> httpx.Response:
+            try:
+                with self._client_ctx() as client:
+                    response = client.get(f"{self.base_url}/models", headers=self._headers(key),
+                                          extensions=handle.extensions())
+            except httpx.TransportError as exc:
+                raise cc.transport_error(exc, provider_id=self.id, name=self.display, secrets=(key,)) from exc
+            if response.status_code >= 400:
+                raise self._http_error(response, None, key)
+            return response
+
+        response = self.resilience.probe(fetch, key=key)
         try:
             data = response.json()
         except ValueError:
@@ -584,9 +614,18 @@ class GeminiProvider(AIProvider, AsyncProviderMixin):
         names = [str(item.get("name") or "") for item in (data.get("models") or []) if isinstance(item, Mapping)]
         return [name.split("/", 1)[1] if name.startswith("models/") else name for name in names if name]
 
+    def cancel(self) -> None:
+        """Stop this adapter's in-flight calls (backoff waits and blocked stream reads end promptly)."""
+        self.resilience.cancel()
+
     def health(self) -> dict[str, Any]:
         return {"provider_id": self.id, "configured": bool(self.api_key), "reachable": bool(self.api_key),
                 "is_local": False}
+
+    def circuit_health(self) -> dict[str, Any]:
+        """Circuit-breaker state for diagnostics: ``state``, ``consecutive_failures``, ``opened_at``,
+        ``last_error_code``, ``key_rejected`` and ``active_calls``."""
+        return self.resilience.snapshot()
 
     def capabilities(self) -> StrictCapabilities:
         return StrictCapabilities(chat=True, streaming=True, vision=True, audio_input=False, audio_output=False,

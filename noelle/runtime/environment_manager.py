@@ -321,10 +321,10 @@ def read_manifest(env_root: Path) -> dict[str, Any] | None:
 
 
 def write_manifest(env_root: Path, manifest: dict[str, Any]) -> None:
-    target = env_root / MANIFEST_NAME
-    tmp = target.with_name(f".{MANIFEST_NAME}.tmp")
-    tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, target)
+    from noelle.storage import atomic
+
+    # A unique temporary name per writer (two writers used to share ".noelle-env.json.tmp"), fsynced.
+    atomic.atomic_write_text(env_root / MANIFEST_NAME, json.dumps(manifest, indent=2, sort_keys=True))
 
 
 def _describe(env_root: Path, manifest: dict[str, Any] | None) -> dict[str, Any]:

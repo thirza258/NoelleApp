@@ -14,6 +14,7 @@ from noelle.providers.local_provider import LocalProvider
 from noelle.providers.ollama_provider import OllamaProvider
 from noelle.providers.openai_provider import OpenAIProvider
 from noelle.providers.openrouter_provider import OpenRouterProvider
+from noelle.providers.resilience import health_report, shared_health
 
 log = logging.getLogger("noelle.providers.registry")
 
@@ -43,14 +44,21 @@ def ensure_default_providers() -> None:
         register_provider(LocalProvider())
     if "ollama" not in _registry:
         register_provider(OllamaProvider())
+    # Cloud adapters share one circuit breaker / rejected-key record per provider with the
+    # chat path (noelle.providers.hybrid.CloudProvider), so an outage seen by one is seen by all.
     if "openai" not in _registry:
-        register_provider(OpenAIProvider())
+        register_provider(OpenAIProvider(health=shared_health("openai", "OpenAI")))
     if "openrouter" not in _registry:
-        register_provider(OpenRouterProvider())
+        register_provider(OpenRouterProvider(health=shared_health("openrouter", "OpenRouter")))
     if "anthropic" not in _registry:
-        register_provider(AnthropicProvider())
+        register_provider(AnthropicProvider(health=shared_health("anthropic", "Anthropic")))
     if "gemini" not in _registry:
-        register_provider(GeminiProvider())
+        register_provider(GeminiProvider(health=shared_health("gemini", "Gemini")))
+
+
+def provider_health() -> dict[str, dict]:
+    """Circuit-breaker / rejected-key state of every cloud provider used so far (diagnostics)."""
+    return health_report()
 
 
 def get_capability_matrix() -> dict[str, dict[str, bool]]:

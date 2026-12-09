@@ -39,6 +39,7 @@ from noelle.providers.credentials import get_api_key
 from noelle.providers.model_ids import direct_model_id, is_claude_model
 from noelle.providers.pricing import known_cost
 from noelle.providers.provider import AsyncProviderMixin, ProviderCapabilities as StrictCapabilities, ProviderError
+from noelle.providers.resilience import CallHandle, ProviderHealth, Resilience, RetryPolicy
 
 log = logging.getLogger("noelle.providers.anthropic")
 
@@ -120,7 +121,8 @@ class AnthropicProvider(AIProvider, AsyncProviderMixin):
 
     def __init__(self, api_key: str | None = None, base_url: str = ANTHROPIC_BASE_URL,
                  client: httpx.Client | None = None, *, default_model: str = DEFAULT_MODEL,
-                 refusal_fallbacks: bool = True, local_only: cc.LocalOnlyCheck | None = None) -> None:
+                 refusal_fallbacks: bool = True, local_only: cc.LocalOnlyCheck | None = None,
+                 retry: RetryPolicy | None = None, health: ProviderHealth | None = None) -> None:
         self._explicit_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = client
@@ -129,10 +131,14 @@ class AnthropicProvider(AIProvider, AsyncProviderMixin):
         self._fallbacks_rejected = False
         self._local_only = local_only or cc.local_only_enabled
         self.last_metrics: dict[str, Any] = {}
+        #: Retries / circuit breaker / cancellation (``health`` is shared when passed in).
+        self.resilience = Resilience(self.id, self.display, policy=retry, health=health)
 
     @property
     def api_key(self) -> str | None:
-        return self._explicit_key or get_api_key("anthropic")
+        """The configured key, stripped; a blank key counts as missing."""
+        key = (self._explicit_key or "").strip() or get_api_key("anthropic")
+        return key.strip() if key and key.strip() else None
 
     # ------------------------------------------------------------ workflow layer
     def get_capabilities(self) -> ProviderCapabilities:
@@ -307,30 +313,36 @@ class AnthropicProvider(AIProvider, AsyncProviderMixin):
         return self._headers(key), body
 
     def _post_messages(self, key: str, body: dict[str, Any]) -> dict[str, Any]:
+        """``POST /messages`` with retries (transient failures only) and the circuit breaker."""
         model = str(body.get("model"))
-        headers, payload = self._prepare(key, body)
-        for attempt in (1, 2):
-            try:
-                with self._client_ctx() as client:
-                    response = client.post(f"{self.base_url}/messages", headers=headers, json=payload)
-            except httpx.TransportError as exc:
-                raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model,
-                                         secrets=(key,)) from exc
-            if response.status_code >= 400:
-                if attempt == 1 and self._beta_rejected(response, payload):
-                    log.info("Anthropic refused the fallback beta; continuing without server-side fallbacks")
-                    self._fallbacks_rejected = True
-                    headers, payload = self._headers(key), body
-                    continue
-                raise self._http_error(response, model, key)
-            try:
-                data = response.json()
-            except ValueError as exc:
-                raise cc.make_error(cc.CLOUD_ERROR, provider_id=self.id, name=self.display,
-                                    status=response.status_code, model=model,
-                                    detail="the response was not JSON") from exc
-            return data if isinstance(data, dict) else {}
-        raise AssertionError("unreachable")  # pragma: no cover
+
+        def attempt(handle: CallHandle) -> dict[str, Any]:
+            headers, payload = self._prepare(key, body)
+            for beta_attempt in (1, 2):  # the second one only drops a refused optional beta
+                try:
+                    with self._client_ctx() as client:
+                        response = client.post(f"{self.base_url}/messages", headers=headers, json=payload,
+                                               extensions=handle.extensions())
+                except httpx.TransportError as exc:
+                    raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model,
+                                             secrets=(key,)) from exc
+                if response.status_code >= 400:
+                    if beta_attempt == 1 and self._beta_rejected(response, payload):
+                        log.info("Anthropic refused the fallback beta; continuing without server-side fallbacks")
+                        self._fallbacks_rejected = True
+                        headers, payload = self._headers(key), body
+                        continue
+                    raise self._http_error(response, model, key)
+                try:
+                    data = response.json()
+                except ValueError as exc:
+                    raise cc.make_error(cc.CLOUD_ERROR, provider_id=self.id, name=self.display,
+                                        status=response.status_code, model=model,
+                                        detail="the response was not JSON") from exc
+                return data if isinstance(data, dict) else {}
+            raise AssertionError("unreachable")  # pragma: no cover
+
+        return self.resilience.call(attempt, key=key)
 
     def _body(self, model: str, messages: list[dict[str, Any]], *, system: str, max_tokens: int,
               params: Mapping[str, Any], stream: bool = False) -> dict[str, Any]:
@@ -427,36 +439,45 @@ class AnthropicProvider(AIProvider, AsyncProviderMixin):
                                    default=STREAM_MAX_TOKENS)
         body = self._body(model_id, anthropic_messages(rest), system=system, max_tokens=max_tokens,
                           params=params, stream=True)
-        headers, payload = self._prepare(key, body)
         start = time.perf_counter()
-        retried = False
-        while True:
-            try:
-                with self._client_ctx() as client:
-                    with client.stream("POST", f"{self.base_url}/messages", headers=headers,
-                                       json=payload) as response:
-                        if response.status_code >= 400:
-                            response.read()
-                            if not retried and self._beta_rejected(response, payload):
-                                retried = True
-                                self._fallbacks_rejected = True
-                                headers, payload = self._headers(key), body
-                                continue
-                            raise self._http_error(response, model_id, key)
-                        yield from self._consume_stream(response, key, model_id, max_tokens, start)
-                        return
-            except httpx.TransportError as exc:
-                raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model_id,
-                                         secrets=(key,)) from exc
 
-    def _consume_stream(self, response: httpx.Response, key: str, model: str, max_tokens: int,
+        def open_stream(handle: CallHandle) -> Iterator[str]:
+            headers, payload = self._prepare(key, body)
+            retried = False
+            while True:
+                try:
+                    with self._client_ctx() as client:
+                        with client.stream("POST", f"{self.base_url}/messages", headers=headers, json=payload,
+                                           extensions=handle.extensions()) as response:
+                            handle.attach(response)
+                            if response.status_code >= 400:
+                                response.read()
+                                if not retried and self._beta_rejected(response, payload):
+                                    retried = True
+                                    self._fallbacks_rejected = True
+                                    headers, payload = self._headers(key), body
+                                    continue
+                                raise self._http_error(response, model_id, key)
+                            yield from self._consume_stream(handle.lines(response), key, model_id, max_tokens,
+                                                            start)
+                            return
+                except httpx.TransportError as exc:
+                    raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model_id,
+                                             secrets=(key,)) from exc
+
+        yield from self.resilience.stream(open_stream, key=key)
+
+    def _consume_stream(self, lines: Any, key: str, model: str, max_tokens: int,
                         start: float) -> Iterator[str]:
+        """Parse the SSE ``lines`` (or an ``httpx.Response``) of a Messages stream."""
+        if isinstance(lines, httpx.Response):
+            lines = lines.iter_lines()
         served: str | None = None
         usage: dict[str, Any] = {}
         stop_reason: str | None = None
         stop_details: Any = None
         produced: list[str] = []
-        for event, data in cc.iter_sse(response.iter_lines()):
+        for event, data in cc.iter_sse(lines):
             if event == "ping":
                 continue
             try:
@@ -535,24 +556,43 @@ class AnthropicProvider(AIProvider, AsyncProviderMixin):
         return execute_tool(name, arguments).to_dict()
 
     def list_models(self) -> list[str]:
-        """``GET /v1/models`` (no tokens billed); used by the Settings connection test."""
+        """``GET /v1/models`` (no tokens billed); used by the Settings connection test.
+
+        A probe: one attempt, not gated by the circuit breaker or by an earlier key
+        rejection. Success forgets a rejected key; a 401/403 remembers it.
+        """
         key = self._guard()
-        try:
-            with self._client_ctx() as client:
-                response = client.get(f"{self.base_url}/models", headers=self._headers(key))
-        except httpx.TransportError as exc:
-            raise cc.transport_error(exc, provider_id=self.id, name=self.display, secrets=(key,)) from exc
-        if response.status_code >= 400:
-            raise self._http_error(response, None, key)
+
+        def fetch(handle: CallHandle) -> httpx.Response:
+            try:
+                with self._client_ctx() as client:
+                    response = client.get(f"{self.base_url}/models", headers=self._headers(key),
+                                          extensions=handle.extensions())
+            except httpx.TransportError as exc:
+                raise cc.transport_error(exc, provider_id=self.id, name=self.display, secrets=(key,)) from exc
+            if response.status_code >= 400:
+                raise self._http_error(response, None, key)
+            return response
+
+        response = self.resilience.probe(fetch, key=key)
         try:
             data = response.json()
         except ValueError:
             data = {}
         return [str(item.get("id")) for item in (data.get("data") or []) if isinstance(item, Mapping)]
 
+    def cancel(self) -> None:
+        """Stop this adapter's in-flight calls (backoff waits and blocked stream reads end promptly)."""
+        self.resilience.cancel()
+
     def health(self) -> dict[str, Any]:
         return {"provider_id": self.id, "configured": bool(self.api_key), "reachable": bool(self.api_key),
                 "is_local": False}
+
+    def circuit_health(self) -> dict[str, Any]:
+        """Circuit-breaker state for diagnostics: ``state``, ``consecutive_failures``, ``opened_at``,
+        ``last_error_code``, ``key_rejected`` and ``active_calls``."""
+        return self.resilience.snapshot()
 
     def capabilities(self) -> StrictCapabilities:
         return StrictCapabilities(chat=True, streaming=True, vision=True, audio_input=False, audio_output=False,

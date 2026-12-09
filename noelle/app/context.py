@@ -24,6 +24,7 @@ class AppContext:
     downloads: Any  # DownloadManager
     server: Any  # ServerManager
     training: Any = None  # TrainingManager
+    tasks: Any = None  # TaskManager (noelle.app.services.task_manager): registry + task_changed signal
     toast: Callable[[str, str], None] = lambda _text, _kind="info": None
     open_model: Callable[[Any], None] = lambda _model: None
     navigate: Callable[[str], None] = lambda _page: None

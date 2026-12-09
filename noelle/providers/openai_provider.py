@@ -11,6 +11,7 @@ Supports:
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import logging
 import time
@@ -19,6 +20,7 @@ from typing import Any, Iterator
 
 import httpx
 
+from noelle.providers import cloud_common as cc
 from noelle.providers.base import (
     AIProvider,
     Modality,
@@ -30,6 +32,7 @@ from noelle.providers.base import (
 from noelle.providers.credentials import get_api_key
 from noelle.providers.pricing import calculate_cost
 from noelle.providers.provider import AsyncProviderMixin, ProviderCapabilities as StrictCapabilities, ProviderError
+from noelle.providers.resilience import CallHandle, ProviderHealth, Resilience, RetryPolicy
 
 log = logging.getLogger("noelle.providers.openai")
 
@@ -41,6 +44,7 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
     id: str = "openai"
     name: str = "OpenAI Direct API"
     is_local: bool = False
+    display = "OpenAI"
     #: Workflow node parameters honoured through ``execute`` (see ``noelle.workflow.nodes``).
     node_parameter_support: dict[str, frozenset[str]] = {
         "llm": frozenset({"top_p", "stream"}),
@@ -51,14 +55,20 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
     }
 
     def __init__(self, api_key: str | None = None, base_url: str = OPENAI_BASE_URL,
-                 client: httpx.Client | None = None) -> None:
+                 client: httpx.Client | None = None, *, retry: RetryPolicy | None = None,
+                 health: ProviderHealth | None = None) -> None:
         self._explicit_key = api_key
         self.base_url = base_url.rstrip("/")
         self._client = client
+        #: Retries / circuit breaker / cancellation (``health`` is shared when passed in).
+        self.resilience = Resilience(self.id, self.display, policy=retry, health=health)
+        self.last_metrics: dict[str, Any] = {}
 
     @property
     def api_key(self) -> str | None:
-        return self._explicit_key or get_api_key("openai")
+        """The configured key, stripped; a blank key counts as missing."""
+        key = (self._explicit_key or "").strip() or get_api_key("openai")
+        return key.strip() if key and key.strip() else None
 
     def get_capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(
@@ -95,11 +105,40 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
             text_chars=text_chars if request.modality_str == Modality.TTS.value else 0,
         )
 
-    def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    def _client_ctx(self, timeout: Any = None) -> Any:
         if self._client is not None:
-            return self._client.request(method, url, **kwargs)
-        with httpx.Client(timeout=DEFAULT_TIMEOUT, follow_redirects=True) as client:
+            return contextlib.nullcontext(self._client)
+        return httpx.Client(timeout=timeout or DEFAULT_TIMEOUT, follow_redirects=True)
+
+    def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """One raw request (no retries, no error mapping)."""
+        with self._client_ctx() as client:
             return client.request(method, url, **kwargs)
+
+    def _http_error(self, response: httpx.Response, model: str | None, key: str) -> cc.CloudProviderError:
+        return cc.openai_compatible_error(response, provider_id=self.id, name=self.display, model=model,
+                                          secrets=(key,))
+
+    def _send(self, method: str, url: str, *, key: str, model: str | None = None, **kwargs: Any) -> httpx.Response:
+        """A request with retries, the circuit breaker and structured (redacted) errors."""
+        def attempt(handle: CallHandle) -> httpx.Response:
+            try:
+                with self._client_ctx() as client:
+                    response = client.request(method, url, extensions=handle.extensions(), **kwargs)
+            except httpx.TransportError as exc:
+                raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model,
+                                         secrets=(key,)) from exc
+            if response.status_code >= 400:
+                raise self._http_error(response, model, key)
+            return response
+
+        return self.resilience.call(attempt, key=key)
+
+    def _error_response(self, model: str | None, error: ProviderError, start: float | None = None) -> NodeResponse:
+        latency = (time.perf_counter() - start) * 1000.0 if start is not None else 0.0
+        return NodeResponse(output="", telemetry=TelemetryRecord(latency_ms=latency), provider_id=self.id,
+                            model_id=model or "", is_error=True, error_message=error.info.message,
+                            raw_payload={"error": error.to_dict()})
 
     def execute(self, request: NodeRequest) -> NodeResponse:
         key = self.api_key
@@ -133,16 +172,19 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
                     is_error=True,
                     error_message=f"Unsupported modality '{modality}' for OpenAI provider",
                 )
+        except ProviderError as exc:
+            log.warning("OpenAI request failed: %s", exc.code)
+            return self._error_response(request.model, exc, start_time)
         except Exception as exc:  # noqa: BLE001
             latency = (time.perf_counter() - start_time) * 1000.0
-            log.exception("OpenAI execution failure: %s", exc)
+            log.warning("OpenAI execution failure: %s", cc.redact(exc, key))
             return NodeResponse(
                 output="",
                 telemetry=TelemetryRecord(latency_ms=latency),
                 provider_id=self.id,
                 model_id=request.model,
                 is_error=True,
-                error_message=str(exc),
+                error_message=cc.redact(exc, key),
             )
 
     def _execute_chat(self, req: NodeRequest, key: str, start: float) -> NodeResponse:
@@ -184,8 +226,8 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
         if isinstance(top_p, (int, float)) and not isinstance(top_p, bool) and 0 < float(top_p) < 1:
             body["top_p"] = float(top_p)
 
-        resp = self._request("POST", f"{self.base_url}/chat/completions", headers=headers, json=body)
-        resp.raise_for_status()
+        resp = self._send("POST", f"{self.base_url}/chat/completions", key=key, model=model, headers=headers,
+                          json=body)
         data = resp.json()
 
         latency_ms = (time.perf_counter() - start) * 1000.0
@@ -223,8 +265,7 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
             "input": texts if len(texts) > 1 else texts[0],
         }
 
-        resp = self._request("POST", f"{self.base_url}/embeddings", headers=headers, json=body)
-        resp.raise_for_status()
+        resp = self._send("POST", f"{self.base_url}/embeddings", key=key, model=model, headers=headers, json=body)
         data = resp.json()
 
         latency_ms = (time.perf_counter() - start) * 1000.0
@@ -279,9 +320,8 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
             data_fields["response_format"] = "verbose_json"
             data_fields["timestamp_granularities[]"] = "segment"
 
-        resp = self._request("POST", f"{self.base_url}/audio/transcriptions", headers=headers,
-                             files=files, data=data_fields)
-        resp.raise_for_status()
+        resp = self._send("POST", f"{self.base_url}/audio/transcriptions", key=key, model=model, headers=headers,
+                          files=files, data=data_fields)
         data = resp.json()
 
         latency_ms = (time.perf_counter() - start) * 1000.0
@@ -322,8 +362,7 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
         if isinstance(rate, (int, float)) and not isinstance(rate, bool) and 0.25 <= float(rate) <= 4.0:
             body["speed"] = float(rate)
 
-        resp = self._request("POST", f"{self.base_url}/audio/speech", headers=headers, json=body)
-        resp.raise_for_status()
+        resp = self._send("POST", f"{self.base_url}/audio/speech", key=key, model=model, headers=headers, json=body)
         audio_bytes = resp.content
 
         latency_ms = (time.perf_counter() - start) * 1000.0
@@ -354,57 +393,86 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
                                 suggested_actions=("configure_api_key",), provider_id=self.id)
         return key
 
-    @staticmethod
-    def _raise_for_http(response: httpx.Response) -> None:
-        if response.status_code < 400:
-            return
-        code = {401: "UNAUTHORIZED", 403: "FORBIDDEN", 429: "RATE_LIMITED"}.get(response.status_code, "CLOUD_ERROR")
-        raise ProviderError(code, f"OpenAI returned HTTP {response.status_code}: {response.text[:300]}",
-                            category="cloud", recoverable=response.status_code in (429, 500, 502, 503, 504),
-                            suggested_actions=("retry", "enable_cloud_fallback"), provider_id="openai")
-
     def chat(self, messages: list[dict[str, Any]], *, model: str | None = None, **params: Any) -> str:
         key = self._require_key()
-        body = {"model": model or "gpt-4o-mini", "messages": messages,
+        model_id = model or "gpt-4o-mini"
+        body = {"model": model_id, "messages": messages,
                 "temperature": float(params.get("temperature", 0.7)),
                 "max_tokens": int(params.get("max_tokens", 1024)), "stream": False}
         if params.get("tools"):
             body["tools"] = params["tools"]
-        response = self._request("POST", f"{self.base_url}/chat/completions",
-                                 headers={"Authorization": f"Bearer {key}"}, json=body)
-        self._raise_for_http(response)
+        start = time.perf_counter()
+        response = self._send("POST", f"{self.base_url}/chat/completions", key=key, model=model_id,
+                              headers={"Authorization": f"Bearer {key}"}, json=body)
         data = response.json()
+        self._remember_usage(data, model_id, start)
         return str(data["choices"][0]["message"].get("content") or "")
+
+    def _remember_usage(self, data: Any, model: str, start: float) -> None:
+        data = data if isinstance(data, dict) else {}
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        self.last_metrics = {"provider_id": self.id, "model": str(data.get("model") or model),
+                             "input_tokens": int(usage.get("prompt_tokens") or 0),
+                             "output_tokens": int(usage.get("completion_tokens") or 0),
+                             "latency_ms": round((time.perf_counter() - start) * 1000.0, 2)}
 
     def stream_chat(self, messages: list[dict[str, Any]], *, model: str | None = None,
                     **params: Any) -> Iterator[str]:
         key = self._require_key()
-        body = {"model": model or "gpt-4o-mini", "messages": messages,
+        model_id = model or "gpt-4o-mini"
+        body = {"model": model_id, "messages": messages,
                 "temperature": float(params.get("temperature", 0.7)),
                 "max_tokens": int(params.get("max_tokens", 1024)), "stream": True,
                 "stream_options": {"include_usage": True}}
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         timeout = params.get("timeout") or DEFAULT_TIMEOUT
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
-            with client.stream("POST", f"{self.base_url}/chat/completions", headers=headers, json=body) as response:
-                if response.status_code >= 400:
-                    response.read()
-                    self._raise_for_http(response)
-                for line in response.iter_lines():
-                    if not line or not line.startswith("data:"):
-                        continue
-                    raw = line[5:].strip()
-                    if raw == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(raw)
-                    except ValueError:
-                        continue
-                    choices = chunk.get("choices") or []
-                    if choices:
-                        text = (choices[0].get("delta") or {}).get("content")
-                        if text:
-                            yield str(text)
+        url = f"{self.base_url}/chat/completions"
+        start = time.perf_counter()
+
+        def open_stream(handle: CallHandle) -> Iterator[str]:
+            try:
+                with self._client_ctx(timeout) as client:
+                    with client.stream("POST", url, headers=headers, json=body,
+                                       extensions=handle.extensions()) as response:
+                        handle.attach(response)
+                        if response.status_code >= 400:
+                            response.read()
+                            raise self._http_error(response, model_id, key)
+                        yield from self._consume_stream(handle.lines(response), model_id, start)
+            except httpx.TransportError as exc:
+                raise cc.transport_error(exc, provider_id=self.id, name=self.display, model=model_id,
+                                         secrets=(key,)) from exc
+
+        yield from self.resilience.stream(open_stream, key=key)
+
+    def _consume_stream(self, lines: Iterator[str], model: str, start: float) -> Iterator[str]:
+        usage: dict[str, Any] = {}
+        served = model
+        for line in lines:
+            if not line or not line.startswith("data:"):
+                continue
+            raw = line[5:].strip()
+            if raw == "[DONE]":
+                break
+            try:
+                chunk = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            served = str(chunk.get("model") or served)
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            choices = chunk.get("choices") or []
+            if choices:
+                text = (choices[0].get("delta") or {}).get("content")
+                if text:
+                    yield str(text)
+        self._remember_usage({"model": served, "usage": usage}, model, start)
+
+    def cancel(self) -> None:
+        """Stop this adapter's in-flight calls (backoff waits and blocked stream reads end promptly)."""
+        self.resilience.cancel()
 
     def embed(self, texts: list[str], *, model: str | None = None, **params: Any) -> list[list[float]]:
         response = self.execute(NodeRequest(modality=Modality.EMBEDDING, texts=list(texts),
@@ -448,6 +516,11 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
         return {"provider_id": self.id, "configured": bool(self.api_key), "reachable": bool(self.api_key),
                 "is_local": False}
 
+    def circuit_health(self) -> dict[str, Any]:
+        """Circuit-breaker state for diagnostics: ``state``, ``consecutive_failures``, ``opened_at``,
+        ``last_error_code``, ``key_rejected`` and ``active_calls``."""
+        return self.resilience.snapshot()
+
     def capabilities(self) -> StrictCapabilities:
         caps = self.get_capabilities()
         return StrictCapabilities(chat=True, streaming=True, vision=caps.supports_modality(Modality.VISION),
@@ -459,5 +532,12 @@ class OpenAIProvider(AIProvider, AsyncProviderMixin):
     @staticmethod
     def _raise_node(response: NodeResponse) -> None:
         if response.is_error:
+            error = response.raw_payload.get("error") if isinstance(response.raw_payload, dict) else None
+            if isinstance(error, dict) and error.get("code"):  # keep the structured code (e.g. RATE_LIMITED)
+                raise ProviderError(str(error["code"]), response.error_message or "OpenAI request failed.",
+                                    category=str(error.get("category") or "cloud"),
+                                    recoverable=bool(error.get("recoverable", True)),
+                                    suggested_actions=tuple(error.get("suggested_actions") or ()),
+                                    provider_id="openai", model_id=response.model_id or None)
             raise ProviderError("CLOUD_ERROR", response.error_message or "OpenAI request failed.",
                                 category="cloud", suggested_actions=("retry", "enable_cloud_fallback"))

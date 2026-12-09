@@ -42,6 +42,7 @@ from noelle.providers.base import (
     TelemetryRecord,
 )
 from noelle.providers.provider import AsyncProviderMixin, ProviderCapabilities as StrictCapabilities, ProviderError
+from noelle.providers.resilience import CallHandle, ProviderHealth, Resilience, RetryPolicy
 
 log = logging.getLogger("noelle.providers.ollama")
 
@@ -58,6 +59,16 @@ _LAN_SUFFIXES = (".local", ".lan", ".home.arpa")
 _VISION_HINTS = ("llava", "bakllava", "vision", "-vl", "vl:", "moondream", "minicpm-v", "mllama", "clip",
                  "gemma3", "qwen2.5vl", "granite3.2-vision", "llama4")
 _EMBED_HINTS = ("embed", "bge", "nomic-bert", "bert", "e5-", "gte-", "minilm", "arctic-embed", "mxbai")
+
+
+def ollama_retryable(error: BaseException) -> bool:
+    """Ollama retries transport hiccups and 503 (busy loading) only.
+
+    ``OLLAMA_NOT_RUNNING`` (connection refused) is not retried: the server is not there and
+    waiting only delays the message telling the user to start it.
+    """
+    code = getattr(error, "code", None)
+    return code in ("NETWORK_ERROR", "TIMEOUT") or getattr(error, "http_status", None) == 503
 
 
 # --------------------------------------------------------------------------- address policy
@@ -199,8 +210,12 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
 
     def __init__(self, base_url: str | None = None, client: httpx.Client | None = None, *,
                  settings: Any = None, local_only: cc.LocalOnlyCheck | None = None,
-                 default_model: str | None = None) -> None:
+                 default_model: str | None = None, retry: RetryPolicy | None = None) -> None:
         self._explicit_url = base_url
+        # Retries for chat/embeddings (never for probes); no circuit breaker for a local server.
+        self.resilience = Resilience(PROVIDER_ID, "Ollama",
+                                     policy=retry or RetryPolicy.from_settings(retryable=ollama_retryable),
+                                     health=ProviderHealth(PROVIDER_ID, "Ollama", failure_threshold=0))
         self._settings = settings
         self._client = client
         self._local_only = local_only or cc.local_only_enabled
@@ -279,26 +294,34 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
                                  category="request", recoverable=False, suggested_actions=("change_model",),
                                  provider_id=self.id, model_id=model)
         text = f"Ollama returned HTTP {status}" + (f": {message}" if message else "")
-        return ProviderError("RUNTIME_ERROR" if status >= 500 else "BAD_REQUEST", text + ".", category="runtime",
-                             recoverable=status >= 500, suggested_actions=("retry",), provider_id=self.id,
-                             model_id=model)
+        # The status travels with the error so a 503 (model still loading) can be retried.
+        return cc.CloudProviderError("RUNTIME_ERROR" if status >= 500 else "BAD_REQUEST", text + ".",
+                                     category="runtime", recoverable=status >= 500, suggested_actions=("retry",),
+                                     provider_id=self.id, model_id=model, http_status=status)
 
     def _send(self, method: str, path: str, *, body: Mapping[str, Any] | None = None, model: str | None = None,
-              timeout: httpx.Timeout | None = None) -> dict[str, Any]:
+              timeout: httpx.Timeout | None = None, retry: bool = False) -> dict[str, Any]:
+        """One request; ``retry=True`` (chat, embeddings) retries transport errors and 503."""
         root = self._guard(model)
-        try:
-            with self._client_ctx(timeout) as client:
-                response = client.request(method, f"{root}{path}", json=body)
-        except httpx.TransportError as exc:
-            raise self._transport_error(exc, root, model) from exc
-        if response.status_code >= 400:
-            raise self._http_error(response, model)
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise ProviderError("RUNTIME_ERROR", "Ollama sent a response that is not JSON.", category="runtime",
-                                provider_id=self.id, model_id=model) from exc
-        return data if isinstance(data, dict) else {}
+
+        def attempt(handle: CallHandle) -> dict[str, Any]:
+            try:
+                with self._client_ctx(timeout) as client:
+                    response = client.request(method, f"{root}{path}", json=body, extensions=handle.extensions())
+            except httpx.TransportError as exc:
+                raise self._transport_error(exc, root, model) from exc
+            if response.status_code >= 400:
+                raise self._http_error(response, model)
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise ProviderError("RUNTIME_ERROR", "Ollama sent a response that is not JSON.", category="runtime",
+                                    provider_id=self.id, model_id=model) from exc
+            return data if isinstance(data, dict) else {}
+
+        if retry:
+            return self.resilience.call(attempt)
+        return self.resilience.probe(attempt)
 
     # ------------------------------------------------------------ models
     def list_models_detailed(self, *, timeout: httpx.Timeout | None = None) -> list[dict[str, Any]]:
@@ -439,7 +462,7 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
         body = self._chat_body(model_id, self._messages(messages, cc.option(params, "system_prompt")), params,
                                stream=False)
         start = time.perf_counter()
-        data = self._send("POST", "/api/chat", body=body, model=model_id)
+        data = self._send("POST", "/api/chat", body=body, model=model_id, retry=True)
         if data.get("error"):
             raise ProviderError("RUNTIME_ERROR", f"Ollama failed: {cc.redact(data['error'])[:300]}",
                                 provider_id=self.id, model_id=model_id)
@@ -457,13 +480,22 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
     def _stream(self, body: dict[str, Any], model: str, timing: dict[str, float] | None = None) -> Iterator[str]:
         root = self._guard(model)
         start = time.perf_counter()
+
+        def open_stream(handle: CallHandle) -> Iterator[str]:
+            yield from self._stream_once(handle, root, body, model, start, timing)
+
+        yield from self.resilience.stream(open_stream)
+
+    def _stream_once(self, handle: CallHandle, root: str, body: dict[str, Any], model: str, start: float,
+                     timing: dict[str, float] | None) -> Iterator[str]:
         try:
             with self._client_ctx() as client:
-                with client.stream("POST", f"{root}/api/chat", json=body) as response:
+                with client.stream("POST", f"{root}/api/chat", json=body, extensions=handle.extensions()) as response:
+                    handle.attach(response)
                     if response.status_code >= 400:
                         response.read()
                         raise self._http_error(response, model)
-                    for line in response.iter_lines():
+                    for line in handle.lines(response):
                         if not line or not line.strip():
                             continue
                         try:
@@ -494,7 +526,7 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
     def _embed(self, texts: list[str], model: str) -> tuple[list[list[float]], dict[str, Any]]:
         start = time.perf_counter()
         try:
-            data = self._send("POST", "/api/embed", body={"model": model, "input": texts}, model=model)
+            data = self._send("POST", "/api/embed", body={"model": model, "input": texts}, model=model, retry=True)
             vectors = [list(map(float, v)) for v in data.get("embeddings") or []]
         except ProviderError as exc:
             # Servers before /api/embed answer 404 without a JSON "model not found" message.
@@ -502,7 +534,8 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
                 raise
             vectors, data = [], {}
             for text in texts:
-                item = self._send("POST", "/api/embeddings", body={"model": model, "prompt": text}, model=model)
+                item = self._send("POST", "/api/embeddings", body={"model": model, "prompt": text}, model=model,
+                                  retry=True)
                 vectors.append([float(x) for x in item.get("embedding") or []])
         if not vectors:
             raise ProviderError("UNSUPPORTED_TASK", f"Ollama model '{model}' returned no embeddings; choose an "
@@ -565,6 +598,10 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
             pass
         return data
 
+    def cancel(self) -> None:
+        """Stop this adapter's in-flight requests (a blocked stream read ends promptly)."""
+        self.resilience.cancel()
+
     def test_connection(self) -> tuple[bool, str]:
         """``(ok, message)`` for Settings › AI Providers; never raises."""
         info = self.health()
@@ -622,7 +659,7 @@ class OllamaProvider(AIProvider, AsyncProviderMixin):
                 info = dict(self.last_metrics)
                 raw = {"streamed": True, **({"ttft_ms": round(timing["ttft_ms"], 2)} if "ttft_ms" in timing else {})}
             else:
-                data = self._send("POST", "/api/chat", body=body, model=model)
+                data = self._send("POST", "/api/chat", body=body, model=model, retry=True)
                 info = self._metrics(data, (time.perf_counter() - start) * 1000.0, model)
                 message = data.get("message") or {}
                 text = str(message.get("content") or "") if isinstance(message, Mapping) else ""

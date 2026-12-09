@@ -334,9 +334,10 @@ class STTLabTab(QWidget):
     def export_suite(self, path: str) -> Path | None:
         target = Path(path)
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("".join(json.dumps(case, ensure_ascii=False) + "\n" for case in self.suite),
-                              encoding="utf-8")
+            from noelle.storage import atomic
+
+            atomic.atomic_write_text(target, "".join(json.dumps(case, ensure_ascii=False) + "\n"
+                                                     for case in self.suite))
         except OSError as exc:
             self.run_panel.show_error(f"Could not save the suite: {exc}")
             return None

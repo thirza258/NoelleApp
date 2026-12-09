@@ -69,7 +69,7 @@ from noelle import __version__, paths
 from noelle.app.services.model_registry import ModelRecord, ModelRegistry, get_registry
 from noelle.config import Settings, get_settings
 from noelle.runtime import tasks
-from noelle.runtime.client import AsyncWorkerClient, WorkerError, read_discovery_file
+from noelle.runtime.client import AsyncWorkerClient, WorkerError, live_discovery
 from noelle.runtime.protocol import AUTH_ENV, TERMINAL_EVENTS, Command, ErrorCode, Event, new_id
 
 log = logging.getLogger("noelle.server")
@@ -136,6 +136,11 @@ _WORKER_STATUS: dict[str, tuple[int, str]] = {
     ErrorCode.MODEL_NOT_FOUND: (404, "invalid_request_error"),
     ErrorCode.BAD_REQUEST: (400, "invalid_request_error"),
     ErrorCode.OOM: (503, "server_error"),
+    # Added with the stability work (new codes only; the mappings above are unchanged).
+    ErrorCode.BUSY: (503, "server_error"),
+    ErrorCode.WORKER_CRASHED: (503, "server_error"),
+    ErrorCode.WORKER_UNRESPONSIVE: (503, "server_error"),
+    ErrorCode.MODEL_INCOMPLETE: (409, "invalid_request_error"),
 }
 
 
@@ -182,12 +187,19 @@ class WorkerCall:
             raise ApiError(502, "The model worker closed the request without a result.", type="server_error",
                            code="worker_error") from None
         except TimeoutError:
-            self.finished = True
             if not self._acked:
+                # Never acknowledged: the worker did not take the request, so there is nothing to stop.
+                self.finished = True
                 raise ApiError(503, "The Noelle model worker is not responding. Is the runtime running?",
                                type="server_error", code="worker_unavailable") from None
+            # The job was accepted and may still be running: leave ``finished`` unset so close() sends a
+            # targeted STOP_GENERATION instead of letting it hold the GPU lane.
+            log.warning("worker request %s timed out after its ACK; it will be stopped", self.request_id)
             raise ApiError(504, "The model worker stopped sending events.", type="server_error",
                            code="timeout") from None
+        except WorkerError as exc:  # the client saw the worker process die or go silent
+            self.finished = True
+            raise worker_error(exc.payload if isinstance(exc.payload, dict) else {}) from None
         except zmq.ZMQError as exc:
             self.finished = True
             raise ApiError(503, f"Cannot reach the model worker: {exc}", type="server_error",
@@ -826,21 +838,28 @@ class _ServerState:
         self._settings_seen: tuple[Settings, tuple[int, int, int] | None] | None = None
         self._settings_lock = threading.Lock()
 
-    def endpoint(self) -> str | None:
-        """The fixed endpoint, or the live worker's discovery file (follows worker restarts)."""
+    def _discovered(self) -> tuple[str | None, int | None]:
+        """``(endpoint, pid)``: the fixed endpoint, or the live worker's discovery file (follows worker restarts).
+
+        A discovery file whose pid is gone or is not a Noelle worker (left by a killed worker) is ignored.
+        """
         if self._endpoint:
-            return self._endpoint
-        info = read_discovery_file()
+            return self._endpoint, None
+        info = live_discovery()
         if info and info.get("port"):
-            return f"tcp://{info.get('host') or '127.0.0.1'}:{int(info['port'])}"
-        return None
+            pid = info.get("pid") if isinstance(info.get("pid"), int) else None
+            return f"tcp://{info.get('host') or '127.0.0.1'}:{int(info['port'])}", pid
+        return None, None
+
+    def endpoint(self) -> str | None:
+        return self._discovered()[0]
 
     def client(self) -> AsyncWorkerClient:
-        endpoint = self.endpoint()
+        endpoint, pid = self._discovered()
         if not endpoint:
             raise ApiError(503, "The Noelle model worker is not running. Start the runtime from the desktop app.",
                            type="server_error", code="worker_unavailable")
-        return AsyncWorkerClient(endpoint, self.token)
+        return AsyncWorkerClient(endpoint, self.token, pid=pid)
 
     def call(self, cmd: Command, payload: dict[str, Any]) -> WorkerCall:
         return WorkerCall(self.client(), cmd, payload)
@@ -1337,7 +1356,7 @@ def main(args: argparse.Namespace) -> int:
 
     configure_logging("server")
     endpoint = getattr(args, "worker_endpoint", None) or None
-    if endpoint is None and read_discovery_file() is None:
+    if endpoint is None and live_discovery() is None:
         log.warning("no worker discovery file yet; requests will fail until the runtime starts")
     app = create_app(endpoint, os.environ.get(AUTH_ENV) or None, api_key=os.environ.get(API_KEY_ENV) or None)
 

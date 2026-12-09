@@ -1,9 +1,14 @@
 """Heuristic virtual-model resolver with fallback chaining.
 
 Resolves ``auto`` / ``frontier-fast`` / ``frontier-quality`` to a concrete
-(provider, model) pair in pure Python (well under the 2 ms budget). Fallback order:
-primary cloud model -> alternate cloud model -> local model (only when the local
-runtime is ready). No network calls; availability is injected.
+(provider, model) pair in pure Python (well under the 2 ms budget). No network calls;
+availability is injected.
+
+Fallback is opt-in: only a router built with ``allow_fallback=True`` has a fallback chain
+(primary cloud model -> alternate cloud model -> local model when the local runtime is
+ready). Otherwise a failure is reported as is and never answered by another
+provider/model. :meth:`ModelRouter.execute` records every substitution in the result
+metrics (``substituted_from``, ``substituted_to``, ``reason``).
 
 Candidates are written in the vendors' direct spelling. Claude and Gemini models go to
 the Anthropic / Gemini provider when that provider is available, otherwise to the same
@@ -12,9 +17,10 @@ model on OpenRouter (``claude-opus-5-5`` -> ``anthropic/claude-opus-5.5``).
 
 from __future__ import annotations
 
+import logging
 import re
-from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable, Mapping
 
 from noelle.providers.anthropic_provider import SUPPORTED_MODELS as ANTHROPIC_MODELS
 from noelle.providers.gemini_provider import SUPPORTED_MODELS as GEMINI_MODELS
@@ -41,6 +47,10 @@ _CODE_RE = re.compile(r"\b(code|python|javascript|typescript|sql|function|debug|
 _MATH_RE = re.compile(r"\b(solve|prove|derive|integral|equation|calculate|math|reason|logic|step by step)\b",
                       re.IGNORECASE)
 _REASONING_PREFIXES = ("o1", "o3", "deepseek/deepseek-r1")
+#: Failures that must not move a request to another provider/model.
+NO_FALLBACK_CODES = frozenset({"CANCELLED", "CONSENT_DENIED", "LOCAL_ONLY", "REFUSED"})
+
+log = logging.getLogger("noelle.services.model_router")
 
 Message = Mapping[str, Any]
 
@@ -59,6 +69,14 @@ class Route:
     def to_dict(self) -> dict[str, Any]:
         return {"provider_id": self.provider_id, "model_id": self.model_id, "alias": self.alias,
                 "reason": self.reason, "fallbacks": list(self.fallbacks)}
+
+
+@dataclass
+class RoutedResult:
+    """Outcome of :meth:`ModelRouter.execute`: the value plus who actually answered."""
+
+    value: Any
+    metrics: dict[str, Any] = field(default_factory=dict)
 
 
 def _text(messages: Iterable[Message]) -> str:
@@ -99,18 +117,22 @@ def _provider_for(model_id: str) -> str:
 
 class ModelRouter:
     def __init__(self, available_providers: Iterable[str] | None = None,
-                 local_model: str | None = None, local_ready: bool = False) -> None:
+                 local_model: str | None = None, local_ready: bool = False, *, allow_fallback: bool = False) -> None:
         self.available = (set(available_providers) if available_providers is not None
                           else {"openai", "openrouter"})
         self.local_model = local_model
         self.local_ready = local_ready
+        #: Without it routes have no fallback chain: no provider/model is ever switched silently.
+        self.allow_fallback = bool(allow_fallback)
 
     @classmethod
-    def from_credentials(cls, local_model: str | None = None, local_ready: bool = False) -> ModelRouter:
+    def from_credentials(cls, local_model: str | None = None, local_ready: bool = False, *,
+                         allow_fallback: bool = False) -> ModelRouter:
         """A router whose cloud availability is the set of providers with a stored or exported key."""
         from noelle.providers.credentials import has_api_key
 
-        return cls({provider for provider in CLOUD_PROVIDERS if has_api_key(provider)}, local_model, local_ready)
+        return cls({provider for provider in CLOUD_PROVIDERS if has_api_key(provider)}, local_model, local_ready,
+                   allow_fallback=allow_fallback)
 
     def _concrete(self, model_id: str) -> tuple[str, str] | None:
         """``(provider, model id as that provider spells it)``, or ``None`` when nothing available serves it."""
@@ -178,6 +200,8 @@ class ModelRouter:
             provider = provider or _provider_for(model_id)
         primary = (provider, model_id)
         fallbacks: list[tuple[str, str]] = []
+        if not self.allow_fallback:
+            return Route(provider, model_id, alias, reason, ())
         # 1) alternate cloud model, 2) the other provider, 3) local when ready
         for candidate in (*QUALITY_MODELS, *CHEAP_MODELS):
             pair = self._concrete(candidate)
@@ -194,9 +218,45 @@ class ModelRouter:
         return Route(provider, model_id, alias, reason, tuple(fallbacks))
 
     def next_fallback(self, route: Route, failed: tuple[str, str]) -> tuple[str, str] | None:
+        """The next ``(provider, model)`` after ``failed``; always ``None`` unless ``allow_fallback``."""
+        if not self.allow_fallback:
+            return None
         chain = route.chain()
         try:
             index = chain.index(failed)
         except ValueError:
             return chain[0] if chain else None
         return chain[index + 1] if index + 1 < len(chain) else None
+
+    def execute(self, route: Route, call: Callable[[str, str], Any]) -> RoutedResult:
+        """Run ``call(provider_id, model_id)`` on the route; on failure walk the fallback chain.
+
+        Only routers built with ``allow_fallback=True`` move on, and only for failures other
+        than cancellation, refused consent, Local-only mode or a content refusal. Every
+        substitution is recorded in ``metrics["substitutions"]``; the top-level
+        ``substituted_from`` (the route's primary), ``substituted_to`` (who answered) and
+        ``reason`` describe the net effect. The last error is raised when the chain runs out.
+        """
+        current = (route.provider_id, route.model_id)
+        substitutions: list[dict[str, str]] = []
+        while True:
+            try:
+                value = call(*current)
+            except Exception as exc:  # noqa: BLE001 - a structured code decides whether to move on
+                code = str(getattr(exc, "code", "") or type(exc).__name__)
+                following = self.next_fallback(route, current) if code not in NO_FALLBACK_CODES else None
+                if following is None or following == current:
+                    raise
+                step = {"substituted_from": f"{current[0]}/{current[1]}",
+                        "substituted_to": f"{following[0]}/{following[1]}", "reason": code}
+                log.info("router fallback %s -> %s (%s)", step["substituted_from"], step["substituted_to"], code)
+                substitutions.append(step)
+                current = following
+                continue
+            metrics: dict[str, Any] = {"provider_id": current[0], "model_id": current[1], "alias": route.alias,
+                                       "route_reason": route.reason, "substitutions": substitutions}
+            if substitutions:
+                metrics.update({"substituted_from": substitutions[0]["substituted_from"],
+                                "substituted_to": substitutions[-1]["substituted_to"],
+                                "reason": "; ".join(step["reason"] for step in substitutions)})
+            return RoutedResult(value, metrics)

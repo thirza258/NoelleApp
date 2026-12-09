@@ -19,6 +19,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
+from noelle.storage import atomic
 from noelle.training.config import ConfigError, TrainingConfig
 
 MAX_TRIALS = 12
@@ -283,7 +284,7 @@ class SubprocessTrialRunner:
         run_id = run["id"]
         trial.run_id = run_id
         config_path = self.store.config_path(run_id)
-        config_path.write_text(json.dumps(trial.config.to_dict(), indent=2, default=str), encoding="utf-8")
+        atomic.atomic_write_text(config_path, json.dumps(trial.config.to_dict(), indent=2, default=str))
         environment = dict(os.environ)
         existing = environment.get("PYTHONPATH")
         environment["PYTHONPATH"] = PACKAGE_PARENT + (os.pathsep + existing if existing else "")

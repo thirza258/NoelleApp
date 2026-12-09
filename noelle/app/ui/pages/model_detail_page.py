@@ -618,8 +618,16 @@ class ModelDetailPage(QWidget):
             self.load_btn.setText("Load model")
             theme.set_prop(self.load_btn, "variant", "primary")
             if not ready:
-                self.load_status.setText("Waiting for the model runtime…" if self.ctx.runtime.state != "crashed"
-                                         else "The runtime crashed — restart it from the status bar.")
+                state = self.ctx.runtime.state
+                if state == "crashed":
+                    text = "The runtime crashed — restart it from the status bar."
+                elif state == "failed":
+                    text = "The runtime keeps crashing; automatic restarts are paused. Restart it from the status bar."
+                elif state == "restarting":
+                    text = "The runtime stopped unexpectedly and is restarting…"
+                else:
+                    text = "Waiting for the model runtime…"
+                self.load_status.setText(text)
             elif not downloaded:
                 self.load_status.setText("Download the model to run it locally.")
             else:

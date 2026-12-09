@@ -15,6 +15,8 @@ from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 from noelle.config import Settings
 from noelle.runtime.client import PACKAGE_PARENT, worker_command
+from noelle.runtime.errors import redact_secrets
+from noelle.storage import atomic
 from noelle.training.autotune import (
     AutotuneError,
     AutotuneSpec,
@@ -31,6 +33,7 @@ from noelle.training.distributed import accelerate_command, list_cuda_gpus, mult
 from noelle.training.store import TrainingStore
 
 log = logging.getLogger("noelle.training.manager")
+LOG_MAX_BYTES = 5 * 1024 * 1024  # training.log rotates to training.log.1 past this size
 
 
 def _alive(obj: Any) -> bool:
@@ -101,6 +104,25 @@ def _format_event(event: dict[str, Any]) -> str:
     if kind in ("training.warning", "training.error"):
         return f"{kind.split('.')[-1]}: {event.get('message')}"
     return ""
+
+
+def _require_checkpoint(checkpoint: dict[str, Any]) -> None:
+    """Resuming from a checkpoint that was deleted would silently restart from scratch: refuse."""
+    path = Path(str(checkpoint.get("path") or ""))
+    if not str(checkpoint.get("path") or "") or not path.exists():
+        raise ConfigError([f"The latest checkpoint of this run no longer exists ({path}). Start a new run to "
+                           "train from the beginning."])
+
+
+def _rotate_log(path: Path, max_bytes: int | None = None) -> None:
+    """Keep one previous generation (``training.log.1``) once the log passes ``max_bytes``."""
+    limit = LOG_MAX_BYTES if max_bytes is None else max_bytes
+    try:
+        if path.stat().st_size < limit:
+            return
+    except FileNotFoundError:
+        return
+    os.replace(path, path.with_name(path.name + ".1"))
 
 
 def _dependency_report_for_python(python: str) -> dict[str, Any]:
@@ -176,12 +198,13 @@ class TrainingManager(QObject):
             latest = self.store.latest_checkpoint(run_id)
             if latest is None:
                 raise ConfigError(["No checkpoint is available to resume from."])
+            _require_checkpoint(latest)
             config.resume_from = str(latest["path"])
         else:
             run = self.store.create(config)
             run_id = run["id"]
         path = self.store.config_path(run_id)
-        path.write_text(json.dumps(config.to_dict(), indent=2, default=str), encoding="utf-8")
+        atomic.atomic_write_text(path, json.dumps(config.to_dict(), indent=2, default=str))
         self.store.update(run_id, status="queued", error=None, finished_at=None, pid=None)
         process = self._spawn(run_id, path, config)
         self.job_added.emit(run_id)
@@ -226,11 +249,12 @@ class TrainingManager(QObject):
         latest = self.store.latest_checkpoint(run_id)
         if latest is None:
             raise ConfigError(["No checkpoint is available to resume from."])
+        _require_checkpoint(latest)
         self._check_launch(config)
         config.resume_from = str(latest["path"])
         self.store.update(run_id, status="queued", finished_at=None, error=None)
         config_path = self.store.config_path(run_id)
-        config_path.write_text(json.dumps(config.to_dict(), indent=2, default=str), encoding="utf-8")
+        atomic.atomic_write_text(config_path, json.dumps(config.to_dict(), indent=2, default=str))
         process = self._spawn(run_id, config_path, config)
         process.start()
         self.job_updated.emit(run_id)
@@ -552,9 +576,13 @@ class TrainingManager(QObject):
         self.job_updated.emit(run_id)
 
     def _append_log(self, run_id: str, line: str) -> None:
+        # Worker output can echo tokens or keys (an HF error, an environment dump): mask them
+        # before they reach the file or the UI.
+        line = redact_secrets(line)
         path = self.store.log_path(run_id)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
+            _rotate_log(path)
             with path.open("a", encoding="utf-8") as handle:
                 handle.write(line.rstrip() + "\n")
         except OSError:

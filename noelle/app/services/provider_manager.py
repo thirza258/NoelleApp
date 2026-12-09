@@ -3,6 +3,11 @@
 Keys live in the OS credential vault (Keychain / Windows Credential Manager / Secret
 Service). Workflows store only provider ids, never the key. ``keyring`` access is
 synchronous and fast; callers may still run :meth:`test_connection` off the GUI thread.
+
+When the vault cannot store a key it is kept for this session only:
+:meth:`ProviderManager.set_api_key` then returns ``False`` and reports the status
+``session_only``. A successful connection test clears a key remembered as rejected and
+closes the provider's circuit breaker (:mod:`noelle.providers.resilience`).
 """
 
 from __future__ import annotations
@@ -25,11 +30,31 @@ PROVIDERS = {
 }
 
 
+def _record_check(provider_id: str, key: str, *, ok: bool, status: int | None = None) -> None:
+    """Feed a connection test into the shared health record used by chat requests.
+
+    Success forgets rejected keys and closes the circuit; a 401/403 remembers the key as
+    rejected (by hash), so chat requests fail fast until the key changes.
+    """
+    try:
+        from noelle.providers.resilience import KEY_REJECTED_STATUS, shared_health
+
+        health = shared_health(provider_id, PROVIDERS.get(provider_id, {}).get("name"))
+        if ok:
+            health.forget_rejected_keys()
+            health.reset()
+        elif status in KEY_REJECTED_STATUS:
+            health.reject_key(key, int(status))
+    except Exception:  # noqa: BLE001 - diagnostics must never break the connection test
+        log.debug("could not record the connection test", exc_info=True)
+
+
 def check_connection(provider_id: str, *, timeout: float = 10.0, client: Any = None) -> tuple[bool, str]:
     """Cheap authenticated call (list models; no tokens billed). Never logs or returns the key.
 
     Blocked while ``privacy.local_only`` is on. ``client`` (an ``httpx.Client``) is injectable
-    for tests; by default a short-lived client with ``timeout`` is used.
+    for tests; by default a short-lived client with ``timeout`` is used. The result updates
+    the provider's shared health record (rejected key / circuit breaker).
     """
     from noelle.providers.cloud_common import local_only_enabled, redact
 
@@ -56,10 +81,12 @@ def check_connection(provider_id: str, *, timeout: float = 10.0, client: Any = N
             models = adapter_cls(api_key=key, base_url=base, client=http).list_models()
         except ProviderError as exc:
             log.warning("Provider %s connection test failed: %s", provider_id, exc.code)
+            _record_check(provider_id, key, ok=False, status=getattr(exc, "http_status", None))
             return False, exc.info.message
         finally:
             if owned:
                 http.close()
+        _record_check(provider_id, key, ok=True)
         return True, f"Authenticated ({len(models)} models available)" if models else "Authenticated"
 
     try:
@@ -71,7 +98,9 @@ def check_connection(provider_id: str, *, timeout: float = 10.0, client: Any = N
         log.warning("Provider %s connection test failed: %s", provider_id, message)
         return False, message
     if response.status_code == 200:
+        _record_check(provider_id, key, ok=True)
         return True, "Authenticated"
+    _record_check(provider_id, key, ok=False, status=response.status_code)
     return False, redact(f"HTTP {response.status_code}: {response.text[:200]}", key)
 
 
@@ -80,9 +109,14 @@ class ProviderManager(QObject):
     provider_status_changed = Signal(str, str)  # provider_id, status
 
     def set_api_key(self, provider_id: str, api_key: str) -> bool:
+        """Store the key; ``False`` when the OS vault failed (the key then lasts this session only)."""
         ok = credentials.set_api_key(provider_id, api_key)
         self.credentials_updated.emit(provider_id, bool(api_key.strip()))
-        self.provider_status_changed.emit(provider_id, "configured" if ok else "unavailable")
+        if ok:
+            status = "configured"
+        else:
+            status = "session_only" if credentials.key_storage(provider_id) == "session" else "unavailable"
+        self.provider_status_changed.emit(provider_id, status)
         return ok
 
     def get_api_key(self, provider_id: str) -> str | None:
@@ -106,5 +140,18 @@ class ProviderManager(QObject):
         return check_connection(provider_id, timeout=timeout, client=client)
 
     def status(self, provider_id: str) -> dict[str, Any]:
-        return {"provider_id": provider_id, **PROVIDERS.get(provider_id, {}),
-                "configured": self.has_valid_key(provider_id)}
+        """Configuration plus where the key lives (``keyring``/``session``/``environment``) and the
+        circuit-breaker state (``circuit``: state, consecutive_failures, opened_at, last_error_code)."""
+        data: dict[str, Any] = {"provider_id": provider_id, **PROVIDERS.get(provider_id, {}),
+                                "configured": self.has_valid_key(provider_id),
+                                "storage": credentials.key_storage(provider_id)}
+        if provider_id in PROVIDERS and provider_id != "local":
+            from noelle.providers.resilience import shared_health
+
+            data["circuit"] = shared_health(provider_id, PROVIDERS[provider_id]["name"]).snapshot()
+        return data
+
+    def health(self) -> dict[str, dict[str, Any]]:
+        """Circuit-breaker / rejected-key state of every cloud provider (for diagnostics)."""
+        return {provider_id: self.status(provider_id)["circuit"] for provider_id in PROVIDERS
+                if provider_id != "local"}

@@ -54,30 +54,38 @@ def record_evaluation(registry: ModelRegistry, result: dict[str, Any], *, datase
                       params: dict[str, Any], hardware: dict[str, Any], models: list[dict[str, Any]],
                       records: list[ModelRecord | None], kind: str = "evaluation", name: str | None = None,
                       status: str | None = None) -> str:
-    """Persist a ``RUN_EVAL`` result. ``models``/``records`` follow the request order (view = index + 1)."""
+    """Persist a ``RUN_EVAL`` result. ``models``/``records`` follow the request order (view = index + 1).
+
+    Everything is written in one transaction: a crash or a full disk part-way leaves no
+    half-recorded experiment behind (and none stuck in ``running``).
+    """
     title = name or f"{dataset.get('title') or dataset.get('name') or 'Evaluation'} · {time.strftime('%Y-%m-%d %H:%M')}"
-    experiment_id = registry.create_experiment(kind=kind, name=title, dataset=dataset, params=params,
-                                               hardware=hardware)
     best: tuple[float, str] | None = None
     statuses = []
+    runs: list[dict[str, Any]] = []
     for run in result.get("models") or []:
         index = int(run.get("view") or 1) - 1
         payload = models[index] if 0 <= index < len(models) else {}
         record = records[index] if 0 <= index < len(records) else None
         api_name = record.api_name if record is not None else run.get("model_id")
-        run_id = registry.add_experiment_run(experiment_id, {**run, "api_name": api_name,
-                                                             "provenance": provenance(record, payload)})
-        registry.add_experiment_cases(experiment_id, run_id, run.get("cases") or [])
+        runs.append({**run, "api_name": api_name, "provenance": provenance(record, payload),
+                     "cases": run.get("cases") or []})
         statuses.append(run.get("status"))
         accuracy = (run.get("summary") or {}).get("accuracy")
         if accuracy is not None and (best is None or accuracy > best[0]):
             best = (accuracy, api_name)
     final = status or ("finished" if statuses and all(s == "finished" for s in statuses) else
                        "cancelled" if "cancelled" in statuses else "partial" if "finished" in statuses else "failed")
-    registry.finish_experiment(experiment_id, final, {
-        "models": len(statuses), "best_accuracy": best[0] if best else None, "best_model": best[1] if best else None,
-        "total_ms": result.get("total_ms"), "cases": result.get("cases")})
-    return experiment_id
+    summary = {"models": len(statuses), "best_accuracy": best[0] if best else None,
+               "best_model": best[1] if best else None, "total_ms": result.get("total_ms"),
+               "cases": result.get("cases")}
+    return registry.record_experiment(kind=kind, name=title, dataset=dataset, params=params, hardware=hardware,
+                                      runs=runs, status=final, summary=summary)
+
+
+def reconcile_interrupted(registry: ModelRegistry) -> int:
+    """Mark experiments a previous session left ``running`` as ``interrupted`` (also done when the registry opens)."""
+    return registry.reconcile_interrupted()
 
 
 def record_compare(registry: ModelRegistry, *, prompt: str, system_prompt: str | None, params: dict[str, Any],

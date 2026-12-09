@@ -56,6 +56,11 @@ class DownloadPanel(QWidget):
         self.reveal_btn = button("Show files", "folder", "ghost")
         self.reveal_btn.clicked.connect(self._reveal)
         buttons.addWidget(self.reveal_btn)
+        self.lmstudio_btn = button("For LM Studio…", "download", "ghost",
+                                   tooltip="Download one GGUF file of this repository into LM Studio's model folder")
+        self.lmstudio_btn.clicked.connect(self._open_lmstudio)
+        self.lmstudio_btn.hide()
+        buttons.addWidget(self.lmstudio_btn)
         buttons.addStretch(1)
         layout.addLayout(buttons)
         self.files = QTreeWidget()
@@ -90,6 +95,8 @@ class DownloadPanel(QWidget):
         record = self.ctx.registry.get_model(self.repo_id, source="hub")
         downloaded = record is not None and record.exists_on_disk()
         free = shutil.disk_usage(paths.home()).free
+        is_gguf = bool(getattr(self.summary, "is_gguf", False))
+        self.lmstudio_btn.setVisible(is_gguf and not (job is not None and job.active))
         if job is not None and job.active:
             self._render_job(job)
             return
@@ -166,6 +173,12 @@ class DownloadPanel(QWidget):
             self.refresh()
             if ok:
                 self.downloaded.emit()
+
+    def _open_lmstudio(self) -> None:
+        from noelle.app.ui.widgets.external_download_dialog import ExternalDownloadDialog
+
+        if self.repo_id:
+            ExternalDownloadDialog(self.ctx, self, repo_id=self.repo_id).exec()
 
     def _start(self) -> None:
         if self.repo_id is None:

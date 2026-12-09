@@ -639,6 +639,7 @@ def load_recipe(path: str | Path) -> TrainingConfig:
 
 def save_recipe(config: TrainingConfig, path: str | Path) -> Path:
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(config.to_yaml(), encoding="utf-8")
+    from noelle.storage import atomic
+
+    atomic.atomic_write_text(path, config.to_yaml())  # never a half-written recipe
     return path

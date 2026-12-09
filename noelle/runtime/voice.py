@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import re
 import threading
 import time
 from typing import Any, Callable, Iterable
+
+log = logging.getLogger("noelle.voice")
+#: Longest wait for the overlapping synthesis thread at the end of a turn. A synthesis that hangs longer
+#: is abandoned (the helper is a daemon thread) so the GPU lane is never blocked forever.
+JOIN_TIMEOUT_S = 120.0
 
 _ABBREVIATIONS = {
     "dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "no", "fig", "al",
@@ -260,19 +266,25 @@ class SpeechPipeline:
                 return
             self._deliver(text, audio)
 
-    def _join(self, *, deliver: bool) -> None:
+    def _join(self, *, deliver: bool, timeout: float | None = None) -> None:
         thread = self._thread
         if thread is None:
             return
         self._todo.put(None)
+        limit = JOIN_TIMEOUT_S if timeout is None else timeout
+        deadline = time.monotonic() + limit
         while thread.is_alive():
+            if time.monotonic() >= deadline:
+                log.warning("speech synthesis did not finish within %.0f s; abandoning it", limit)
+                self._aborted = True  # the helper skips what is still queued; late audio is never delivered
+                break
             try:
                 text, audio = self._done.get(timeout=0.1)
             except queue.Empty:
                 continue
             if deliver:
                 self._deliver(text, audio)
-        thread.join()
+        thread.join(timeout=1.0)
         self._thread = None
         if deliver:
             self._drain()

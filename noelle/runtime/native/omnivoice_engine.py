@@ -355,6 +355,9 @@ class BridgeProcess:
         except OSError as exc:
             raise LoadFailed(f"Could not start the {self.label} environment's Python: {exc}",
                              hint="Rebuild the environment from the model page (Fix runtime environment…).") from exc
+        from noelle.runtime import children
+
+        children.register(self.proc, kind=f"{self.label.lower()}-bridge")  # stopped even if the worker is killed
         for name, target, stream in (("out", self._read_stdout, self.proc.stdout),
                                      ("err", self._read_stderr, self.proc.stderr)):
             thread = threading.Thread(target=target, args=(stream,), name=f"noelle-bridge-{name}", daemon=True)
@@ -406,6 +409,9 @@ class BridgeProcess:
             from noelle.runtime.environment_manager import _terminate
 
             _terminate(proc, grace=3.0)
+        from noelle.runtime import children
+
+        children.unregister(proc)
         for thread in self._threads:
             if thread is not threading.current_thread():
                 thread.join(timeout=3.0)

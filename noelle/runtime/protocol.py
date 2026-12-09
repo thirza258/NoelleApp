@@ -15,7 +15,14 @@ A request is finished when it receives one of :data:`TERMINAL_EVENTS`.
 Clients ignore non-terminal events they do not know, so a newer worker can add
 event types (``TOOL_CALL``, ``TOOL_RESULT``) without breaking older consumers.
 Events with ``id == null`` are broadcasts (heartbeats, model load/unload
-notices) delivered to every client that sent ``HELLO``.
+notices) delivered to every client that sent ``HELLO``. A client that has a
+request queued or running but never sent ``HELLO`` still gets a small
+``HEARTBEAT`` (``{"scope": "job", ...}``) every second, so it can tell a dead or
+wedged worker from a slow job.
+
+Versioning: a request without ``v`` is treated as version 1 (older clients).
+Any other version mismatch is refused with ``ERROR{code: PROTOCOL_MISMATCH}``
+echoing the request id when it can be read; frames are never dropped silently.
 
 This module is pure Python on purpose: the UI imports it.
 """
@@ -109,7 +116,13 @@ class ErrorCode(StrEnum):
     UNAUTHORIZED = "UNAUTHORIZED"
     INTERNAL = "INTERNAL"
     WORKER_CRASHED = "WORKER_CRASHED"  # synthesized client-side when the process dies
+    WORKER_UNRESPONSIVE = "WORKER_UNRESPONSIVE"  # synthesized client-side: no heartbeat within the timeout
     TIMEOUT = "TIMEOUT"  # synthesized client-side
+    PROTOCOL_MISMATCH = "PROTOCOL_MISMATCH"  # the frame's "v" is not a version this side speaks
+    BUSY = "BUSY"  # the worker's job queue is full; retry later
+    DUPLICATE_REQUEST = "DUPLICATE_REQUEST"  # a request with this id is already queued or running
+    DISK_FULL = "DISK_FULL"  # not enough free disk space for the operation
+    MODEL_INCOMPLETE = "MODEL_INCOMPLETE"  # the model snapshot is missing files (interrupted download)
 
 
 TERMINAL_EVENTS = frozenset({Event.RESULT, Event.GENERATION_COMPLETE, Event.ERROR})
@@ -132,7 +145,30 @@ LIGHT_COMMANDS = frozenset(
 
 
 class ProtocolError(ValueError):
-    pass
+    """A frame that does not follow the wire contract.
+
+    ``request_id`` is the frame's id when it could be read, so the worker can answer the
+    request instead of dropping it; ``code`` is the wire error code to answer with.
+    """
+
+    code: ErrorCode = ErrorCode.BAD_REQUEST
+
+    def __init__(self, message: str, *, request_id: str | None = None) -> None:
+        super().__init__(message)
+        self.request_id = request_id
+
+
+class ProtocolMismatch(ProtocolError):
+    """The frame's protocol version ``v`` is not one this side speaks."""
+
+    code = ErrorCode.PROTOCOL_MISMATCH
+
+
+def version_compatible(value: Any) -> bool:
+    """A frame's ``v``: missing means version 1 (older clients); otherwise it must equal :data:`PROTOCOL_VERSION`."""
+    if value is None:
+        return True
+    return type(value) is int and value == PROTOCOL_VERSION  # bool is an int subclass: True must not pass as 1
 
 
 def parse_ready_port(line: str) -> int | None:
@@ -175,19 +211,48 @@ def make_event(request_id: str | None, event: Event | str, payload: dict[str, An
 
 
 def parse_request(data: bytes) -> tuple[str, Command, dict[str, Any], str | None]:
+    """``(id, cmd, payload, auth)`` of a request frame; raises :class:`ProtocolError` (with the id when readable)."""
     obj = decode(data)
-    rid = obj.get("id")
-    if not isinstance(rid, str) or not rid:
+    raw_id = obj.get("id")
+    readable_id = raw_id if isinstance(raw_id, str) and raw_id else None
+    if not version_compatible(obj.get("v")):
+        raise ProtocolMismatch(f"protocol version {obj.get('v')!r} is not supported (this side speaks "
+                               f"{PROTOCOL_VERSION})", request_id=readable_id)
+    if readable_id is None:
         raise ProtocolError("request id missing")
+    rid = readable_id
     try:
         cmd = Command(obj.get("cmd"))
     except ValueError as exc:
-        raise ProtocolError(f"unknown command {obj.get('cmd')!r}") from exc
+        raise ProtocolError(f"unknown command {obj.get('cmd')!r}", request_id=rid) from exc
     payload = obj.get("payload") or {}
     if not isinstance(payload, dict):
-        raise ProtocolError("payload must be an object")
+        raise ProtocolError("payload must be an object", request_id=rid)
     auth = obj.get("auth")
     return rid, cmd, payload, auth if isinstance(auth, str) else None
+
+
+def validate_event(obj: Any) -> dict[str, Any]:
+    """Check a decoded worker event (``v``, ``id``, ``event``, ``payload``) and return it.
+
+    Raises :class:`ProtocolMismatch` for an incompatible ``v`` and :class:`ProtocolError` for any
+    other malformed field, so a client never dispatches on a half-valid frame.
+    """
+    if not isinstance(obj, dict):
+        raise ProtocolError("event must be a JSON object")
+    rid = obj.get("id")
+    readable_id = rid if isinstance(rid, str) and rid else None
+    if not version_compatible(obj.get("v")):
+        raise ProtocolMismatch(f"event protocol version {obj.get('v')!r} is not supported (this side speaks "
+                               f"{PROTOCOL_VERSION})", request_id=readable_id)
+    if rid is not None and not isinstance(rid, str):
+        raise ProtocolError("event id must be a string or null")
+    event = obj.get("event")
+    if not isinstance(event, str) or not event:
+        raise ProtocolError("event name missing", request_id=readable_id)
+    if not isinstance(obj.get("payload"), dict):
+        raise ProtocolError("event payload must be an object", request_id=readable_id)
+    return obj
 
 
 def error_payload(code: ErrorCode | str, message: str, hint: str | None = None, **extra: Any) -> dict[str, Any]:

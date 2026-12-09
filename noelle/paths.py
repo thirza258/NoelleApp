@@ -10,7 +10,9 @@ Everything Noelle writes lives under ``~/.noelle`` (override with the
     ├── projects/      playground sessions, benchmark exports, generated media
     ├── logs/          app, worker and API server logs
     ├── runtime/       live worker/server discovery files
+    ├── backups/       pre-migration copies and damaged files set aside at start-up
     ├── registry.db    model / adapter / evaluation registry
+    ├── tasks.db       background task history (interrupted tasks are reported after a restart)
     └── settings.json  user settings (defaults in noelle/config/default_settings.json)
 
 Hub downloads go to the standard Hugging Face cache by default so they stay
@@ -67,6 +69,16 @@ def registry_path() -> Path:
     return home() / "registry.db"
 
 
+def backups_dir() -> Path:
+    """Copies taken before migrations and of damaged files set aside at start-up."""
+    return home() / "backups"
+
+
+def tasks_db_path() -> Path:
+    """Task history (see :mod:`noelle.tasks`)."""
+    return home() / "tasks.db"
+
+
 def settings_path() -> Path:
     return home() / "settings.json"
 
@@ -83,6 +95,7 @@ def ensure_dirs() -> Path:
         exports_dir(),
         logs_dir(),
         runtime_dir(),
+        backups_dir(),
     ):
         path.mkdir(parents=True, exist_ok=True)
     return root

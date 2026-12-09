@@ -12,12 +12,19 @@ import pytest
 from noelle.providers.base import Modality, NodeRequest
 from noelle.providers.gemini_provider import GeminiProvider, gemini_contents
 from noelle.providers.provider import Provider, ProviderError
+from noelle.providers.resilience import CallHandle
 
 KEY = "AIzaSy" + "D" * 33  # Google API key shape: "AIza" + 35 characters
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 
 Handler = Callable[[httpx.Request], httpx.Response]
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transient errors are retried (noelle.providers.resilience); skip the real backoff waits here."""
+    monkeypatch.setattr(CallHandle, "wait", lambda self, seconds: self.cancelled)
 
 
 def _provider(handler: Handler, **kwargs: Any) -> GeminiProvider:

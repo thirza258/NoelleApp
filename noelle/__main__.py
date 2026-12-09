@@ -3,7 +3,7 @@
 ``noelle``            launch the desktop studio (default)
 ``noelle worker``     run the inference worker (spawned by the studio)
 ``noelle server``     run the OpenAI-compatible API server (spawned by the studio)
-``noelle download``   download a Hub repository with JSON progress on stdout
+``noelle download``   download a Hub repository (or, with --source ollama, an Ollama model) with JSON progress
 ``noelle env``        manage isolated runtime environments
 ``noelle mcp``        Model Context Protocol server on stdio (for Claude Code, Cursor, ...)
 ``noelle eval``       Evaluation Lab from the terminal (thresholds/baselines for CI)
@@ -45,8 +45,12 @@ def build_parser() -> argparse.ArgumentParser:
     server.add_argument("--worker-endpoint", default=None, help="tcp://127.0.0.1:<port> (default: discovery file)")
     server.add_argument("--parent-pid", type=int, default=None, help="exit when this process exits")
 
-    download = sub.add_parser("download", help="download a Hub repository (JSON-lines progress)")
-    download.add_argument("repo_id")
+    download = sub.add_parser("download", help="download a Hub repository or an Ollama model (JSON-lines progress)")
+    download.add_argument("repo_id", help="Hub repo id, or with --source ollama a name such as llama3.2:3b")
+    download.add_argument("--source", choices=("hf", "ollama"), default="hf",
+                          help="hf: a Hugging Face repository; ollama: an Ollama model into Ollama's folder")
+    download.add_argument("--models-dir", default=None,
+                          help="--source ollama: Ollama's model folder (default: OLLAMA_MODELS or ~/.ollama/models)")
     download.add_argument("--revision", default=None)
     download.add_argument("--repo-type", default="model")
     download.add_argument("--local-dir", default=None)
@@ -141,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
 
         return server_service.main(args)
     if args.command == "download":
+        if args.source == "ollama":
+            from noelle.runtime import ollama_pull
+
+            return ollama_pull.main(args)
         from noelle.runtime import downloader
 
         return downloader.main(args)

@@ -424,9 +424,16 @@ def test_worker_not_running(registry: ModelRegistry, monkeypatch: pytest.MonkeyP
     assert response.status_code == 503 and "not responding" in response.json()["error"]["message"]
 
 
-def test_endpoint_from_discovery_file(worker: FakeWorker, registry: ModelRegistry) -> None:
+def test_endpoint_from_discovery_file(worker: FakeWorker, registry: ModelRegistry,
+                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    # The discovery file is only trusted while its pid is a live Noelle worker (stability fix: a file left by a
+    # killed worker used to be trusted). The fake worker runs in this process, so the check is stubbed here.
+    from noelle.runtime import client as client_module
+
+    monkeypatch.setattr(client_module, "looks_like_worker", lambda pid, started=None: pid == os.getpid())
     paths.runtime_dir().mkdir(parents=True, exist_ok=True)
-    (paths.runtime_dir() / "worker.json").write_text(json.dumps({"host": "127.0.0.1", "port": worker.port}))
+    (paths.runtime_dir() / "worker.json").write_text(json.dumps({"host": "127.0.0.1", "port": worker.port,
+                                                                 "pid": os.getpid()}))
     with TestClient(srv.create_app(None, TOKEN, registry=registry), base_url=LOCAL) as client:
         response = chat(client)
     assert response.status_code == 200 and response.json()["choices"][0]["message"]["content"] == "Hello world!"
@@ -656,3 +663,37 @@ def test_cli_prints_ready_line_and_serves(worker: FakeWorker, tmp_path: Path) ->
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+
+
+
+# ---------------------------------------------------------------------------
+# stability: timed-out requests are stopped; stale discovery files are ignored
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_event_timeout_sends_a_targeted_stop(worker: FakeWorker, registry: ModelRegistry,
+                                             monkeypatch: pytest.MonkeyPatch, stream: bool) -> None:
+    monkeypatch.setattr(srv, "WORKER_EVENT_TIMEOUT_S", 0.5)
+    with TestClient(srv.create_app(worker.endpoint, TOKEN, registry=registry), base_url=LOCAL) as client:
+        response = chat(client, "fake/stall", stream=stream)  # ACKed, then silent
+    if not stream:
+        assert response.status_code == 504 and response.json()["error"]["code"] == "timeout"
+    deadline = time.monotonic() + 5
+    while not worker.stops and time.monotonic() < deadline:
+        time.sleep(0.05)
+    (generate,) = worker.of(Command.GENERATE_STREAM)
+    assert worker.stops == [generate["id"]]  # the accepted job no longer holds the GPU lane
+
+
+def test_stale_discovery_file_is_ignored(worker: FakeWorker, registry: ModelRegistry) -> None:
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    paths.runtime_dir().mkdir(parents=True, exist_ok=True)
+    for pid in (dead.pid, os.getpid()):  # a dead pid, then a live process that is not a Noelle worker
+        (paths.runtime_dir() / "worker.json").write_text(json.dumps({"host": "127.0.0.1", "port": worker.port,
+                                                                     "pid": pid, "started": time.time()}))
+        with TestClient(srv.create_app(None, TOKEN, registry=registry), base_url=LOCAL) as client:
+            response = chat(client)
+        assert response.status_code == 503 and response.json()["error"]["code"] == "worker_unavailable"
+    assert worker.of(Command.GENERATE_STREAM) == []

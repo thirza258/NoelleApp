@@ -439,7 +439,9 @@ def test_generation_params_ignore_hostile_values() -> None:
 
 # =============================================================== runtime client
 def _client(tmp_path: Path) -> RuntimeClient:
-    return RuntimeClient(Settings(tmp_path / "s.json"))
+    settings = Settings(tmp_path / "s.json")
+    settings.set("runtime.auto_restart", False)  # these tests pin the crash states; auto-restart is tested separately
+    return RuntimeClient(settings)
 
 
 def test_ipc_failure_fails_pending_requests(qapp: Any, tmp_path: Path) -> None:
@@ -837,3 +839,16 @@ def test_notebook_start_runs_off_the_gui_thread(notebook_panel: Any,
     client = notebook_panel.kernel_client
     notebook_panel.shutdown()
     assert manager.stopped and client.stopped and notebook_panel.console is None
+
+def test_startup_data_failures_are_explained() -> None:
+    import sqlite3
+
+    from noelle.app import main as app_main
+    from noelle.storage.sqlite_util import SchemaTooNew
+
+    locked = app_main._startup_failure_text(sqlite3.OperationalError("database is locked"))
+    assert "Another copy of Noelle" in locked and "Nothing was changed" in locked
+    newer = app_main._startup_failure_text(SchemaTooNew("/tmp/registry.db", 9, 2))
+    assert "newer version of Noelle" in newer
+    other = app_main._startup_failure_text(ValueError("boom"))
+    assert "boom" in other and "Nothing was deleted" in other

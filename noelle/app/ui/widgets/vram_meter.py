@@ -1,25 +1,33 @@
-"""Bottom status bar: runtime state, GPU/VRAM, RAM and CPU telemetry."""
+"""Bottom status bar: runtime state, GPU/VRAM, RAM, CPU and disk telemetry."""
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QWidget
 
 from noelle.app import icons, theme
 from noelle.app.ui.widgets.common import button, label
 from noelle.runtime.preflight import format_bytes
 
-STATE_TEXT = {
-    "stopped": ("Runtime idle", theme.TEXT_FAINT),
-    "starting": ("Starting runtime…", theme.WARNING),
-    "warming": ("Runtime warming up…", theme.WARNING),
-    "ready": ("Runtime ready", theme.SUCCESS),
-    "crashed": ("Runtime crashed", theme.DANGER),
-    "unresponsive": ("Runtime not responding", theme.DANGER),
+# state -> (text, theme token name). Colours are looked up when shown, so a theme switch applies.
+STATE_STYLE = {
+    "stopped": ("Runtime idle", "TEXT_FAINT"),
+    "starting": ("Starting runtime…", "WARNING"),
+    "warming": ("Runtime warming up…", "WARNING"),
+    "ready": ("Runtime ready", "SUCCESS"),
+    "reconnecting": ("Reconnecting to runtime…", "WARNING"),
+    "restarting": ("Restarting runtime…", "WARNING"),
+    "crashed": ("Runtime crashed", "DANGER"),
+    "unresponsive": ("Runtime not responding", "DANGER"),
+    "failed": ("Runtime stopped after repeated crashes", "DANGER"),
 }
+# Kept for compatibility: (text, colour at import time).
+STATE_TEXT = {state: (text, getattr(theme, token)) for state, (text, token) in STATE_STYLE.items()}
+RESTART_VISIBLE = ("crashed", "unresponsive", "stopped", "failed")
 
 
 def level_color(fraction: float) -> str:
@@ -89,21 +97,46 @@ class Meter(QWidget):
         self.value.setText(text or f"{format_bytes(used)} / {format_bytes(total)}")
 
 
+class _ClickableState(QWidget):
+    """The state dot + text; a click asks for the diagnostics page."""
+
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class TelemetryBar(QFrame):
     restart_requested = Signal()
     server_clicked = Signal()
+    diagnostics_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("StatusBar")
         self.setFixedHeight(32)
+        self._state = "stopped"
+        self._restart_deadline: float | None = None
+        self._countdown = QTimer(self)
+        self._countdown.setInterval(500)
+        self._countdown.timeout.connect(self._refresh_countdown)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 0, 14, 0)
         layout.setSpacing(16)
+        self.state_area = _ClickableState()
+        self.state_area.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.state_area.setToolTip("Open diagnostics")
+        self.state_area.clicked.connect(self.diagnostics_requested)
+        state_layout = QHBoxLayout(self.state_area)
+        state_layout.setContentsMargins(0, 0, 0, 0)
+        state_layout.setSpacing(16)
         self.state_dot = QLabel("●")
-        layout.addWidget(self.state_dot)
+        state_layout.addWidget(self.state_dot)
         self.state_text = label("Runtime stopped", "faint")
-        layout.addWidget(self.state_text)
+        state_layout.addWidget(self.state_text)
+        layout.addWidget(self.state_area)
         self.restart_btn = button("Restart", "refresh", "ghost")
         self.restart_btn.setStyleSheet("QPushButton { padding: 2px 8px; }")
         self.restart_btn.clicked.connect(self.restart_requested)
@@ -122,17 +155,81 @@ class TelemetryBar(QFrame):
         layout.addWidget(self.ram)
         self.cpu = label("CPU —", "faint")
         layout.addWidget(self.cpu)
+        self.disk = label("", "faint")
+        self.disk.hide()
+        layout.addWidget(self.disk)
         self.server = button("API off", "server", "ghost")
         self.server.setStyleSheet("QPushButton { padding: 2px 8px; color: %s; }" % theme.TEXT_FAINT)
         self.server.clicked.connect(self.server_clicked)
         layout.addWidget(self.server)
 
+    # ------------------------------------------------------------------ runtime state
+    @property
+    def runtime_state(self) -> str:
+        return self._state
+
     def set_runtime_state(self, state: str) -> None:
-        text, color = STATE_TEXT.get(state, (state, theme.TEXT_FAINT))
+        self._state = state
+        if state != "restarting":
+            self._restart_deadline = None
+            self._countdown.stop()
+        self._render_state()
+        self.restart_btn.setVisible(state in RESTART_VISIBLE)
+        self.restart_btn.setText("Start" if state == "stopped" else "Restart")
+
+    def set_restart_countdown(self, seconds: float | None) -> None:
+        """Show "Restarting runtime in N s…" while the state is ``restarting`` (None clears the countdown).
+
+        The bar counts down by itself; call again when the supervisor reschedules.
+        """
+        if seconds is None:
+            self._restart_deadline = None
+            self._countdown.stop()
+        else:
+            self._restart_deadline = time.monotonic() + max(0.0, float(seconds))
+            self._countdown.start()
+        self._render_state()
+
+    def _remaining_s(self) -> int | None:
+        if self._restart_deadline is None:
+            return None
+        return max(0, int(round(self._restart_deadline - time.monotonic())))
+
+    def _refresh_countdown(self) -> None:
+        if self._state != "restarting" or self._restart_deadline is None:
+            self._countdown.stop()
+            return
+        self._render_state()
+        if self._remaining_s() == 0:
+            self._countdown.stop()
+
+    def _render_state(self) -> None:
+        text, token = STATE_STYLE.get(self._state, (self._state, "TEXT_FAINT"))
+        remaining = self._remaining_s()
+        if self._state == "restarting" and remaining is not None:
+            text = f"Restarting runtime in {remaining} s…" if remaining > 0 else "Restarting runtime…"
+        color = getattr(theme, token, theme.TEXT_FAINT)
         self.state_text.setText(text)
         self.state_dot.setStyleSheet(f"color: {color}; font-size: 10px;")
-        self.restart_btn.setVisible(state in ("crashed", "unresponsive", "stopped"))
-        self.restart_btn.setText("Start" if state == "stopped" else "Restart")
+
+    # ------------------------------------------------------------------ disk
+    def set_disk(self, free: int | None, total: int | None = None, *, low: bool = False,
+                 tooltip: str | None = None) -> None:
+        """Compact free-space indicator for the data root (warning colour when low)."""
+        if free is None:
+            self.disk.hide()
+            return
+        self.disk.setText(f"Disk {format_bytes(free)} free")
+        color = theme.WARNING if low else theme.TEXT_FAINT
+        self.disk.setStyleSheet(f"color: {color};")
+        self.disk.setProperty("low", bool(low))
+        if tooltip is None:
+            tooltip = (f"Free space: {format_bytes(free)} of {format_bytes(total)}" if total
+                       else f"Free space: {format_bytes(free)}")
+            if low:
+                tooltip += "\nLow disk space: downloads, training and exports may fail."
+        self.disk.setToolTip(tooltip)
+        self.disk.show()
 
     def set_server_state(self, state: str, port: int | None) -> None:
         if state == "running" and port:
@@ -170,6 +267,17 @@ class TelemetryBar(QFrame):
                                                   for m in loaded))
         else:
             self.models_text.setText("")
+        free = getattr(metrics, "disk_free", None)
+        if free is not None:
+            lines = [f"Data folder: {format_bytes(free)} free of {format_bytes(getattr(metrics, 'disk_total', None))}"]
+            cache_free = getattr(metrics, "hf_cache_free", None)
+            if cache_free is not None:
+                lines.append(f"Model cache: {format_bytes(cache_free)} free of "
+                             f"{format_bytes(getattr(metrics, 'hf_cache_total', None))}")
+            low = bool(getattr(metrics, "disk_low", False))
+            if low:
+                lines.append("Low disk space: downloads, training and exports may fail.")
+            self.set_disk(free, getattr(metrics, "disk_total", None), low=low, tooltip="\n".join(lines))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(1200, 32)

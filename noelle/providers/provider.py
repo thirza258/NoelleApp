@@ -43,6 +43,12 @@ class ProviderError(RuntimeError):
     def to_dict(self) -> dict[str, Any]:
         data = self.info.to_dict()
         data.update({"detail": self.detail, "provider_id": self.provider_id, "model_id": self.model_id})
+        try:  # additive NOELLE-* classification; ``code`` stays the wire value
+            from noelle.error_codes import annotate
+
+            annotate(data, source="provider")
+        except Exception:  # noqa: BLE001 - classification must never break error reporting
+            pass
         return data
 
     @classmethod

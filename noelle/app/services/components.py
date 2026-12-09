@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import platform
 import shutil
@@ -29,6 +30,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from noelle.storage import atomic
+
 __all__ = ["LLAMA_CPP", "ComponentCancelled", "ComponentError", "ComponentRelease", "describe", "install_llama_cpp",
            "install_root", "installed_llama_cpp", "llama_server_binary", "pick_release", "platform_asset_suffix",
            "remove_llama_cpp", "resolve_llama_cpp"]
@@ -40,6 +43,7 @@ TREE_URL = "https://api.github.com/repos/ggml-org/llama.cpp/git/trees/{tag}?recu
 MANIFEST = "noelle-component.json"
 from noelle.runtime.llama_tools import TOOL_NAMES  # noqa: E402
 MAX_ARCHIVE_BYTES = 1_500_000_000
+log = logging.getLogger("noelle.components")
 
 Progress = Callable[[dict[str, Any]], None]
 
@@ -289,12 +293,9 @@ def install_llama_cpp(release: ComponentRelease, *, progress: Progress | None = 
             if tool.is_file() and os.name != "nt":
                 tool.chmod(tool.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         target = root / release.tag
-        shutil.rmtree(target, ignore_errors=True)
-        shutil.move(str(final), str(target))
         info = {"component": LLAMA_CPP, "tag": release.tag, "path": str(target), "asset": release.asset_name,
                 "sha256": release.asset_sha256, "installed_at": time.time()}
-        (target / MANIFEST).write_text(json.dumps(info, indent=2), encoding="utf-8")
-        (root / "current.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+        _swap_install(final, target, root, info)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     try:
@@ -306,6 +307,37 @@ def install_llama_cpp(release: ComponentRelease, *, progress: Progress | None = 
     if progress:
         progress({"stage": "done", "file": release.tag})
     return info
+
+
+def _swap_install(new: Path, target: Path, root: Path, info: dict[str, Any]) -> None:
+    """Put ``new`` at ``target`` without a moment where no working install exists.
+
+    The previous install is renamed to ``.old-<tag>-<stamp>`` (same folder, atomic), the new one
+    moved in and its manifests written; only then is the old copy deleted. Any failure puts the
+    previous install back.
+    """
+    old: Path | None = None
+    if target.exists():
+        old = root / f".old-{target.name}-{time.strftime('%Y%m%d-%H%M%S')}"
+        counter = 1
+        while old.exists():
+            counter += 1
+            old = root / f".old-{target.name}-{time.strftime('%Y%m%d-%H%M%S')}-{counter}"
+        os.replace(target, old)
+    try:
+        shutil.move(str(new), str(target))
+        atomic.atomic_write_text(target / MANIFEST, json.dumps(info, indent=2))
+        atomic.atomic_write_text(root / "current.json", json.dumps(info, indent=2))
+    except BaseException:
+        if old is not None:
+            shutil.rmtree(target, ignore_errors=True)
+            try:
+                os.replace(old, target)
+            except OSError as exc:  # left as .old-*: the start-up sweep reports it, nothing is deleted
+                log.error("could not restore the previous llama.cpp install from %s: %s", old, exc)
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def remove_llama_cpp() -> bool:

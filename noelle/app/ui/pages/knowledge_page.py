@@ -83,6 +83,11 @@ RUNTIME_STATES = {
                 "Restart it from the status bar. Your knowledge bases are safe on disk."),
     "unresponsive": ("The model runtime is not responding",
                      "It may be busy with a long job. This page comes back when the runtime answers again."),
+    "restarting": ("Restarting the model runtime…",
+                   "It stopped unexpectedly and is being restarted. Your knowledge bases are safe on disk."),
+    "reconnecting": ("Reconnecting to the model runtime…", "This page comes back as soon as it answers."),
+    "failed": ("The model runtime keeps crashing",
+               "Automatic restarts are paused. Check the runtime log, then restart it from the status bar."),
 }
 
 

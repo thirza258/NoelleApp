@@ -56,10 +56,21 @@ def test_verify_file_sha256_and_git_blob(tmp_path: Path) -> None:
 def test_clean_stale_incomplete(tmp_path: Path) -> None:
     blobs = tmp_path / "models--org--m" / "blobs"
     blobs.mkdir(parents=True)
-    (blobs / "abc.1234abcd.incomplete").write_bytes(b"x")
+    stale = blobs / "abc.1234abcd.incomplete"  # per-process temp file of a killed download
+    stale.write_bytes(b"x")
+    hour_ago = time.time() - 3600
+    os.utime(stale, (hour_ago, hour_ago))
+    (blobs / "live.89abcdef.incomplete").write_bytes(b"z")  # being written right now by another process
+    resumable = blobs / "def.incomplete"  # shared file older huggingface_hub resumes from
+    resumable.write_bytes(b"r")
+    os.utime(resumable, (hour_ago, hour_ago))
     (blobs / "abc").write_bytes(b"y")
     assert downloader.clean_stale_incomplete(tmp_path / "models--org--m") == 1
-    assert sorted(p.name for p in blobs.iterdir()) == ["abc"]
+    assert sorted(p.name for p in blobs.iterdir()) == ["abc", "def.incomplete", "live.89abcdef.incomplete"]
+    two_days_ago = time.time() - 2 * 86400
+    os.utime(resumable, (two_days_ago, two_days_ago))
+    assert downloader.clean_stale_incomplete(tmp_path / "models--org--m") == 1
+    assert sorted(p.name for p in blobs.iterdir()) == ["abc", "live.89abcdef.incomplete"]
 
 
 def _fake_snapshot(cache: Path, repo: str, commit: str, files: dict[str, bytes], ref: str | None = "main") -> Path:

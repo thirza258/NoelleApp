@@ -15,6 +15,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 from functools import lru_cache
 from typing import Any
 
@@ -210,7 +211,7 @@ def synchronize(device: str) -> None:
 
 
 def empty_cache(device: str | None = None) -> None:
-    """Return freed blocks to the driver: ``gc.collect()`` then the backend's cache flush."""
+    """Return freed blocks to the driver: ``gc.collect()`` then the backend's cache flush (torch and MLX)."""
     gc.collect()
     try:
         torch = _torch()
@@ -221,17 +222,73 @@ def empty_cache(device: str | None = None) -> None:
             torch.mps.empty_cache()
     except Exception:
         pass
+    _clear_mlx_cache()
+
+
+def _clear_mlx_cache() -> None:
+    """Flush MLX's Metal buffer cache, only when MLX is already in use (never imports it)."""
+    mx = sys.modules.get("mlx.core")
+    if mx is None:
+        return
+    try:
+        clear = getattr(mx, "clear_cache", None) or getattr(getattr(mx, "metal", None), "clear_cache", None)
+        if clear is not None:
+            clear()
+    except Exception:
+        pass
+
+
+def mlx_active_bytes() -> int | None:
+    """Bytes held by live MLX arrays, or None when MLX is not in use."""
+    mx = sys.modules.get("mlx.core")
+    if mx is None:
+        return None
+    try:
+        getter = getattr(mx, "get_active_memory", None) or getattr(getattr(mx, "metal", None), "get_active_memory")
+        return int(getter())
+    except Exception:
+        return None
+
+
+def allocated_bytes(device: str | None) -> int | None:
+    """Memory held by this process's tensors right now: the accelerator allocator (plus MLX) on GPUs,
+    the process RSS on CPU. None when it cannot be measured; callers must not guess."""
+    total: int | None = None
+    if device in ("cuda", "mps"):
+        try:
+            total = _allocator_stats(device)[0]
+        except Exception:
+            total = None
+    elif device is not None:
+        try:
+            total = int(psutil.Process().memory_info().rss)
+        except Exception:
+            total = None
+    mlx = mlx_active_bytes()
+    if mlx is not None and device != "cpu":
+        total = (total or 0) + mlx
+    return total
+
+
+_OOM_MARKERS = (
+    "out of memory",  # CUDA / MPS / generic allocators
+    "insufficient memory",  # MLX Metal: "Command buffer execution failed: Insufficient Memory"
+    "kiogpucommandbuffercallbackerroroutofmemory",  # Metal's error name
+    "[metal::malloc]",  # MLX refusing an allocation larger than the device allows
+    "failed to allocate memory",
+)
 
 
 def is_oom(exc: BaseException) -> bool:
-    try:
-        torch = _torch()
-    except ImportError:
-        torch = None
-    if torch is not None and isinstance(exc, torch.OutOfMemoryError):
+    """Whether ``exc`` is a memory exhaustion error (torch CUDA/MPS, MLX Metal, Python ``MemoryError``)."""
+    if isinstance(exc, MemoryError):
+        return True
+    torch = sys.modules.get("torch")  # a torch OOM can only come from an imported torch
+    oom_type = getattr(torch, "OutOfMemoryError", None) if torch is not None else None
+    if isinstance(oom_type, type) and isinstance(exc, oom_type):
         return True
     text = str(exc).lower()
-    return "out of memory" in text or "mps backend out of memory" in text or "cuda error: out of memory" in text
+    return any(marker in text for marker in _OOM_MARKERS)
 
 
 def is_apple_silicon() -> bool:

@@ -941,7 +941,7 @@ class TextPlayground(QWidget):
             return False
         answer = QMessageBox.question(
             self, "Use the cloud instead?",
-            f"The local model could not answer:\n\n{reason}\n\n"
+            f"Noelle needs your permission before sending this request to the cloud:\n\n{reason}\n\n"
             + tr("provider.cloud_confirm", destination=destination),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes

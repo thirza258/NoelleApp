@@ -16,6 +16,7 @@ from noelle.training.config import ConfigError, TrainingConfig, estimate_plan, m
 from noelle.training.dataset import analyze_dataset, prepare_dataset
 from noelle.training.hardware import hardware_info
 from noelle.training.store import TrainingStore
+from noelle.storage import atomic
 
 COMMANDS = ("run", "prepare", "plan", "merge", "synth", "autotune", "doctor", "list", "status")
 
@@ -157,7 +158,7 @@ def _run_config(config: TrainingConfig, *, json_output: bool) -> int:
     store = TrainingStore()
     run = store.create(config)
     run_id = run["id"]
-    store.config_path(run_id).write_text(json.dumps(config.to_dict(), indent=2, default=str), encoding="utf-8")
+    atomic.atomic_write_text(store.config_path(run_id), json.dumps(config.to_dict(), indent=2, default=str))
     print(f"Training run {run_id}", file=sys.stderr if json_output else sys.stdout)
     stop_event = threading.Event()
     _install_stop(stop_event, "Stopping after the current step…")
@@ -231,7 +232,7 @@ def _run_multi_gpu(config: TrainingConfig, *, json_output: bool) -> int:
     store = TrainingStore()
     run_id = store.create(config)["id"]
     config_path = store.config_path(run_id)
-    config_path.write_text(json.dumps(config.to_dict(), indent=2, default=str), encoding="utf-8")
+    atomic.atomic_write_text(config_path, json.dumps(config.to_dict(), indent=2, default=str))
     command = accelerate_command(sys.executable, run_id, config_path,
                                  select_gpu_ids(config.world_size, config.params.gpu_ids))
     print(f"Training run {run_id} on {config.world_size} GPUs", file=sys.stderr if json_output else sys.stdout)

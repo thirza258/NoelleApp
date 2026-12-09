@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 import statistics
 import threading
@@ -29,9 +28,16 @@ from typing import Any, Iterator
 
 from noelle import paths
 from noelle.runtime import tasks
+from noelle.storage import sqlite_util
+from noelle.storage.sqlite_util import SchemaTooNew
 
 SCHEMA_VERSION = 2
 log = logging.getLogger("noelle.registry")
+# Experiments still "running" from before this process started were cut off by a crash or quit.
+_PROCESS_STARTED = time.time()
+
+__all__ = ["AdapterRecord", "ModelRecord", "ModelRegistry", "SCHEMA_VERSION", "SchemaTooNew", "get_registry",
+           "remote_code_trusted"]
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS models (
@@ -140,6 +146,26 @@ CREATE INDEX IF NOT EXISTS idx_experiment_cases ON experiment_cases(experiment_i
 """
 
 
+_MIGRATIONS = {
+    # 1: the first layout (models, adapters, evaluations, meta); every statement is idempotent.
+    1: _SCHEMA,
+    # 2: experiment tables. ``meta.schema_version`` is kept in step for builds that read it.
+    2: _SCHEMA + "\nINSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', '2');",
+}
+
+
+def _legacy_version(conn: sqlite3.Connection) -> int:
+    """Registries written before ``user_version`` was stamped record their version in ``meta``."""
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    except sqlite3.OperationalError:  # no meta table: the first layout
+        return 1
+    try:
+        return int(row[0]) if row else 1
+    except (TypeError, ValueError):
+        return 1
+
+
 @dataclass
 class ModelRecord:
     repo_id: str
@@ -235,56 +261,48 @@ class AdapterRecord:
 
 
 class ModelRegistry:
-    def __init__(self, path: Path | str | None = None) -> None:
+    def __init__(self, path: Path | str | None = None, *, timeout: float = 10.0) -> None:
         self.path = Path(path) if path else paths.registry_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        # Where an unreadable registry was moved (None when the file was fine); the start-up
+        # integrity report shows it so the user learns why the library is empty.
         self.recovered_path: Path | None = None
+        self.open_report: sqlite_util.OpenReport | None = None
+        self._open(timeout)
         try:
-            self._open()
-        except sqlite3.DatabaseError as exc:
-            # A truncated or corrupt registry must not make Noelle unstartable. Keep the
-            # unreadable file for diagnostics (never delete user data) and start fresh.
-            self.recovered_path = self._quarantine()
+            self.reconcile_interrupted()
+        except sqlite3.Error as exc:  # housekeeping only: never stops the registry from opening
+            log.warning("could not reconcile interrupted experiments: %s", exc)
+
+    def _open(self, timeout: float = 10.0) -> None:
+        # A damaged file is moved to backups/ and recreated; a locked, read-only or full disk
+        # (OperationalError) and a registry from a newer Noelle (SchemaTooNew) propagate untouched.
+        self._conn, report = sqlite_util.open_database(
+            self.path, schema_version=SCHEMA_VERSION, migrations=_MIGRATIONS, name="Model registry",
+            timeout=timeout, row_factory=sqlite3.Row, legacy_version=_legacy_version)
+        # All IF NOT EXISTS: repairs a table or index missing from an older file; a no-op takes no write lock.
+        self._conn.executescript(_SCHEMA)
+        self.open_report = report
+        self.recovered_path = report.recovered_path
+        if report.recovered_path is not None:
             log.error("The model registry %s was unreadable (%s); it was moved to %s and a new one was created.",
-                      self.path, exc, self.recovered_path)
-            self._open()
+                      self.path, report.corruption, report.recovered_path)
 
-    def _open(self) -> None:
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._conn.row_factory = sqlite3.Row
+    def reconcile_interrupted(self, before: float | None = None) -> int:
+        """Mark experiments a previous session left ``running`` as ``interrupted``; returns how many."""
+        cutoff = _PROCESS_STARTED if before is None else float(before)
+        where = "status='running' AND (created_at IS NULL OR created_at < ?)"
         with self._lock:
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA synchronous=NORMAL")
-            self._conn.executescript(_SCHEMA)
-            self._conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
-                               (str(SCHEMA_VERSION),))
-            self._conn.execute("UPDATE meta SET value=? WHERE key='schema_version' AND CAST(value AS INTEGER) < ?",
-                               (str(SCHEMA_VERSION), SCHEMA_VERSION))
-            self._conn.commit()
-
-    def _quarantine(self) -> Path:
-        """Close the broken database and rename it (and its WAL sidecars) out of the way."""
-        conn = getattr(self, "_conn", None)
-        if conn is not None:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        target = self.path.with_name(f"{self.path.name}.corrupt-{stamp}-{os.getpid()}")
-        suffix = 1
-        while target.exists() or any(target.with_name(target.name + tail).exists() for tail in ("-wal", "-shm")):
-            suffix += 1
-            target = self.path.with_name(f"{self.path.name}.corrupt-{stamp}-{os.getpid()}-{suffix}")
-        for source in (self.path, self.path.with_name(self.path.name + "-wal"),
-                       self.path.with_name(self.path.name + "-shm")):
-            if source.exists():
-                try:
-                    source.replace(target.with_name(target.name + source.name[len(self.path.name):]))
-                except OSError as exc:
-                    raise sqlite3.DatabaseError(f"could not quarantine {source}: {exc}") from exc
-        return target
+            # Count first: an UPDATE would take the write lock on every open, even with nothing to do.
+            count = int(self._conn.execute(f"SELECT COUNT(*) FROM experiments WHERE {where}", (cutoff,)).fetchone()[0])
+            if not count:
+                return 0
+            with sqlite_util.transaction(self._conn):
+                self._conn.execute(f"UPDATE experiments SET status='interrupted', finished_at=COALESCE(finished_at, ?) "
+                                   f"WHERE {where}", (time.time(), cutoff))
+        log.warning("marked %d experiment(s) left running by a previous session as interrupted", count)
+        return count
 
     def close(self) -> None:
         with self._lock:
@@ -496,9 +514,41 @@ class ModelRegistry:
         return experiment_id
 
     def add_experiment_run(self, experiment_id: str, run: dict[str, Any]) -> int:
+        with self._lock:
+            run_id = self._insert_run(experiment_id, run)
+            self._conn.commit()
+            return run_id
+
+    def add_experiment_cases(self, experiment_id: str, run_id: int, cases: list[dict[str, Any]]) -> None:
+        with self._lock:
+            self._insert_cases(experiment_id, run_id, cases)
+            self._conn.commit()
+
+    def record_experiment(self, *, kind: str, name: str, dataset: dict[str, Any], params: dict[str, Any],
+                          hardware: dict[str, Any], runs: list[dict[str, Any]], status: str,
+                          summary: dict[str, Any] | None = None, notes: str | None = None) -> str:
+        """Store a finished experiment, its runs and their cases in one transaction.
+
+        A crash part-way leaves nothing behind instead of an experiment stuck in ``running``.
+        Each run may carry its ``cases``.
+        """
+        experiment_id = uuid.uuid4().hex[:12]
+        now = time.time()
+        with self._lock, sqlite_util.transaction(self._conn):
+            self._conn.execute(
+                """INSERT INTO experiments (id, kind, name, status, created_at, finished_at, dataset, params,
+                       hardware, summary, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (experiment_id, kind, name, status, now, now, json.dumps(dataset), json.dumps(params),
+                 json.dumps(hardware), json.dumps(summary or {}), notes))
+            for run in runs:
+                run_id = self._insert_run(experiment_id, run)
+                self._insert_cases(experiment_id, run_id, run.get("cases") or [])
+        return experiment_id
+
+    def _insert_run(self, experiment_id: str, run: dict[str, Any]) -> int:
         summary = run.get("summary") or {}
         metrics = run.get("metrics") or {}
-        return self._write(
+        cur = self._conn.execute(
             """INSERT INTO experiment_runs (experiment_id, model_id, api_name, precision, engine, device, status,
                    accuracy, mean_score, ttft_ms, tokens_per_second, peak_memory_bytes, load_ms, summary, metrics,
                    provenance, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -507,19 +557,19 @@ class ModelRegistry:
              summary.get("mean_score"), summary.get("ttft_ms_p50"), summary.get("tokens_per_second"),
              metrics.get("peak_bytes"), metrics.get("load_ms"), json.dumps(summary), json.dumps(metrics),
              json.dumps(run.get("provenance") or {}), json.dumps(run.get("error")) if run.get("error") else None))
+        return int(cur.lastrowid or 0)
 
-    def add_experiment_cases(self, experiment_id: str, run_id: int, cases: list[dict[str, Any]]) -> None:
+    def _insert_cases(self, experiment_id: str, run_id: int, cases: list[dict[str, Any]]) -> None:
         rows = [(experiment_id, run_id, c.get("case_id"), c.get("prompt"),
                  json.dumps(c.get("expected")) if c.get("expected") is not None else None, c.get("output"),
                  c.get("score"), None if c.get("passed") is None else int(bool(c.get("passed"))), c.get("detail"),
                  c.get("ttft_ms"), c.get("tokens_per_second"), c.get("completion_tokens"), c.get("latency_ms"),
                  c.get("error")) for c in cases]
-        with self._lock:
+        if rows:
             self._conn.executemany(
                 """INSERT INTO experiment_cases (experiment_id, run_id, case_id, prompt, expected, output, score,
                        passed, detail, ttft_ms, tokens_per_second, completion_tokens, latency_ms, error)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
-            self._conn.commit()
 
     def finish_experiment(self, experiment_id: str, status: str, summary: dict[str, Any] | None = None) -> None:
         self._write("UPDATE experiments SET status=?, finished_at=?, summary=? WHERE id=?",

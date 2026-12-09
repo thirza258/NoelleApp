@@ -272,11 +272,17 @@ class SettingsDialog(QDialog):
         from noelle.providers.credentials import set_api_key
         key = input_widget.text().strip()
         if key:
-            set_api_key(provider_id, key)
+            saved = set_api_key(provider_id, key)
             input_widget.clear()
             status_label.setText(self._key_status_text(provider_id))
             name = PROVIDER_NAMES.get(provider_id, provider_id.upper())
-            QMessageBox.information(self, "Key Saved", f"{name} API key stored securely in OS vault.")
+            if saved:
+                QMessageBox.information(self, "Key Saved", f"{name} API key stored securely in OS vault.")
+            else:
+                QMessageBox.warning(
+                    self, "Key not saved to the vault",
+                    f"The operating system's credential vault refused the {name} API key. It works until Noelle "
+                    "closes, but you will need to enter it again next time. Check that your keychain is unlocked.")
 
     def _delete_key(self, provider_id: str, input_widget: QLineEdit, status_label: QLabel) -> None:
         from noelle.providers.credentials import delete_api_key

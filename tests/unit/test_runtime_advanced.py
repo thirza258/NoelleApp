@@ -179,6 +179,11 @@ def test_cloud_provider_never_sends_the_other_catalogue_model(monkeypatch: pytes
     monkeypatch.setattr(hybrid_module, "has_api_key", lambda provider: provider == "openai")
     fake = FakeOpenAI()
     cloud = CloudProvider(openai=fake)
+    # The swap to OpenAI's own default used to be silent; without consent nothing is sent now.
+    with pytest.raises(ProviderError) as info:
+        cloud.chat([{"role": "user", "content": "hi"}], model="anthropic/claude-3.5-sonnet")
+    assert info.value.code == "MODEL_NOT_FOUND" and fake.models == []
+    cloud.consent = lambda _reason, _destination: True
     assert cloud.chat([{"role": "user", "content": "hi"}], model="anthropic/claude-3.5-sonnet") == "ok"
     assert fake.models == ["gpt-4o-mini"]
 

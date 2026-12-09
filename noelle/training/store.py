@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Any
 
 from noelle import paths
+from noelle.storage import atomic, sqlite_util
 
 log = logging.getLogger("noelle.training.store")
+SCHEMA_VERSION = 1
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS training_runs (
@@ -79,13 +81,16 @@ class TrainingStore:
         self.path = Path(path) if path else paths.home() / "training.db"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._conn.row_factory = sqlite3.Row
-        with self._lock:
-            self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.executescript(_SCHEMA)
-            self._conn.commit()
+        # A damaged training.db must not stop Noelle from starting: it is moved to backups/ and
+        # recreated (recovered_path). Locked / read-only / newer-schema files propagate untouched.
+        # (Run folders, checkpoints and adapters live on disk and are not affected.)
+        self._conn, self.open_report = sqlite_util.open_database(
+            self.path, schema_version=SCHEMA_VERSION, migrations={1: _SCHEMA}, name="Training history",
+            foreign_keys=True, synchronous="FULL", row_factory=sqlite3.Row, legacy_version=1)
+        self.recovered_path: Path | None = self.open_report.recovered_path
+        # Every statement is IF NOT EXISTS: re-running it repairs files from builds that predate a table
+        # (as every open did before user_version existed); a no-op takes no write lock.
+        self._conn.executescript(_SCHEMA)
 
     def close(self) -> None:
         with self._lock:
@@ -138,7 +143,7 @@ class TrainingStore:
                  json.dumps(data, default=str), now))
             self._conn.commit()
         self.ensure_run_dirs(run_id)
-        (self.run_dir(run_id) / "config.json").write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        atomic.atomic_write_text(self.config_path(run_id), json.dumps(data, indent=2, default=str))
         return self.get(run_id) or {}
 
     def get(self, run_id: str) -> dict[str, Any] | None:

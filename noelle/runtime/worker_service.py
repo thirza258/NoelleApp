@@ -5,23 +5,46 @@ Topology::
     clients (DEALER) ──tcp://127.0.0.1:<port>──▶ ROUTER  [I/O thread]
                                                    │  light commands answered inline
                                                    ▼
-                                           job queue (FIFO)
+                                           job queue (FIFO, bounded)
                                                    │
-                                                   ▼
-                                          GPU lane thread  ──inproc PUSH──▶ PULL ─▶ ROUTER
+                                     ┌─────────────┴──────────────┐
+                                     ▼                            ▼
+                         GPU lane thread               network lane (2 threads)
+                                     └──────inproc PUSH──▶ PULL ─▶ ROUTER
 
 Only the I/O thread touches the ROUTER socket. The single GPU lane executes
 every model operation in arrival order, which is what keeps concurrent
-playground, bench and API-server traffic from oversubscribing the GPU. A
-memory error inside a job is caught, the allocator cache is flushed and the
-client gets an ``ERROR{code: OOM}``; if the OS kills the process instead, the
-desktop shell notices the exit and offers a restart.
+playground, bench and API-server traffic from oversubscribing the GPU. Web
+search and network-only tools run on a small separate network lane, so a slow
+search provider never holds the GPU lane. A memory error inside a job is
+caught, the job's frames are released, the allocator cache is flushed and the
+client gets an ``ERROR{code: OOM}`` that says whether memory was actually
+recovered; if the OS kills the process instead, the desktop shell notices the
+exit and offers a restart.
+
+Reliability rules:
+
+* Every request gets exactly one terminal event. Queued jobs that are stopped
+  get ``ERROR{code: CANCELLED}`` at once and are skipped when dequeued.
+* The GPU lane never exits except on shutdown; the I/O thread restarts it (and
+  fails the job it was running) if it ever dies.
+* Heartbeats never take the I/O thread down: a failing payload is replaced by a
+  minimal one with an ``error`` field. Clients with a queued or running job that
+  did not send ``HELLO`` get a small job-scoped heartbeat so they can tell a dead
+  worker from a slow job.
+* Child processes (llama-server, isolated-environment bridges) are recorded in
+  :mod:`noelle.runtime.children` and killed on shutdown; orphans of a crashed
+  worker are swept when the next worker starts.
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
+import errno
+import faulthandler
+import hmac
 import inspect
 import itertools
 import json
@@ -37,16 +60,18 @@ import traceback
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import IO, Any, Callable
 
 import psutil
 import zmq
 
-from noelle import __version__, paths
+from noelle import __version__, error_codes, paths
 from noelle.runtime.protocol import (
     AUTH_ENV,
     LIGHT_COMMANDS,
+    PROTOCOL_VERSION,
     READY_PREFIX,
+    TERMINAL_EVENTS,
     Command,
     ErrorCode,
     Event,
@@ -74,6 +99,14 @@ _configure_hub_kernels()
 OUTBOX = "inproc://noelle-worker-outbox"
 HEARTBEAT_INTERVAL_S = 1.0
 MAX_SUBSCRIBERS = 64
+DEFAULT_MAX_QUEUE = 64  # queued (not yet running) jobs; more are refused with BUSY
+DEFAULT_SLOW_JOB_S = 600.0  # a job running longer is logged (never killed)
+BACKEND_REFRESH_S = 30.0
+NETWORK_LANE_THREADS = 2
+LANE_JOIN_TIMEOUT_S = 8.0
+# RUN_TOOL calls that need neither a model nor the GPU; knowledge_search loads an embedder and stays on the GPU lane.
+NETWORK_TOOLS = frozenset({"web_search", "calculator", "current_datetime"})
+_DISK_FULL_ERRNOS = frozenset({errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)})
 
 
 @dataclass
@@ -84,6 +117,14 @@ class Job:
     payload: dict[str, Any]
     stop_event: threading.Event = field(default_factory=threading.Event)
     enqueued_at: float = field(default_factory=time.time)
+    lane: str = "gpu"  # "gpu" or "network"
+    started_at: float | None = None  # time.monotonic() when a lane picked it up
+    finished: bool = False  # a terminal event was sent (or the job was cancelled while queued)
+    slow_logged_at: float = 0.0
+
+    def describe(self) -> dict[str, Any]:
+        elapsed = time.monotonic() - self.started_at if self.started_at is not None else 0.0
+        return {"request_id": self.request_id, "cmd": str(self.cmd), "elapsed_s": round(elapsed, 3)}
 
 
 class JobContext:
@@ -97,6 +138,8 @@ class JobContext:
         return self.job.stop_event
 
     def emit(self, event: Event, payload: dict[str, Any] | None = None) -> None:
+        if event in TERMINAL_EVENTS:
+            self.job.finished = True
         self.worker.send(self.job.identity, self.job.request_id, event, payload)
 
     def status(self, stage: str, message: str, **extra: Any) -> None:
@@ -106,14 +149,41 @@ class JobContext:
         self.emit(Event.PROGRESS, {"current": current, "total": total, **extra})
 
 
+def _json_safe(payload: Any) -> dict[str, Any]:
+    """A JSON-encodable copy of an error payload: unknown objects become their (truncated) repr."""
+    try:
+        data = json.loads(json.dumps(payload, default=lambda obj: repr(obj)[:500]))
+        if isinstance(data, dict):
+            return data
+    except (TypeError, ValueError, RecursionError):
+        pass
+    source = payload if isinstance(payload, dict) else {}
+    return {key: str(source.get(key))[:2000] for key in ("code", "message", "hint", "noelle_code")
+            if source.get(key) is not None}
+
+
+def _drop_traceback(exc: BaseException) -> None:
+    """Release the frames (and the tensors their locals hold) of a failed job before the cache is flushed."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if current.__traceback__ is not None:
+            traceback.clear_frames(current.__traceback__)
+        current = current.__cause__ or current.__context__
+
+
 class Worker:
     def __init__(self, *, host: str = "127.0.0.1", port: int = 0, auth_token: str | None = None,
                  device: str = "auto", memory_budget_gb: float | None = None, headroom: float = 0.15,
                  keep_loaded: bool = True, parent_pid: int | None = None,
-                 publish_discovery: bool = True) -> None:
+                 publish_discovery: bool = True, max_queue: int = DEFAULT_MAX_QUEUE,
+                 max_loaded_models: int = 0, slow_job_s: float = DEFAULT_SLOW_JOB_S) -> None:
         self.ctx = zmq.Context.instance()
         self.router = self.ctx.socket(zmq.ROUTER)
         self.router.setsockopt(zmq.LINGER, 0)
+        # Unbounded on purpose: ROUTER drops frames silently at the high-water mark, which would lose
+        # terminal events. The job queue is bounded instead (max_queue -> BUSY).
         self.router.setsockopt(zmq.SNDHWM, 0)
         self.router.setsockopt(zmq.RCVHWM, 0)
         if port:
@@ -124,13 +194,16 @@ class Worker:
         self.host = host
         self.outbox = self.ctx.socket(zmq.PULL)
         self.outbox.setsockopt(zmq.RCVHWM, 0)
-        self.outbox.bind(OUTBOX)
+        # One address per instance: a closed outbox unbinds asynchronously, so a reused name can still be taken.
+        self.outbox_address = f"{OUTBOX}-{id(self):x}"
+        self.outbox.bind(self.outbox_address)
         self._local = threading.local()
         self._push_sockets: list[zmq.Socket] = []
         self._push_lock = threading.Lock()
         self._main_ident = threading.get_ident()
 
         self.auth_token = auth_token
+        self._warned_no_token = False
         self.device_pref = device
         self.memory_budget_gb = memory_budget_gb
         self.headroom = headroom
@@ -139,11 +212,17 @@ class Worker:
         # Transient helpers (evaluation, training, MCP, auto-spawn) know their endpoint; only the
         # long-lived desktop/standalone worker may publish worker.json for discovery-mode servers.
         self.publish_discovery = publish_discovery
+        self.max_queue = max(int(max_queue or 0), 0)  # 0 = unbounded
+        self.max_loaded_models = max(int(max_loaded_models or 0), 0)  # 0 = unlimited
+        self.slow_job_s = float(slow_job_s) if slow_job_s and slow_job_s > 0 else 0.0
 
         self.jobs: queue.Queue[Job | None] = queue.Queue()
         self._jobs_lock = threading.Lock()
-        self.pending: dict[str, Job] = {}
-        self.current: Job | None = None
+        self.pending: dict[str, Job] = {}  # queued for the GPU lane (cancelled jobs are removed at once)
+        self.current: Job | None = None  # running on the GPU lane
+        self.net_jobs: dict[str, Job] = {}  # queued or running on the network lane
+        self._lane_job: Job | None = None  # cleared only after its terminal event: survives a lane death
+        self._net_pool: concurrent.futures.ThreadPoolExecutor | None = None
         self.subscribers: dict[bytes, float] = {}
         self.started = time.time()
         self._backends: dict[str, bool] | None = None
@@ -155,10 +234,28 @@ class Worker:
         self.device: str | None = None
         self._rag_engine: Any = None
         self._gpu_thread = threading.Thread(target=self._gpu_loop, name="noelle-gpu-lane", daemon=True)
+        self._lane_started = False
+        self.lane_restarts = 0
+        # HELLO's runtime_caps imports transformers: computed on a helper thread, never on the I/O thread.
+        self._caps: dict[str, Any] | None = None
+        self._caps_rev = 0
+        self._caps_dirty = False
+        self._caps_lock = threading.Lock()
+        self._caps_thread: threading.Thread | None = None
+        self._hello_waiters: list[tuple[bytes, str]] = []
+        self._heartbeat_error_logged = 0.0
 
     # ------------------------------------------------------------------ I/O
     def send(self, identity: bytes, request_id: str | None, event: Event, payload: dict[str, Any] | None = None) -> None:
-        frames = [identity, make_event(request_id, event, payload)]
+        if event == Event.ERROR:
+            payload = error_codes.annotate(dict(payload or {}))  # additive NOELLE-* classification
+        try:
+            frame = make_event(request_id, event, payload)
+        except (TypeError, ValueError):
+            if event != Event.ERROR:
+                raise  # a handler emitted something unencodable: reported as that job's failure
+            frame = make_event(request_id, event, _json_safe(payload))  # an error report must always go out
+        frames = [identity, frame]
         if threading.get_ident() == self._main_ident:
             self.router.send_multipart(frames)
             return
@@ -167,7 +264,7 @@ class Worker:
             sock = self.ctx.socket(zmq.PUSH)
             sock.setsockopt(zmq.SNDHWM, 0)
             sock.setsockopt(zmq.LINGER, 1000)
-            sock.connect(OUTBOX)
+            sock.connect(self.outbox_address)
             self._local.push = sock
             with self._push_lock:
                 self._push_sockets.append(sock)
@@ -182,8 +279,9 @@ class Worker:
     def serve(self) -> int:
         self._write_discovery_file()
         print(f"{READY_PREFIX} port={self.port} pid={os.getpid()}", flush=True)
-        log.info("worker %s listening on %s:%s", __version__, self.host, self.port)
-        self._gpu_thread.start()
+        log.info("worker %s (protocol %d) listening on %s:%s", __version__, PROTOCOL_VERSION, self.host, self.port)
+        self._start_lane()
+        self._request_caps()  # warm HELLO's runtime facts off the I/O thread
         if self.parent_pid:
             threading.Thread(target=self._watch_parent, name="noelle-parent-watch", daemon=True).start()
         poller = zmq.Poller()
@@ -203,11 +301,12 @@ class Worker:
                             break
                         if len(frames) >= 2:
                             self._handle(frames[0], frames[-1])
+                if self._hello_waiters:
+                    self._flush_hello_waiters()
                 now = time.monotonic()
                 if now >= next_heartbeat:
                     next_heartbeat = now + HEARTBEAT_INTERVAL_S
-                    if self.subscribers:
-                        self.broadcast(Event.HEARTBEAT, self.heartbeat_payload())
+                    self._tick()
         finally:
             self._shutdown()
         return 0
@@ -220,13 +319,29 @@ class Worker:
                 return
             self.router.send_multipart(frames)
 
+    def _authorized(self, auth: str | None) -> bool:
+        if not self.auth_token:
+            if not self._warned_no_token:
+                self._warned_no_token = True
+                log.warning("no worker token is configured (%s); accepting unauthenticated requests", AUTH_ENV)
+            return True
+        if not isinstance(auth, str):
+            return False
+        return hmac.compare_digest(auth.encode("utf-8"), self.auth_token.encode("utf-8"))
+
     def _handle(self, identity: bytes, data: bytes) -> None:
         try:
             request_id, cmd, payload, auth = parse_request(data)
         except ProtocolError as exc:
-            self.send(identity, None, Event.ERROR, error_payload(ErrorCode.BAD_REQUEST, str(exc)))
+            # Answer with the request id when it could be read, so the client's request ends instead of hanging.
+            log.warning("rejected a malformed request (%s): %s", exc.code, exc)
+            self.send(identity, exc.request_id, Event.ERROR, error_payload(
+                exc.code, str(exc), hint="The client and the model runtime come from different Noelle versions; "
+                                         "update or recreate the runtime environment."
+                if exc.code == ErrorCode.PROTOCOL_MISMATCH else None,
+                protocol_version=PROTOCOL_VERSION))
             return
-        if self.auth_token and auth != self.auth_token:
+        if not self._authorized(auth):
             self.send(identity, request_id, Event.ERROR, error_payload(ErrorCode.UNAUTHORIZED, "Invalid worker token."))
             return
         if identity in self.subscribers:
@@ -238,14 +353,58 @@ class Worker:
                 log.exception("light command %s failed", cmd)
                 self.send(identity, request_id, Event.ERROR, error_payload(ErrorCode.INTERNAL, str(exc)))
             return
-        job = Job(identity, request_id, cmd, payload)
+        network = self._is_network_job(cmd, payload)
+        job = Job(identity, request_id, cmd, payload, lane="network" if network else "gpu")
+        refusal: tuple[ErrorCode, str, str | None] | None = None
         with self._jobs_lock:
-            position = len(self.pending)  # jobs ahead of this one, excluding the running job
-            busy = self.current is not None
-            self.pending[request_id] = job
-        log.info("queued %s %s (position %d, busy=%s)", cmd, request_id, position, busy)
-        self.send(identity, request_id, Event.ACK, {"queued": busy or position > 0, "position": position})
-        self.jobs.put(job)
+            if self._active_job(request_id) is not None:
+                refusal = (ErrorCode.DUPLICATE_REQUEST, f"A request with id {request_id} is already queued or "
+                                                        "running.", "Send each request with a new id.")
+            elif self.max_queue and self._queued_count() >= self.max_queue:
+                refusal = (ErrorCode.BUSY, f"The model runtime already has {self.max_queue} queued requests.",
+                           "Wait for running jobs to finish, then try again.")
+            else:
+                if network:
+                    self.net_jobs[request_id] = job
+                    position = 0
+                    busy = False
+                else:
+                    position = len(self.pending)  # jobs ahead of this one, excluding the running job
+                    busy = self.current is not None
+                    self.pending[request_id] = job
+        if refusal is not None:
+            code, message, hint = refusal
+            log.warning("refused %s %s: %s", cmd, request_id, code)
+            self.send(identity, request_id, Event.ERROR, error_payload(code, message, hint))
+            return
+        log.info("queued %s %s on the %s lane (position %d, busy=%s)", cmd, request_id, job.lane, position, busy)
+        # "heartbeats": this worker sends job-scoped heartbeats to the requesting socket (see _job_heartbeats).
+        self.send(identity, request_id, Event.ACK, {"queued": busy or position > 0, "position": position,
+                                                    "lane": job.lane, "pid": os.getpid(), "heartbeats": True})
+        if network:
+            self._network_pool().submit(self._run_network_job, job)
+        else:
+            self.jobs.put(job)
+
+    @staticmethod
+    def _is_network_job(cmd: Command, payload: dict[str, Any]) -> bool:
+        if cmd == Command.WEB_SEARCH:
+            return True
+        return cmd == Command.RUN_TOOL and str(payload.get("name") or "") in NETWORK_TOOLS
+
+    def _active_job(self, request_id: str) -> Job | None:
+        """The queued or running job with this id (caller holds ``_jobs_lock``)."""
+        if request_id in self.pending:
+            return self.pending[request_id]
+        if request_id in self.net_jobs:
+            return self.net_jobs[request_id]
+        if self.current is not None and self.current.request_id == request_id:
+            return self.current
+        return None
+
+    def _queued_count(self) -> int:
+        """Jobs waiting for a lane, excluding cancelled ones (caller holds ``_jobs_lock``)."""
+        return len(self.pending) + sum(1 for job in self.net_jobs.values() if job.started_at is None)
 
     # --------------------------------------------------------- light commands
     def _handle_light(self, identity: bytes, request_id: str, cmd: Command, payload: dict[str, Any]) -> None:
@@ -253,18 +412,27 @@ class Worker:
             self.subscribers[identity] = time.time()
             while len(self.subscribers) > MAX_SUBSCRIBERS:  # forget the oldest reconnected clients
                 self.subscribers.pop(min(self.subscribers, key=self.subscribers.__getitem__), None)
-            self.send(identity, request_id, Event.RESULT, self.hello_payload())
+            refresh = bool(payload.get("refresh"))
+            with self._caps_lock:
+                ready = self._caps is not None and not self._caps_dirty and not refresh
+            if ready:
+                self.send(identity, request_id, Event.RESULT, self.hello_payload())
+            else:  # answered by the I/O loop once the helper thread has the runtime facts
+                self._hello_waiters.append((identity, request_id))
+                self._request_caps(refresh=refresh)
         elif cmd == Command.PING:
             self.send(identity, request_id, Event.RESULT, {"pong": True, "pid": os.getpid(),
                                                            "uptime_s": time.time() - self.started,
-                                                           "runtime_ready": self.runtime_ready.is_set()})
+                                                           "runtime_ready": self.runtime_ready.is_set(),
+                                                           "lane_alive": self.lane_alive(),
+                                                           "protocol_version": PROTOCOL_VERSION})
         elif cmd == Command.HARDWARE_STATS:
-            self.send(identity, request_id, Event.RESULT, self.heartbeat_payload())
+            self.send(identity, request_id, Event.RESULT, self.safe_heartbeat_payload())
         elif cmd == Command.LIST_LOADED:
             models = self.models.snapshot() if self.models is not None else []
             self.send(identity, request_id, Event.RESULT, {"models": models})
         elif cmd == Command.STOP_GENERATION:
-            stopped = self.stop(payload.get("target_id"))
+            stopped = self.stop(payload.get("target_id"), identity=identity, scope=payload.get("scope"))
             self.send(identity, request_id, Event.RESULT, {"stopped": stopped})
         elif cmd == Command.RAG_LIST_COLLECTIONS:
             self.send(identity, request_id, Event.RESULT, {"collections": self.rag().list_collections()})
@@ -281,39 +449,144 @@ class Worker:
             self.send(identity, request_id, Event.RESULT, {"shutting_down": True})
             self.running = False
 
-    def stop(self, target_id: str | None) -> list[str]:
+    # ---------------------------------------------------------- cancellation
+    def stop(self, target_id: Any = None, *, identity: bytes | None = None, scope: Any = None) -> list[str]:
+        """``STOP_GENERATION`` semantics.
+
+        * a specific ``target_id``: that job, whoever sent it (the API server and the desktop stop by id);
+        * no target (``None``, ``""``, legacy ``"all"`` or ``"*"`` without ``scope``): only the jobs of the
+          sending socket (``identity``), so one client's Stop never cancels another client's work;
+        * ``target_id="*"`` with ``scope="all"``: every job of every client.
+        """
+        if target_id == "*" and scope == "all":
+            log.info("stop requested for every job")
+            return self.stop_all()
+        if isinstance(target_id, str) and target_id and target_id not in ("*", "all"):
+            stopped = self._cancel(lambda job: job.request_id == target_id)
+            if not stopped:
+                log.debug("stop request for %s matched no active job", target_id)
+            return stopped
+        if identity is None:
+            return []
+        return self._cancel(lambda job: job.identity == identity)
+
+    def stop_all(self) -> list[str]:
+        """Cancel every queued and running job (shutdown, parent exit, explicit ``"*"``/``all``)."""
+        return self._cancel(lambda job: True)
+
+    def _cancel(self, match: Callable[[Job], bool]) -> list[str]:
         stopped: list[str] = []
+        dropped: list[Job] = []
         with self._jobs_lock:
-            jobs = list(self.pending.values())
-            if self.current is not None:
-                jobs.append(self.current)
-        for job in jobs:
-            if target_id in (None, "all", job.request_id):
-                log.info("cancellation requested for %s %s", job.cmd, job.request_id)
-                job.stop_event.set()
-                stopped.append(job.request_id)
-        if target_id not in (None, "all") and not stopped:
-            log.debug("stop request for %s matched no active job", target_id)
+            for job in list(self.pending.values()):
+                if match(job):
+                    del self.pending[job.request_id]
+                    job.finished = True  # the lane skips it when it is dequeued
+                    dropped.append(job)
+            for job in list(self.net_jobs.values()):
+                if job.started_at is None and not job.finished and match(job):
+                    del self.net_jobs[job.request_id]
+                    job.finished = True
+                    dropped.append(job)
+            running = [job for job in (self.current, *self.net_jobs.values())
+                       if job is not None and job.started_at is not None and match(job)]
+        for job in dropped:
+            job.stop_event.set()
+            stopped.append(job.request_id)
+            log.info("cancelled queued %s %s", job.cmd, job.request_id)
+            self.send(job.identity, job.request_id, Event.ERROR,
+                      error_payload(ErrorCode.CANCELLED, "The request was cancelled before it started."))
+        for job in running:
+            log.info("cancellation requested for %s %s", job.cmd, job.request_id)
+            job.stop_event.set()
+            stopped.append(job.request_id)
         return stopped
 
+    # ------------------------------------------------------------- HELLO caps
     def hello_payload(self) -> dict[str, Any]:
-        from noelle.runtime import runnability
-
-        return {"version": __version__, "pid": os.getpid(), "port": self.port,
+        with self._caps_lock:
+            caps = self._caps
+        if caps is None:  # a direct caller (tests); the I/O thread only calls this once the facts are ready
+            caps = self._collect_caps()
+        return {"version": __version__, "protocol_version": PROTOCOL_VERSION, "pid": os.getpid(), "port": self.port,
                 "runtime_ready": self.runtime_ready.is_set(), "device": self.device, "init_error": self.init_error,
                 # The shell has no transformers: publish the worker's model types/backends so Discover
                 # and the detail page evaluate the same runnability rules as the loaders.
-                "runtime_caps": runnability.collect_runtime_facts().to_payload()}
+                "runtime_caps": caps}
+
+    @staticmethod
+    def _collect_caps() -> dict[str, Any]:
+        from noelle.runtime import runnability
+
+        try:
+            return runnability.collect_runtime_facts().to_payload()
+        except Exception as exc:  # noqa: BLE001 - HELLO must still be answered
+            log.warning("collecting runtime facts failed: %s", exc)
+            return {}
+
+    def _request_caps(self, *, refresh: bool = False) -> None:
+        """Compute HELLO's runtime facts on the helper thread (one at a time); ``refresh`` drops the cache first."""
+        with self._caps_lock:
+            if refresh:
+                self._caps_dirty = True
+            if self._caps_thread is not None and self._caps_thread.is_alive():
+                return  # the running pass picks up the dirty flag before it finishes
+            if self._caps is not None and not self._caps_dirty:
+                return
+            self._caps_thread = threading.Thread(target=self._caps_loop, name="noelle-runtime-facts", daemon=True)
+            self._caps_thread.start()
+
+    def _caps_loop(self) -> None:
+        from noelle.runtime import runnability
+
+        if self._lane_started:  # let the lane finish importing torch first; never wait forever
+            self.runtime_ready.wait(timeout=60.0)
+        while True:
+            with self._caps_lock:
+                refresh, self._caps_dirty = self._caps_dirty, False
+            if refresh:
+                runnability.clear_runtime_facts_cache()
+            caps = self._collect_caps()
+            with self._caps_lock:
+                self._caps = caps
+                self._caps_rev += 1
+                if not self._caps_dirty:
+                    return
+
+    def _flush_hello_waiters(self) -> None:
+        with self._caps_lock:
+            busy = self._caps_thread is not None and self._caps_thread.is_alive()
+            ready = self._caps is not None and not self._caps_dirty and not busy
+        if not ready:
+            return
+        waiters, self._hello_waiters = self._hello_waiters, []
+        payload = self.hello_payload()
+        for identity, request_id in waiters:
+            self.send(identity, request_id, Event.RESULT, payload)
+
+    # -------------------------------------------------------------- heartbeat
+    def lane_alive(self) -> bool:
+        return self._gpu_thread.is_alive()
 
     def heartbeat_payload(self) -> dict[str, Any]:
+        with self._jobs_lock:
+            current = self.current.describe() if self.current is not None else None
+            queue_depth = len(self.pending)  # cancelled jobs are removed from pending at once
+            network = [job.describe() for job in self.net_jobs.values() if job.started_at is not None]
         data: dict[str, Any] = {
             "pid": os.getpid(),
             "uptime_s": time.time() - self.started,
+            "protocol_version": PROTOCOL_VERSION,
             "runtime_ready": self.runtime_ready.is_set(),
             "init_error": self.init_error,
             "device": self.device,
-            "queue_depth": self.jobs.qsize(),
-            "busy": str(self.current.cmd) if self.current is not None else None,
+            "lane_alive": self.lane_alive(),
+            "lane_restarts": self.lane_restarts,
+            "current": current,
+            "network_jobs": network,
+            "queue_depth": queue_depth,
+            "busy": current["cmd"] if current is not None else None,
+            "runtime_caps_rev": self._caps_rev,
             "loaded": [],
         }
         if self.models is not None and self.device is not None:
@@ -337,31 +610,136 @@ class Worker:
         data["backends"] = self.backends()
         return data
 
+    def safe_heartbeat_payload(self) -> dict[str, Any]:
+        """The heartbeat, or a minimal one with an ``error`` field: telemetry must never stop the heartbeat."""
+        try:
+            return self.heartbeat_payload()
+        except Exception as exc:  # noqa: BLE001
+            now = time.monotonic()
+            if now - self._heartbeat_error_logged > 60.0:
+                self._heartbeat_error_logged = now
+                log.warning("heartbeat telemetry failed; sending a minimal heartbeat", exc_info=True)
+            return self._minimal_heartbeat(error=f"{type(exc).__name__}: {exc}")
+
+    def _minimal_heartbeat(self, **extra: Any) -> dict[str, Any]:
+        data: dict[str, Any] = {"pid": os.getpid(), "uptime_s": time.time() - self.started,
+                                "protocol_version": PROTOCOL_VERSION, "runtime_ready": self.runtime_ready.is_set(),
+                                "init_error": self.init_error, "device": self.device, "lane_alive": None,
+                                "current": None, "queue_depth": None, "busy": None}
+        try:
+            data["lane_alive"] = self.lane_alive()
+            current = self.current
+            data["current"] = current.describe() if current is not None else None
+            data["busy"] = str(current.cmd) if current is not None else None
+            data["queue_depth"] = len(self.pending)
+            if self.models is not None:
+                data["loaded"] = self.models.snapshot()
+        except Exception:  # noqa: BLE001 - whatever is known is enough
+            pass
+        data.update(extra)
+        return data
+
+    def _tick(self) -> None:
+        """Once per heartbeat interval on the I/O thread: lane supervision, watchdog, heartbeats. Never raises."""
+        for step in (self._check_lane, self._check_slow_jobs, self._send_heartbeats):
+            try:
+                step()
+            except Exception:  # noqa: BLE001 - the I/O loop must survive its own housekeeping
+                log.exception("worker housekeeping step %s failed", getattr(step, "__name__", step))
+
+    def _send_heartbeats(self) -> None:
+        if self.subscribers:
+            self.broadcast(Event.HEARTBEAT, self.safe_heartbeat_payload())
+        self._job_heartbeats()
+
+    def _job_heartbeats(self) -> None:
+        """A small liveness frame for sockets with an active job that are not HELLO subscribers.
+
+        Per-request clients (``WorkerClient``, the API server) never send HELLO, so without this a
+        worker that died or wedged would only show up as a request timeout minutes later.
+        """
+        with self._jobs_lock:
+            jobs = [*self.pending.values(), *self.net_jobs.values()]
+            if self.current is not None:
+                jobs.append(self.current)
+            current = self.current.describe() if self.current is not None else None
+            depth = len(self.pending)
+        identities = {job.identity for job in jobs} - set(self.subscribers)
+        if not identities:
+            return
+        payload = {"scope": "job", "pid": os.getpid(), "uptime_s": time.time() - self.started,
+                   "protocol_version": PROTOCOL_VERSION, "runtime_ready": self.runtime_ready.is_set(),
+                   "lane_alive": self.lane_alive(), "current": current, "queue_depth": depth}
+        for identity in identities:
+            self.send(identity, None, Event.HEARTBEAT, payload)
+
+    def _check_slow_jobs(self) -> None:
+        if not self.slow_job_s:
+            return
+        now = time.monotonic()
+        with self._jobs_lock:
+            running = [job for job in (self.current, *self.net_jobs.values())
+                       if job is not None and job.started_at is not None]
+        for job in running:
+            elapsed = now - (job.started_at or now)
+            if elapsed >= self.slow_job_s and now - job.slow_logged_at >= self.slow_job_s:
+                job.slow_logged_at = now
+                log.warning("slow job: %s %s has been running for %.0f s on the %s lane (threshold %.0f s)",
+                            job.cmd, job.request_id, elapsed, job.lane, self.slow_job_s)
+
     def backends(self) -> dict[str, bool]:
         """Optional engines available in *this* environment (the UI may run in another one).
 
-        Re-checked every 30 s so a component installed while the app runs shows up.
+        Re-checked every 30 s so a component installed while the app runs shows up; a change also
+        invalidates the cached runtime facts that HELLO publishes.
         """
         now = time.time()
-        if self._backends is None or now - self._backends_at > 30:
+        if self._backends is None or now - self._backends_at > BACKEND_REFRESH_S:
             from noelle.runtime.capabilities import detect_backends
 
+            previous = self._backends
             try:
                 self._backends = detect_backends()
             except Exception:  # telemetry must never take the worker down
                 log.debug("backend detection failed", exc_info=True)
-                self._backends = {}
+                self._backends = previous if previous is not None else {}
             self._backends_at = now
+            if previous is not None and self._backends != previous:
+                log.info("installed backends changed; refreshing the runtime facts")
+                self._request_caps(refresh=True)
         return self._backends
 
     # --------------------------------------------------------------- GPU lane
+    def _start_lane(self) -> None:
+        self._lane_started = True
+        self._gpu_thread.start()
+
+    def _check_lane(self) -> None:
+        """Restart the GPU lane if it died; fail the job it was running (exactly one terminal event)."""
+        if not self.running or not self._lane_started or self._gpu_thread.is_alive():
+            return
+        job = self._lane_job
+        log.error("the GPU lane thread died%s; restarting it",
+                  f" while running {job.cmd} {job.request_id}" if job is not None else "")
+        with self._jobs_lock:
+            self.current = None
+            self._lane_job = None
+        if job is not None and not job.finished:
+            job.finished = True
+            self.send(job.identity, job.request_id, Event.ERROR, error_payload(
+                ErrorCode.INTERNAL, "The model runtime's GPU lane stopped unexpectedly while running this request.",
+                hint="Try again; the lane was restarted. If it repeats, restart the runtime."))
+        self.lane_restarts += 1
+        self._gpu_thread = threading.Thread(target=self._gpu_loop, name="noelle-gpu-lane", daemon=True)
+        self._gpu_thread.start()
+
     def _init_runtime(self) -> None:
         from noelle.runtime import devices
         from noelle.runtime.model_manager import ModelManager
 
         self.models = ModelManager(self.device_pref, memory_override_gb=self.memory_budget_gb,
                                    headroom=self.headroom, keep_loaded=self.keep_loaded,
-                                   on_change=self._models_changed)
+                                   on_change=self._models_changed, max_loaded=self.max_loaded_models)
         self.device = self.models.device
         log.info("runtime ready on %s (%s)", self.device, devices.device_name(self.device))
 
@@ -370,22 +748,39 @@ class Worker:
             self.broadcast(Event.MODELS_CHANGED, {"loaded": self.models.snapshot()})
 
     def _gpu_loop(self) -> None:
-        try:
-            self._init_runtime()
-        except Exception as exc:
-            self.init_error = f"{type(exc).__name__}: {exc}"
-            log.exception("runtime initialisation failed")
-        finally:
-            self.runtime_ready.set()
+        if not self.runtime_ready.is_set():
+            try:
+                self._init_runtime()
+            except BaseException as exc:  # noqa: BLE001 - jobs report it; the lane keeps serving
+                self.init_error = f"{type(exc).__name__}: {exc}"
+                log.exception("runtime initialisation failed")
+            finally:
+                self.runtime_ready.set()
         while True:
             job = self.jobs.get()
             if job is None:
+                self._release_models()
                 return
-            with self._jobs_lock:
-                self.pending.pop(job.request_id, None)
-                self.current = job
-            started = time.perf_counter()
-            log.info("running %s %s", job.cmd, job.request_id)
+            try:
+                self._run_lane_job(job)
+            except BaseException:  # noqa: BLE001 - the lane must survive anything a job does
+                try:
+                    log.critical("an error escaped the GPU lane's job guard", exc_info=True)
+                except BaseException:  # noqa: BLE001
+                    pass
+
+    def _run_lane_job(self, job: Job) -> None:
+        with self._jobs_lock:
+            if self.pending.get(job.request_id) is job:
+                del self.pending[job.request_id]
+            if job.finished:  # cancelled while queued: CANCELLED was already sent
+                log.debug("skipping cancelled %s %s", job.cmd, job.request_id)
+                return
+            job.started_at = time.monotonic()
+            self.current = job
+            self._lane_job = job
+        log.info("running %s %s", job.cmd, job.request_id)
+        try:
             try:
                 if job.stop_event.is_set():
                     from noelle.runtime.errors import Cancelled
@@ -397,44 +792,138 @@ class Worker:
                     raise DependencyMissing(f"The runtime failed to start: {self.init_error}",
                                             hint='Install the runtime extras: pip install "noelle[runtime]"')
                 self._run_job(JobContext(self, job))
-            except BaseException as exc:  # noqa: BLE001 - report everything to the client
-                self._report_failure(job, exc)
-                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-                    raise
-            finally:
-                with self._jobs_lock:
-                    self.current = None
-                log.info("%s finished in %.0f ms", job.cmd, (time.perf_counter() - started) * 1000)
+            except BaseException as exc:  # noqa: BLE001 - report everything (SystemExit included) to the client
+                self._report_failure_safe(job, exc)
+                del exc
+        finally:
+            with self._jobs_lock:
+                self.current = None
+            self._lane_job = None
+            log.info("%s finished in %.0f ms", job.cmd, (time.monotonic() - (job.started_at or 0.0)) * 1000)
+
+    def _release_models(self) -> None:
+        """Shutdown: unload every model on the lane that owns them (frees VRAM, stops llama-server children)."""
+        if self.models is None:
+            return
+        try:
+            unloaded = self.models.unload_matching(None)
+            if unloaded:
+                log.info("unloaded %d model(s) at shutdown", len(unloaded))
+        except BaseException:  # noqa: BLE001 - shutting down regardless
+            log.warning("unloading models at shutdown failed", exc_info=True)
+
+    # ---------------------------------------------------------- network lane
+    def _network_pool(self) -> concurrent.futures.ThreadPoolExecutor:
+        if self._net_pool is None:
+            self._net_pool = concurrent.futures.ThreadPoolExecutor(max_workers=NETWORK_LANE_THREADS,
+                                                                   thread_name_prefix="noelle-net-lane")
+        return self._net_pool
+
+    def _run_network_job(self, job: Job) -> None:
+        with self._jobs_lock:
+            if job.finished:  # cancelled while queued
+                self.net_jobs.pop(job.request_id, None)
+                return
+            job.started_at = time.monotonic()
+        log.info("running %s %s on the network lane", job.cmd, job.request_id)
+        try:
+            try:
+                if job.stop_event.is_set():
+                    from noelle.runtime.errors import Cancelled
+
+                    raise Cancelled("The request was cancelled before it started.")
+                self._run_job(JobContext(self, job))
+            except BaseException as exc:  # noqa: BLE001
+                self._report_failure_safe(job, exc)
+                del exc
+        finally:
+            with self._jobs_lock:
+                self.net_jobs.pop(job.request_id, None)
+            log.info("%s finished in %.0f ms", job.cmd, (time.monotonic() - (job.started_at or 0.0)) * 1000)
+
+    # ---------------------------------------------------------- failures
+    def _report_failure_safe(self, job: Job, exc: BaseException) -> None:
+        """:meth:`_report_failure` that cannot raise: the client always gets its terminal event."""
+        try:
+            self._report_failure(job, exc)
+        except BaseException:  # noqa: BLE001
+            try:
+                log.error("reporting the failure of %s %s failed", job.cmd, job.request_id, exc_info=True)
+                if not job.finished:
+                    from noelle.runtime.errors import redact_secrets
+
+                    self._send_terminal_error(job, error_payload(
+                        ErrorCode.INTERNAL, redact_secrets(f"{type(exc).__name__}: {exc}")[:1000]))
+            except BaseException:  # noqa: BLE001 - nothing else can be done
+                pass
+
+    def _send_terminal_error(self, job: Job, payload: dict[str, Any]) -> None:
+        job.finished = True
+        self.send(job.identity, job.request_id, Event.ERROR, payload)
 
     def _report_failure(self, job: Job, exc: BaseException) -> None:
-        from noelle.runtime.errors import NoelleRuntimeError
+        from noelle.runtime.errors import NoelleRuntimeError, redact_secrets
 
-        oom = False
-        if self.models is not None:
+        if job.finished:
+            log.warning("%s %s raised after its terminal event: %s", job.cmd, job.request_id,
+                        redact_secrets(f"{type(exc).__name__}: {exc}"))
+            return
+        oom = isinstance(exc, MemoryError)
+        if not oom and self.models is not None:
             from noelle.runtime import devices
 
             oom = devices.is_oom(exc)
-            if oom:
-                devices.empty_cache(self.device)
         if oom:
-            snapshot: dict[str, Any] = {}
-            if self.models is not None and self.device:
-                from noelle.runtime import devices
-
-                snapshot = devices.memory_snapshot(self.device)
-            payload = error_payload(
-                ErrorCode.OOM, "The model ran out of accelerator memory. The allocator cache was flushed.",
-                hint="Lower max tokens, unload other models, or switch to a 4-bit build.", memory=snapshot,
-                recovered=True)
-            log.warning("%s: out of memory (%s)", job.cmd, exc)
+            log.warning("%s %s: out of memory (%s)", job.cmd, job.request_id, redact_secrets(str(exc))[:500])
+            _drop_traceback(exc)  # the failed job's frames hold its tensors: release them before flushing
+            payload = self._oom_payload()
+        elif isinstance(exc, OSError) and getattr(exc, "errno", None) in _DISK_FULL_ERRNOS:
+            log.warning("%s %s: disk full (%s)", job.cmd, job.request_id, exc)
+            payload = error_payload(ErrorCode.DISK_FULL, "There is not enough free disk space to finish the request.",
+                                    hint="Free disk space or move the model cache in Settings › Storage.",
+                                    path=str(getattr(exc, "filename", "") or "") or None)
         elif isinstance(exc, NoelleRuntimeError):
             log.warning("%s %s failed (%s): %s", job.cmd, job.request_id, exc.code, exc.message)
             payload = error_payload(exc.code, exc.message, exc.hint, **getattr(exc, "extra", {}))
         else:
-            log.error("%s failed:\n%s", job.cmd, "".join(traceback.format_exception(exc)))
-            payload = error_payload(ErrorCode.INTERNAL, f"{type(exc).__name__}: {exc}",
-                                    detail="".join(traceback.format_exception(exc))[-4000:])
-        self.send(job.identity, job.request_id, Event.ERROR, payload)
+            detail = redact_secrets("".join(traceback.format_exception(exc)))
+            log.error("%s failed:\n%s", job.cmd, detail)
+            payload = error_payload(ErrorCode.INTERNAL, redact_secrets(f"{type(exc).__name__}: {exc}"),
+                                    detail=detail[-4000:])
+        self._send_terminal_error(job, payload)
+
+    def _oom_payload(self) -> dict[str, Any]:
+        """Flush the allocator, then measure: ``recovered`` is only true when memory actually came back."""
+        from noelle.runtime import devices
+
+        device = self.device
+        if device:
+            before = devices.allocated_bytes(device)
+            devices.empty_cache(device)
+            after = devices.allocated_bytes(device)
+        else:  # the runtime never initialised (a host MemoryError): nothing to flush or measure
+            import gc
+
+            gc.collect()
+            before = after = None
+        usable = None
+        if self.models is not None:
+            try:
+                usable = int(self.models.budget().usable_bytes)
+            except Exception:  # noqa: BLE001
+                usable = None
+        recovered = after is not None and ((before is not None and after < before)
+                                           or (usable is not None and after <= usable))
+        snapshot = devices.memory_snapshot(device) if device else {}
+        if recovered:
+            message = "The model ran out of accelerator memory. The allocator cache was flushed and memory was released."
+        else:
+            message = ("The model ran out of accelerator memory, and memory is still in use after flushing the "
+                       "allocator cache.")
+        return error_payload(ErrorCode.OOM, message,
+                             hint="Lower max tokens, unload other models, or switch to a 4-bit build."
+                             + ("" if recovered else " Restart the runtime if requests keep failing."),
+                             memory=snapshot, recovered=recovered, allocated_before=before, allocated_after=after)
 
     def _run_job(self, ctx: JobContext) -> None:
         handler = _HANDLERS.get(ctx.job.cmd)
@@ -442,6 +931,7 @@ class Worker:
             from noelle.runtime.errors import BadRequest
 
             raise BadRequest(f"Command {ctx.job.cmd} is not handled by the GPU lane.")
+        _maybe_hang(ctx)
         handler(self, ctx)
 
     # --------------------------------------------------------------- helpers
@@ -468,26 +958,45 @@ class Worker:
             if not psutil.pid_exists(self.parent_pid or 0):
                 log.warning("parent process %s exited; shutting down", self.parent_pid)
                 self.running = False
-                self.stop(None)
+                self.stop_all()
                 time.sleep(3.0)
+                from noelle.runtime import children
+
+                children.kill_owned()  # os._exit skips atexit: stop llama-server and bridges explicitly
                 os._exit(0)
 
     def _write_discovery_file(self) -> None:
         if not self.publish_discovery:
             return
+        from noelle.storage.atomic import atomic_write_json
+
         try:
-            paths.runtime_dir().mkdir(parents=True, exist_ok=True)
-            (paths.runtime_dir() / "worker.json").write_text(
-                json.dumps({"host": self.host, "port": self.port, "pid": os.getpid(), "started": self.started,
-                            "version": __version__}), encoding="utf-8")
+            atomic_write_json(paths.runtime_dir() / "worker.json",
+                              {"host": self.host, "port": self.port, "pid": os.getpid(), "started": self.started,
+                               "version": __version__, "protocol_version": PROTOCOL_VERSION}, indent=None)
         except OSError:
-            pass
+            log.warning("could not write the worker discovery file", exc_info=True)
 
     def _shutdown(self) -> None:
         self.running = False
-        self.stop(None)
-        self.jobs.put(None)
-        self._gpu_thread.join(timeout=5.0)
+        self.stop_all()  # queued clients get CANCELLED now; the running job sees its stop event
+        self.jobs.put(None)  # the lane unloads every model when it reaches the sentinel
+        if self._lane_started:
+            self._gpu_thread.join(timeout=LANE_JOIN_TIMEOUT_S)
+            if self._gpu_thread.is_alive():
+                log.warning("the GPU lane did not stop within %.0f s; models were not unloaded", LANE_JOIN_TIMEOUT_S)
+        if self._net_pool is not None:
+            self._net_pool.shutdown(wait=False, cancel_futures=True)
+        try:
+            self._drain_outbox()  # deliver the last terminal events before the sockets close
+        except zmq.ZMQError:
+            pass
+        try:
+            from noelle.runtime import children
+
+            children.kill_owned()
+        except Exception:  # noqa: BLE001
+            log.warning("stopping child processes failed", exc_info=True)
         try:
             discovery = paths.runtime_dir() / "worker.json"
             data = json.loads(discovery.read_text(encoding="utf-8"))
@@ -510,6 +1019,15 @@ class Worker:
 
 def _request_id(ctx: Any) -> str:
     return str(getattr(getattr(ctx, "job", None), "request_id", None) or "")
+
+
+def _check_cancelled(ctx: Any, what: str = "The request") -> None:
+    """Cheap cancellation point between the stages of a job (after a model load, between chunks)."""
+    stop_event = getattr(ctx, "stop_event", None)
+    if stop_event is not None and stop_event.is_set():
+        from noelle.runtime.errors import Cancelled
+
+        raise Cancelled(f"{what} was cancelled.")
 
 
 def _last_user_text(messages: list[dict[str, Any]]) -> str:
@@ -547,14 +1065,15 @@ def _cmd_load(worker: Worker, ctx: JobContext) -> None:
 
 
 def _cmd_unload(worker: Worker, ctx: JobContext) -> None:
+    """Unload and *measure*: ``freed_bytes`` and ``memory_after`` come from the allocator and the process RSS."""
     key = ctx.payload.get("key")
     if key:
-        unloaded = [key] if worker.models.unload(key) else []
+        keys = [str(key)]
     elif ctx.payload.get("all"):
-        unloaded = worker.models.unload_matching(None)
+        keys = worker.models.keys_matching(None)
     else:
-        unloaded = worker.models.unload_matching(ctx.payload.get("model_id"))
-    ctx.emit(Event.RESULT, {"unloaded": unloaded})
+        keys = worker.models.keys_matching(ctx.payload.get("model_id"))
+    ctx.emit(Event.RESULT, worker.models.unload_keys(keys))
 
 
 def _embedder_for(worker: Worker, model_id: str, ctx: JobContext) -> Any:
@@ -668,6 +1187,19 @@ def _maybe_inject_fault(payload: dict[str, Any]) -> None:
         os._exit(137)
 
 
+def _maybe_hang(ctx: JobContext) -> None:
+    """Test hook (NOELLE_FAULT_INJECTION=1 only): ``"_inject": "hang"`` keeps any job busy until stopped.
+
+    Lets tests kill or stop a worker mid-request without a model.
+    """
+    if os.environ.get("NOELLE_FAULT_INJECTION") != "1" or ctx.payload.get("_inject") != "hang":
+        return
+    deadline = time.monotonic() + float(ctx.payload.get("_hang_s") or 60.0)
+    while time.monotonic() < deadline and not ctx.stop_event.is_set():
+        time.sleep(0.05)
+    _check_cancelled(ctx)
+
+
 def accepts_tools(engine: Any) -> bool:
     """The engine's ``stream_chat`` takes ``tools`` (native tool calling); older/third-party engines do not."""
     try:
@@ -775,6 +1307,7 @@ def _cmd_vision_pipeline(worker: Worker, ctx: JobContext) -> None:
     default = "object-detection" if ctx.job.cmd == Command.DETECT_OBJECTS else "image-classification"
     spec = worker.spec({**ctx.payload, "task": ctx.payload.get("task") or default}, default)
     loaded = worker.models.ensure(spec, on_status=lambda msg: ctx.status("load", msg))
+    _check_cancelled(ctx)
     result = loaded.engine.run(image_path, threshold=float(ctx.payload.get("threshold", 0.5)),
                                top_k=int(ctx.payload.get("top_k", 5)))
     ctx.emit(Event.RESULT, result)
@@ -788,6 +1321,7 @@ def _cmd_transcribe(worker: Worker, ctx: JobContext) -> None:
         raise BadRequest("Pick or record an audio file first.")
     spec = worker.spec(ctx.payload, "automatic-speech-recognition")
     loaded = worker.models.ensure(spec, on_status=lambda msg: ctx.status("load", msg))
+    _check_cancelled(ctx, "The transcription")
     ctx.status("transcribe", "Transcribing…")
     result = loaded.engine.transcribe(audio_path, language=ctx.payload.get("language") or None,
                                       translate=bool(ctx.payload.get("translate")),
@@ -796,6 +1330,7 @@ def _cmd_transcribe(worker: Worker, ctx: JobContext) -> None:
 
 
 _KOKORO_VOICE = re.compile(r"[a-z]{2}_[a-z0-9_]{1,40}")
+EMBED_BATCH = 256
 
 
 def voice_argument(value: Any, engine_name: str | None) -> int | str:
@@ -821,6 +1356,7 @@ def voice_argument(value: Any, engine_name: str | None) -> int | str:
 def _cmd_tts(worker: Worker, ctx: JobContext) -> None:
     spec = worker.spec(ctx.payload, "text-to-speech")
     loaded = worker.models.ensure(spec, on_status=lambda msg: ctx.status("load", msg))
+    _check_cancelled(ctx, "The speech synthesis")
     ctx.status("synthesize", "Synthesizing…")
     result = loaded.engine.synthesize(str(ctx.payload.get("text") or ""),
                                       voice=voice_argument(ctx.payload.get("voice", 0), loaded.engine_name),
@@ -920,6 +1456,7 @@ def _cmd_voice_turn(worker: Worker, ctx: JobContext) -> None:
     transcript = asr.engine.transcribe(audio_path, language=payload.get("language") or None,
                                        translate=False, timestamps=False)
     ctx.emit(Event.TRANSCRIPT, {"text": transcript.get("text", ""), "chunks": transcript.get("chunks", [])})
+    _check_cancelled(ctx, "The voice turn")
 
     messages = [dict(message) for message in (payload.get("messages") or []) if isinstance(message, dict)]
     if not messages or messages[-1].get("content") != transcript.get("text", ""):
@@ -1028,7 +1565,18 @@ def _cmd_embed(worker: Worker, ctx: JobContext) -> None:
         raise BadRequest("inputs must be a string or a list of strings")
     spec = worker.spec(ctx.payload, "sentence-similarity")
     loaded = worker.models.ensure(spec, on_status=lambda msg: ctx.status("load", msg))
-    vectors = loaded.engine.encode(inputs, normalize=bool(ctx.payload.get("normalize", True)))
+    _check_cancelled(ctx, "The embedding request")
+    normalize = bool(ctx.payload.get("normalize", True))
+    if len(inputs) <= EMBED_BATCH:
+        vectors = loaded.engine.encode(inputs, normalize=normalize)
+    else:  # large requests in batches, with a cancellation point between them
+        import numpy as np
+
+        parts = []
+        for start in range(0, len(inputs), EMBED_BATCH):
+            _check_cancelled(ctx, "The embedding request")
+            parts.append(np.asarray(loaded.engine.encode(inputs[start:start + EMBED_BATCH], normalize=normalize)))
+        vectors = np.concatenate(parts, axis=0)
     tokens = 0
     try:
         tok = loaded.engine.tokenizer
@@ -1071,6 +1619,7 @@ def _cmd_rag_query(worker: Worker, ctx: JobContext) -> None:
     if info is None:
         raise BadRequest(f"Collection '{collection}' does not exist.")
     embedder = _embedder_for(worker, info["embedding_model"], ctx)
+    _check_cancelled(ctx, "The knowledge search")
     t0 = time.perf_counter()
     hits = rag.query(collection, str(ctx.payload.get("query") or ""), embedder.engine,
                      top_k=int(ctx.payload.get("top_k", 4)),
@@ -1252,6 +1801,57 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--no-keep-loaded", action="store_true")
     parser.add_argument("--no-discovery", action="store_true",
                         help="do not publish runtime/worker.json (transient helper workers)")
+    parser.add_argument("--max-queue", type=int, default=DEFAULT_MAX_QUEUE,
+                        help="queued requests before new ones are refused with BUSY (0 = unbounded)")
+    parser.add_argument("--max-loaded-models", type=int, default=0,
+                        help="models kept resident at once; the least recently used is unloaded (0 = unlimited)")
+    parser.add_argument("--slow-job-s", type=float, default=DEFAULT_SLOW_JOB_S,
+                        help="log a warning when one job runs longer than this many seconds (0 = off)")
+
+
+_CRASH_LOG: IO[str] | None = None  # kept open for faulthandler for the life of the process
+
+
+def install_crash_handlers() -> None:
+    """Leave a trace for every way the worker can die.
+
+    Uncaught exceptions (main thread and other threads) are logged at CRITICAL; native crashes
+    (segfaults in torch/MLX/llama.cpp, aborts) are written by :mod:`faulthandler` to
+    ``logs/worker-crash.log``, which survives the process.
+    """
+    global _CRASH_LOG
+    from noelle.runtime.errors import redact_secrets
+
+    def _log_uncaught(kind: str, exc_type: type[BaseException], exc: BaseException | None, tb: Any) -> None:
+        text = "".join(traceback.format_exception(exc_type, exc, tb))
+        log.critical("uncaught exception in %s:\n%s", kind, redact_secrets(text))
+
+    previous_excepthook = sys.excepthook
+
+    def excepthook(exc_type: type[BaseException], exc: BaseException, tb: Any) -> None:
+        if not issubclass(exc_type, KeyboardInterrupt):
+            _log_uncaught("the main thread", exc_type, exc, tb)
+        previous_excepthook(exc_type, exc, tb)
+
+    def thread_excepthook(args: threading.ExceptHookArgs) -> None:
+        if args.exc_type is SystemExit:
+            return
+        name = args.thread.name if args.thread is not None else "a thread"
+        _log_uncaught(f"thread {name}", args.exc_type, args.exc_value, args.exc_traceback)
+
+    sys.excepthook = excepthook
+    threading.excepthook = thread_excepthook
+    try:
+        crash_path = paths.logs_dir() / "worker-crash.log"
+        crash_path.parent.mkdir(parents=True, exist_ok=True)
+        if _CRASH_LOG is None:
+            _CRASH_LOG = open(crash_path, "a", encoding="utf-8")  # noqa: SIM115 - must outlive this function
+        _CRASH_LOG.write(f"--- worker pid {os.getpid()} started {time.strftime('%Y-%m-%d %H:%M:%S')} "
+                         f"(Noelle {__version__})\n")
+        _CRASH_LOG.flush()
+        faulthandler.enable(file=_CRASH_LOG, all_threads=True)
+    except (OSError, ValueError, RuntimeError):
+        log.warning("could not enable the native crash log", exc_info=True)
 
 
 def main(args: argparse.Namespace) -> int:
@@ -1260,16 +1860,29 @@ def main(args: argparse.Namespace) -> int:
         return 2
     paths.ensure_dirs()
     configure_logging("worker")
+    install_crash_handlers()
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    try:
+        from noelle.runtime import children
+
+        swept = children.sweep_orphans()
+        if swept:
+            log.warning("stopped %d orphaned child process(es) left by a previous worker: %s", len(swept), swept)
+    except Exception:  # noqa: BLE001 - a failed sweep must not stop the worker from starting
+        log.warning("sweeping orphaned child processes failed", exc_info=True)
     worker = Worker(host=args.host, port=args.port, auth_token=os.environ.get(AUTH_ENV) or None, device=args.device,
                     memory_budget_gb=args.memory_budget_gb, headroom=args.headroom,
                     keep_loaded=not args.no_keep_loaded, parent_pid=args.parent_pid,
-                    publish_discovery=not getattr(args, "no_discovery", False))
+                    publish_discovery=not getattr(args, "no_discovery", False),
+                    max_queue=getattr(args, "max_queue", DEFAULT_MAX_QUEUE),
+                    max_loaded_models=getattr(args, "max_loaded_models", 0) or 0,
+                    slow_job_s=getattr(args, "slow_job_s", DEFAULT_SLOW_JOB_S))
 
     def _terminate(signum: int, _frame: Any) -> None:
+        # Only flip the flag: the handler runs on the I/O thread between bytecodes, possibly while it holds
+        # the jobs lock. The serve loop notices within 200 ms and _shutdown cancels every job.
         worker.running = False
-        worker.stop(None)
 
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGINT, _terminate)

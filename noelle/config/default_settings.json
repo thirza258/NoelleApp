@@ -23,7 +23,19 @@
     "heartbeat_timeout_s": 20,
     "trusted_remote_code": [],
     "trusted_publishers": [],
-    "profile": "balanced"
+    "profile": "balanced",
+    "auto_restart": true,
+    "max_restarts": 3,
+    "restart_window_s": 300,
+    "restart_backoff_s": 1.0,
+    "restart_backoff_max_s": 30.0,
+    "start_timeout_s": 120,
+    "unresponsive_kill_s": 60,
+    "reconnect_attempts": 2,
+    "request_timeouts": {},
+    "max_queue": null,
+    "max_loaded_models": null,
+    "slow_job_s": null
   },
   "generation": {
     "system_prompt": "You are a helpful assistant.",
@@ -79,7 +91,17 @@
     "embedding": "local",
     "tts": "local",
     "stt": "local",
-    "image_generation": "local"
+    "image_generation": "local",
+    "retry": {
+      "max_attempts": 3,
+      "base_delay_s": 1.0,
+      "max_delay_s": 20.0,
+      "budget_s": 60.0
+    },
+    "circuit": {
+      "failure_threshold": 5,
+      "cooldown_s": 60.0
+    }
   },
   "rag": {
     "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
@@ -169,5 +191,28 @@
   "discovery": {
     "auto_refresh": true,
     "cache_ttl_s": 3600
+  },
+  "tasks": {
+    "limits": {},
+    "cancel_grace_s": 10
+  },
+  "logging": {
+    "max_bytes": 2000000,
+    "backups": 3,
+    "retention_days": 14,
+    "json": true
+  },
+  "hardware": {
+    "disk_interval_s": 30,
+    "low_disk_bytes": 5368709120,
+    "low_disk_fraction": 0.01
+  },
+  "diagnostics": {
+    "ui_stall_threshold_s": 2.0,
+    "resource_sample_interval_s": 10,
+    "leak_idle_growth": 0.15,
+    "leak_min_idle_points": 3,
+    "app_leak_growth": 0.5,
+    "app_leak_window_s": 3600
   }
 }

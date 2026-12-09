@@ -22,7 +22,9 @@ def runtime(qtbot: Any) -> Any:
     from noelle.app.ipc.runtime_client import RuntimeClient
     from noelle.config import get_settings
 
-    client = RuntimeClient(get_settings())
+    settings = get_settings()
+    settings.set("runtime.auto_restart", False)  # the crash test pins the "crashed" state
+    client = RuntimeClient(settings)
     client.start()
     qtbot.waitUntil(lambda: client.state == "ready", timeout=90_000)
     yield client

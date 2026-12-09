@@ -7,16 +7,22 @@ and YAML/JSON serialization.
 from __future__ import annotations
 
 import json
+import logging
 import os
-import tempfile
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from noelle.storage import atomic
 from noelle.workflow.nodes import BaseNode, NODE_REGISTRY
 
 YAML_SUFFIXES = (".yaml", ".yml")
+# Version of the manifest layout written by :meth:`WorkflowGraph.save`. Files without the
+# field (written before it existed) are version 1. A newer file loads best-effort (unknown
+# fields are ignored) and is never overwritten by this version unless the caller forces it.
+MANIFEST_SCHEMA_VERSION = 1
+log = logging.getLogger("noelle.workflow.graph")
 
 # Readable id prefixes for new nodes; ``in_1`` matches the CLI's ``--input`` convention.
 _ID_PREFIXES = {"input": "in"}
@@ -71,6 +77,8 @@ class WorkflowGraph:
     privacy_mode: PrivacyMode = PrivacyMode.HYBRID
     nodes: dict[str, BaseNode] = field(default_factory=dict)
     edges: list[Edge] = field(default_factory=list)
+    # Manifest layout version this graph was loaded from (MANIFEST_SCHEMA_VERSION for new graphs).
+    schema_version: int = field(default=MANIFEST_SCHEMA_VERSION, compare=False, repr=False)
 
     def add_node(self, node: BaseNode) -> None:
         self.nodes[node.id] = node
@@ -318,9 +326,16 @@ class WorkflowGraph:
         return cls.from_dict(_yaml_module().safe_load(yaml_str))
 
     # ------------------------------------------------------------ manifests
+    def manifest_dict(self) -> dict[str, Any]:
+        """:meth:`to_dict` plus the manifest ``schema_version`` (what :meth:`save` writes)."""
+        return {**self.to_dict(), "schema_version": MANIFEST_SCHEMA_VERSION}  # last: files still start with "id"
+
     def dumps(self, fmt: str = "json") -> str:
         """Serialize as a manifest: ``fmt`` is ``"json"`` or ``"yaml"``."""
-        return self.to_yaml() if fmt == "yaml" else self.to_json()
+        data = self.manifest_dict()
+        if fmt == "yaml":
+            return _yaml_module().safe_dump(data, sort_keys=False, allow_unicode=True)
+        return json.dumps(data, indent=2)
 
     @classmethod
     def loads(cls, text: str, fmt: str | None = None) -> WorkflowGraph:
@@ -346,13 +361,20 @@ class WorkflowGraph:
             raise ManifestError(f"The workflow file is not valid {kind}: {exc}") from exc
         if not isinstance(data, dict):
             raise ManifestError("The workflow file does not contain a workflow definition.")
+        version = _manifest_version(data)
+        if version > MANIFEST_SCHEMA_VERSION:
+            log.warning("This workflow was saved by a newer Noelle (manifest schema %d, this version reads %d); "
+                        "loading what this version understands. It will not be overwritten.",
+                        version, MANIFEST_SCHEMA_VERSION)
         try:
             # Accept the documented PRD shape (type/provider/model, nodes chained in order)
             # in every loader, so the GUI and the headless CLI read the same manifests.
             from noelle.workflow.batch import normalize_manifest
 
             data, _extras = normalize_manifest(data)
-            return cls.from_dict(data)
+            graph = cls.from_dict(data)
+            graph.schema_version = version
+            return graph
         except KeyError as exc:
             raise ManifestError(f"The workflow file is missing a required field: {exc}") from exc
         except (TypeError, ValueError, AttributeError) as exc:
@@ -360,23 +382,24 @@ class WorkflowGraph:
         except Exception as exc:  # noqa: BLE001 - batch.ManifestError is an independent error class
             raise ManifestError(f"The workflow file is invalid: {exc}") from exc
 
-    def save(self, path: str | os.PathLike[str]) -> Path:
-        """Write a manifest; ``.yaml``/``.yml`` paths are written as YAML, anything else as JSON."""
+    def save(self, path: str | os.PathLike[str], *, force: bool = False) -> Path:
+        """Write a manifest; ``.yaml``/``.yml`` paths are written as YAML, anything else as JSON.
+
+        The write is atomic and fsynced (a crash leaves the previous file). A file saved by a
+        newer Noelle (higher ``schema_version``) is not overwritten unless ``force``: this version
+        would silently drop what it does not understand.
+        """
         target = Path(path)
         text = self.dumps("yaml" if target.suffix.lower() in YAML_SUFFIXES else "json")
+        if not force:
+            existing = _existing_manifest_version(target)
+            if existing is not None and existing > MANIFEST_SCHEMA_VERSION:
+                raise ManifestError(
+                    f"{target.name} was saved by a newer version of Noelle (manifest schema {existing}). Saving "
+                    "here would drop what this version does not understand, so it was not overwritten. Save "
+                    "under a new name instead.")
         try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-                    handle.write(text)
-                os.replace(tmp_name, target)
-            except BaseException:
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
-                raise
+            atomic.atomic_write_text(target, text)
         except OSError as exc:
             raise ManifestError(f"Could not save the workflow to {target}: {exc.strerror or exc}") from exc
         return target
@@ -394,6 +417,39 @@ class WorkflowGraph:
         suffix = source.suffix.lower()
         fmt = "yaml" if suffix in YAML_SUFFIXES else ("json" if suffix == ".json" else None)
         return cls.loads(text, fmt)
+
+
+def _manifest_version(data: dict[str, Any]) -> int:
+    """``schema_version`` of a parsed manifest; 1 when absent (files written before it existed)."""
+    raw = data.get("schema_version")
+    if raw is None:
+        return 1
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)) or not str(raw).strip().isdigit():
+        raise ManifestError(f"The workflow file has an invalid schema_version: {raw!r}.")
+    return max(int(raw), 1)
+
+
+def _existing_manifest_version(target: Path) -> int | None:
+    """Version of the manifest already at ``target`` (None when absent or unreadable)."""
+    try:
+        if not target.is_file():
+            return None
+        text = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    try:
+        data: Any = json.loads(text)
+    except ValueError:
+        try:
+            data = _yaml_module().safe_load(text)
+        except Exception:  # noqa: BLE001 - an unreadable file is simply replaced
+            return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        return _manifest_version(data)
+    except ManifestError:
+        return None
 
 
 def _yaml_module() -> Any:

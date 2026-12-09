@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import threading
@@ -50,6 +51,13 @@ _REDUNDANT_WEIGHTS = ("*.bin", "*.pt", "*.pth", "*.ckpt", "*.h5", "*.msgpack", "
 _ALWAYS_SKIP = ("onnx/*", "openvino/*", "coreml/*", "*.mlpackage/*", ".gitattributes", "*.md5", "runs/*",
                 "*.tfevents.*", "optimizer.pt", "scheduler.pt", "rng_state*.pth", "training_args.bin")
 _PREFERRED_GGUF = ("Q4_K_M", "q4_k_m", "Q4_K_S", "Q5_K_M", "Q4_0")
+# huggingface_hub >= 2.x downloads to a per-process "<etag>.<8 hex>.incomplete" file, opens it "wb"
+# and deletes it when the download fails: such a file is never resumed, only left behind by a
+# killed process. Older hub releases (the 1.x line Noelle still accepts) append to a shared
+# "<etag>.incomplete" and resume from it, so those are kept for a day.
+_UNIQUE_INCOMPLETE = re.compile(r"^[^.]+\.[0-9a-f]{8}\.incomplete$")
+INCOMPLETE_ACTIVE_S = 600.0  # modified this recently: possibly a live download in another process
+INCOMPLETE_RESUMABLE_S = 24 * 3600.0
 
 
 def emit(event: dict[str, Any]) -> None:
@@ -259,17 +267,31 @@ def is_cached(entry: RepoFile, *, cache_dir: Path, repo_id: str, local_dir: Path
         return False
 
 
-def clean_stale_incomplete(folder: Path) -> int:
-    """Remove ``*.incomplete`` temp files left by a killed download of this repo."""
+def clean_stale_incomplete(folder: Path, *, active_s: float = INCOMPLETE_ACTIVE_S,
+                           resumable_s: float = INCOMPLETE_RESUMABLE_S, now: float | None = None) -> int:
+    """Remove ``*.incomplete`` temp files left by a killed download of this repo.
+
+    Never touches a file modified in the last ``active_s`` seconds: another process (the CLI, a
+    second Noelle, a model load) may be writing it, and deleting it would fail that download.
+    Per-process temp files (``<etag>.<8 hex>.incomplete``) cannot be resumed and go once idle;
+    a shared ``<etag>.incomplete`` (resumable by older huggingface_hub) is kept for ``resumable_s``.
+    """
     removed = 0
     blobs = folder / "blobs"
-    if blobs.is_dir():
-        for path in blobs.glob("*.incomplete"):
-            try:
-                path.unlink()
-                removed += 1
-            except OSError:
-                pass
+    if not blobs.is_dir():
+        return 0
+    current = time.time() if now is None else now
+    for path in blobs.glob("*.incomplete"):
+        try:
+            age = current - path.stat().st_mtime
+            if age < active_s:
+                continue
+            if not _UNIQUE_INCOMPLETE.match(path.name) and age < resumable_s:
+                continue
+            path.unlink()
+            removed += 1
+        except OSError:
+            pass
     return removed
 
 
@@ -401,8 +423,9 @@ def run(args: argparse.Namespace) -> int:
         except Exception:
             folder = repo_cache_folder(cache_dir, args.repo_id)
             ref = folder / "refs" / (args.revision or "main")
-            ref.parent.mkdir(parents=True, exist_ok=True)
-            ref.write_text(commit or "", encoding="utf-8")
+            from noelle.storage import atomic
+
+            atomic.atomic_write_text(ref, commit or "")  # a torn ref would point at no snapshot
             path = str(folder / "snapshots" / (commit or ""))
     emit({"type": "done", "path": path, "commit": commit, "total_bytes": total,
           "files": [f.name for f in selected]})

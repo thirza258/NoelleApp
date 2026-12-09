@@ -17,11 +17,18 @@ from noelle.providers.anthropic_provider import (
 )
 from noelle.providers.base import Modality, NodeRequest
 from noelle.providers.provider import Provider, ProviderError
+from noelle.providers.resilience import CallHandle
 
 KEY = "sk-ant-api03-" + "k" * 40
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
 Handler = Callable[[httpx.Request], httpx.Response]
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Transient errors are retried (noelle.providers.resilience); skip the real backoff waits here."""
+    monkeypatch.setattr(CallHandle, "wait", lambda self, seconds: self.cancelled)
 
 
 def _provider(handler: Handler, **kwargs: Any) -> AnthropicProvider:

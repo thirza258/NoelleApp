@@ -6,6 +6,7 @@ and ``resident_bytes`` may be called from the I/O thread and take the lock.
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import logging
@@ -24,6 +25,7 @@ from noelle.runtime.errors import (
     DependencyMissing,
     Gated,
     LoadFailed,
+    ModelIncomplete,
     ModelNotFound,
     NeedsNewerRuntime,
     NoelleRuntimeError,
@@ -39,7 +41,7 @@ from noelle.runtime.generation import (
     VisionLanguageEngine,
     is_mlx_checkpoint,
 )
-from noelle.runtime.hub_cache import cached_snapshot_path, is_downloaded
+from noelle.runtime.hub_cache import cached_snapshot_path, is_downloaded, snapshot_problems
 from noelle.runtime.pipelines import AsrEngine, DiffusionEngine, EmbeddingEngine, TtsEngine, VisionPipelineEngine
 from noelle.runtime.preflight import (
     FIXED_RUNTIME_OVERHEAD,
@@ -106,6 +108,11 @@ class ModelSpec:
         return family
 
     def key(self, device: str) -> str:
+        """Cache key: everything that changes which weights or code get loaded.
+
+        Revision, remote code and an explicit engine are appended only when set, so the keys of
+        ordinary loads (which the UI and saved sessions show) stay unchanged.
+        """
         parts = [self.model_id, self.precision, device]
         if self.local_path:
             parts.append(hashlib.sha1(self.local_path.encode()).hexdigest()[:8])
@@ -113,6 +120,12 @@ class ModelSpec:
             parts.append(self.gguf_file)
         if self.family in (tasks.DETECTION, tasks.CLASSIFICATION):
             parts.append(self.task)
+        if self.revision and self.revision != "main":
+            parts.append(f"rev={self.revision}")
+        if self.trust_remote_code:
+            parts.append("trc")
+        if self.engine:
+            parts.append(f"engine={self.engine}")
         return "|".join(parts)
 
 
@@ -156,11 +169,12 @@ class LoadedModel:
 class ModelManager:
     def __init__(self, device_preference: str = "auto", *, memory_override_gb: float | None = None,
                  headroom: float = 0.15, keep_loaded: bool = True,
-                 on_change: Callable[[], None] | None = None) -> None:
+                 on_change: Callable[[], None] | None = None, max_loaded: int = 0) -> None:
         self.device = devices.resolve_device(device_preference)
         self.memory_override_gb = memory_override_gb
         self.headroom = headroom
         self.keep_loaded = keep_loaded
+        self.max_loaded = max(int(max_loaded or 0), 0)  # 0 = unlimited; enforced by LRU eviction
         self._on_change = on_change
         self._models: OrderedDict[str, LoadedModel] = OrderedDict()
         self._lock = threading.Lock()
@@ -266,6 +280,7 @@ class ModelManager:
             _deliver_request_extras(loaded.engine, spec)
             return loaded
         source = self.resolve_source(spec)
+        self.check_integrity(spec, source)
         estimate = self.estimate_bytes(spec, source, device)
         budget = devices.memory_budget(device, self.memory_override_gb, self.headroom)
         if estimate > budget.usable_bytes and not spec.force:
@@ -273,7 +288,9 @@ class ModelManager:
                 f"{spec.model_id} needs ~{format_bytes(estimate)} but only {format_bytes(budget.usable_bytes)} "
                 f"is usable on {device} after the {int(self.headroom * 100)}% safety headroom.",
                 hint="Quantize it to 4-bit, pick a smaller model, or use 'Load anyway'.")
-        evicted = self.make_room(estimate, budget.usable_bytes, keep={key})
+        evicted = self.enforce_max_loaded(keep={key})
+        evicted += self.make_room(estimate, budget.usable_bytes, keep={key}, force=spec.force,
+                                  model_id=spec.model_id)
         if evicted:
             log.info("evicted %d model(s) to make room for %s: %s", len(evicted), spec.model_id, evicted)
         if evicted and on_status:
@@ -314,7 +331,14 @@ class ModelManager:
         _deliver_request_extras(engine, spec)
         return loaded
 
-    def make_room(self, needed: int, usable: int, keep: set[str] | None = None) -> list[str]:
+    def make_room(self, needed: int, usable: int, keep: set[str] | None = None, *, force: bool = False,
+                  model_id: str | None = None) -> list[str]:
+        """Evict least-recently-used models until ``needed`` bytes fit in ``usable``.
+
+        Pinned models (in use by the running job) are never evicted. When only pinned models are
+        left and the request still does not fit, it is refused (``OOM`` with ``preflight: true``)
+        unless ``force`` is set, instead of loading into memory that is not there.
+        """
         keep = keep or set()
         evicted: list[str] = []
         while True:
@@ -328,7 +352,64 @@ class ModelManager:
             victim = candidates[0]  # least recently used
             self.unload(victim)
             evicted.append(victim)
+        with self._lock:
+            resident = sum((m.memory_bytes or m.estimated_bytes) for m in self._models.values())
+            blocking = [k for k in self._models if k in self._pinned]
+        if resident and blocking and resident + needed > usable and not force:
+            names = ", ".join(sorted({key.split("|")[0] for key in blocking}))
+            raise PreflightRejected(
+                f"{model_id or 'The model'} needs ~{format_bytes(needed)} but only "
+                f"{format_bytes(max(usable - resident, 0))} is free next to the models in use ({names}).",
+                hint="Wait for the running request to finish, unload models, or pick a smaller precision.",
+                preflight=True, pinned=blocking, needed_bytes=int(needed), usable_bytes=int(usable),
+                resident_bytes=int(resident))
         return evicted
+
+    def enforce_max_loaded(self, keep: set[str] | None = None) -> list[str]:
+        """Unload least-recently-used models so one more fits under ``max_loaded``.
+
+        Pinned models are never evicted: when every resident model is in use (a voice turn holds
+        ASR, chat and TTS), the limit is exceeded for that job with a warning rather than failing it.
+        """
+        if not self.max_loaded:
+            return []
+        keep = keep or set()
+        evicted: list[str] = []
+        while True:
+            with self._lock:
+                count = len(self._models)
+                candidates = [k for k in self._models if k not in keep and k not in self._pinned]
+            if count < self.max_loaded:
+                break
+            if not candidates:
+                log.warning("%d model(s) loaded, at the limit of %d, but all are in use; not evicting",
+                            count, self.max_loaded)
+                break
+            victim = candidates[0]  # least recently used
+            log.info("unloading %s: the limit is %d loaded model(s)", victim, self.max_loaded)
+            self.unload(victim)
+            evicted.append(victim)
+        return evicted
+
+    def check_integrity(self, spec: ModelSpec, source: str) -> None:
+        """Refuse a snapshot with missing shards or dangling links (interrupted download) before loading.
+
+        Cheap: reads the shard index files and stats the listed files; never hashes anything.
+        """
+        if spec.gguf_file:
+            target = Path(source) / spec.gguf_file
+            if not target.is_file():
+                raise ModelIncomplete(f"{spec.model_id}: {spec.gguf_file} is missing from the download.",
+                                      hint="Resume or repeat the download from the model page or Storage.",
+                                      model=spec.model_id, missing=[spec.gguf_file])
+            return
+        problems = snapshot_problems(source, check_incomplete_blobs=not spec.local_path)
+        if problems:
+            shown = ", ".join(problems[:5]) + (f" and {len(problems) - 5} more" if len(problems) > 5 else "")
+            log.warning("refusing to load %s: incomplete snapshot (%s)", spec.model_id, shown)
+            raise ModelIncomplete(f"{spec.model_id} is not completely downloaded: {shown}.",
+                                  hint="Resume or repeat the download from the model page or Storage.",
+                                  model=spec.model_id, missing=problems[:20])
 
     def unload(self, key: str) -> bool:
         with self._lock:
@@ -352,12 +433,52 @@ class ModelManager:
             self._changed()
         return True
 
-    def unload_matching(self, model_id: str | None = None) -> list[str]:
+    def keys_matching(self, model_id: str | None = None) -> list[str]:
         with self._lock:
-            keys = [k for k, m in self._models.items() if model_id is None or m.spec.model_id == model_id]
+            return [k for k, m in self._models.items() if model_id is None or m.spec.model_id == model_id]
+
+    def unload_matching(self, model_id: str | None = None) -> list[str]:
+        keys = self.keys_matching(model_id)
         for key in keys:
             self.unload(key)
         return keys
+
+    def measure_memory(self, device: str | None = None) -> dict[str, Any]:
+        """Accelerator allocator bytes (plus MLX) and the process RSS, measured now."""
+        device = device or self.device
+        try:
+            import psutil
+
+            rss: int | None = int(psutil.Process().memory_info().rss)
+        except Exception:  # noqa: BLE001
+            rss = None
+        allocated = devices.allocated_bytes(device) if device != "cpu" else None
+        return {"device": device, "allocated": allocated, "process_rss": rss}
+
+    def unload_keys(self, keys: list[str]) -> dict[str, Any]:
+        """Unload ``keys`` and report what was *measured* to come back.
+
+        ``freed_bytes`` is the drop in accelerator allocations (GPU/MPS/MLX) or, on CPU, in the
+        process RSS, after the unload's gc and cache flush. It is ``None`` when memory could not be
+        measured: the result never claims memory was freed without a measurement. Allocators often
+        keep freed pages mapped, so an RSS-based value can honestly be 0.
+        """
+        gc.collect()
+        before = self.measure_memory()
+        unloaded = [key for key in keys if self.unload(key)]
+        after = self.measure_memory()
+        accelerator = before.get("allocated") is not None and after.get("allocated") is not None
+        metric = "allocated" if accelerator else "process_rss"
+        freed: int | None = None
+        if before.get(metric) is not None and after.get(metric) is not None:
+            freed = max(int(before[metric]) - int(after[metric]), 0)
+        if unloaded:
+            log.info("unloaded %s: freed %s (%s); after: %s allocated, %s RSS", ", ".join(unloaded),
+                     format_bytes(freed) if freed is not None else "unmeasured", metric,
+                     format_bytes(after["allocated"]) if after.get("allocated") is not None else "-",
+                     format_bytes(after["process_rss"]) if after.get("process_rss") is not None else "-")
+        return {"unloaded": unloaded, "freed_bytes": freed, "freed_metric": metric if freed is not None else None,
+                "memory_before": before, "memory_after": after}
 
     def touch(self, key: str) -> None:
         with self._lock:

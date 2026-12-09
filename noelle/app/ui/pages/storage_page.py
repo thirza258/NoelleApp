@@ -44,7 +44,8 @@ class DownloadRow(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 2, 0, 2)
         layout.setSpacing(10)
-        self.name = label(repo_id)
+        job = ctx.downloads.job(repo_id)
+        self.name = label(job.display_name if job is not None else repo_id)
         self.name.setMinimumWidth(240)
         layout.addWidget(self.name)
         self.bar = QProgressBar()
@@ -100,6 +101,10 @@ class StoragePage(QWidget):
         head.addLayout(titles, 1)
         self.spinner = Spinner(16)
         head.addWidget(self.spinner)
+        external_btn = button("Ollama / LM Studio", "download", "ghost",
+                              tooltip="Download a model into Ollama's or LM Studio's own model folder")
+        external_btn.clicked.connect(self._download_external)
+        head.addWidget(external_btn)
         rescan = button("Rescan", "refresh", "ghost")
         rescan.clicked.connect(self.rescan)
         head.addWidget(rescan)
@@ -118,6 +123,9 @@ class StoragePage(QWidget):
         external = menu.addAction("Find Ollama / LM Studio models…")
         external.setToolTip("Import GGUF models already installed by another app (read-only, no copying)")
         external.triggered.connect(self._import_external)
+        get_external = menu.addAction("Download for Ollama / LM Studio…")
+        get_external.setToolTip("Download a model into Ollama's or LM Studio's own model folder")
+        get_external.triggered.connect(self._download_external)
         updates = menu.addAction("Check model updates")
         updates.setToolTip("Compare downloaded models with the current Hub revision (offline-safe failures)")
         updates.triggered.connect(self._check_model_updates)
@@ -369,6 +377,11 @@ class StoragePage(QWidget):
             self.rescan()
 
         runner().submit(import_cached_models, self.ctx.registry, self.cache_dir(), on_result=done)
+
+    def _download_external(self) -> None:
+        from noelle.app.ui.widgets.external_download_dialog import ExternalDownloadDialog
+
+        ExternalDownloadDialog(self.ctx, self).exec()
 
     def _import_external(self) -> None:
         from noelle.app.services import external_models

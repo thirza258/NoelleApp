@@ -76,7 +76,7 @@ def test_embedding_evaluation_lab(monkeypatch) -> None:  # type: ignore[no-untyp
         def __init__(self, *_args, **_kwargs) -> None:
             pass
 
-        def call(self, _cmd, payload, timeout=None):  # type: ignore[no-untyped-def]
+        def call(self, _cmd, payload, timeout=None, request_id=None):  # type: ignore[no-untyped-def]
             return {"embeddings": [vector(text) for text in payload["inputs"]], "dimension": len(keywords)}
 
     monkeypatch.setattr(provider_module, "WorkerClient", FakeWorker)

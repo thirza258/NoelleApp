@@ -381,6 +381,13 @@ class HFClient:
 
         return HfApi(endpoint=self.endpoint, token=self.token)
 
+    def search_gguf(self, query: str | None = None, *, author: str | None = None, limit: int = 40) -> list[str]:
+        """Ids of Hub repositories with GGUF files, most downloaded first (LM Studio's format)."""
+        hub_log.debug("Hub GGUF search: %r (author %s)", query, author)
+        models = self._api().list_models(search=(query or "").strip() or None, author=author or None,
+                                         filter="gguf", sort="downloads", limit=limit)
+        return [str(model.id) for model in models]
+
     def pager(self, *, modality: str | None = None, pipeline_tag: str | None = None, search: str | None = None,
               sort: str = "trending", page_size: int = 30) -> ModelPager:
         if pipeline_tag:

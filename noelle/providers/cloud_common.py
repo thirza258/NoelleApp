@@ -1,8 +1,9 @@
-"""Shared plumbing for the direct cloud adapters (Anthropic, Gemini).
+"""Shared plumbing for the cloud adapters (OpenAI, OpenRouter, Anthropic, Gemini).
 
 Error mapping, secret redaction, Server-Sent-Events parsing, message/content
-normalisation and the Local-only privacy guard live here so both adapters behave
-identically. Nothing in this module performs network I/O.
+normalisation and the Local-only privacy guard live here so the adapters behave
+identically. Retries, circuit breakers and cancellation live in
+:mod:`noelle.providers.resilience`. Nothing in this module performs network I/O.
 """
 
 from __future__ import annotations
@@ -22,7 +23,8 @@ from noelle.runtime.errors import redact_secrets
 
 log = logging.getLogger("noelle.providers.cloud")
 
-# Google API keys are not covered by ``redact_secrets`` (it masks hf_/sk-/Bearer only).
+# ``redact_secrets`` masks Google keys too, but only on word boundaries; this pattern also
+# catches a key glued to other word characters (e.g. ``key=AIza...`` inside a token).
 _GOOGLE_KEY_RE = re.compile(r"AIza[0-9A-Za-z_\-]{35}")
 MAX_ERROR_DETAIL = 300
 
@@ -111,6 +113,54 @@ def transport_error(exc: BaseException, *, provider_id: str, name: str, model: s
     kind = TIMEOUT if isinstance(exc, httpx.TimeoutException) else NETWORK_ERROR
     return make_error(kind, provider_id=provider_id, name=name, model=model,
                       detail=f"{type(exc).__name__}: {exc}", secrets=secrets)
+
+
+#: Status -> kind for OpenAI-compatible APIs (OpenAI, OpenRouter).
+_OPENAI_STATUS_KINDS: dict[int, ErrorKind] = {
+    400: BAD_REQUEST, 401: UNAUTHORIZED, 402: QUOTA_EXCEEDED, 403: FORBIDDEN, 404: MODEL_NOT_FOUND,
+    408: TIMEOUT, 413: REQUEST_TOO_LARGE, 422: BAD_REQUEST, 429: RATE_LIMITED, 503: OVERLOADED, 529: OVERLOADED,
+}
+_QUOTA_MARKERS = ("insufficient_quota", "billing_hard_limit", "insufficient credits", "credit balance",
+                  "exceeded your current quota")
+_MODEL_MARKERS = ("model_not_found", "not a valid model", "does not exist", "no endpoints found")
+
+
+def openai_compatible_error(response: Any, *, provider_id: str, name: str, model: str | None = None,
+                            secrets: Iterable[str | None] = ()) -> CloudProviderError:
+    """Structured error for an HTTP >= 400 answer of an OpenAI-compatible API.
+
+    The body is redacted (the literal key plus credential-shaped strings) and truncated;
+    ``Retry-After`` is honoured except for quota/billing errors, which do not clear by waiting.
+    """
+    status = int(response.status_code)
+    message = ""
+    marker = ""
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, Mapping):
+        error = payload.get("error")
+        if isinstance(error, Mapping):
+            message = str(error.get("message") or "")
+            marker = " ".join(str(error.get(name_) or "") for name_ in ("type", "code"))
+        elif isinstance(error, str):
+            message = error
+        message = message or str(payload.get("message") or "")
+    if not message:
+        message = str(getattr(response, "text", "") or "")
+    lowered = f"{marker} {message}".lower()
+    kind = _OPENAI_STATUS_KINDS.get(status) or (CLOUD_ERROR if status >= 500 else BAD_REQUEST)
+    if any(token in lowered for token in _QUOTA_MARKERS) and status in (400, 402, 403, 429):
+        kind = QUOTA_EXCEEDED
+    elif any(token in lowered for token in _MODEL_MARKERS) and status in (400, 404):
+        kind = MODEL_NOT_FOUND
+    elif "context_length_exceeded" in lowered or "maximum context length" in lowered:
+        kind = REQUEST_TOO_LARGE
+    headers = getattr(response, "headers", {}) or {}
+    retry_after = None if kind is QUOTA_EXCEEDED else parse_retry_after(headers.get("retry-after"))
+    return make_error(kind, provider_id=provider_id, name=name, status=status, model=model, detail=message,
+                      secrets=secrets, retry_after=retry_after)
 
 
 def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:

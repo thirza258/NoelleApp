@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from noelle import __version__
+from noelle.storage import atomic
 from noelle.training.config import ConfigError, TrainingConfig, mlx_supported
 from noelle.training.dataset import PreparedDataset, prepare_dataset
 from noelle.training.distributed import distributed_context, should_stop
@@ -215,6 +216,13 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
     """Run one training job. Emits JSON-serialisable events; returns the final manifest."""
     _configure_hub_kernels()
     config.validate()
+    if config.resume_from and not Path(config.resume_from).exists():
+        # Never restart from scratch silently: resuming must continue the run the user chose.
+        message = (f"The checkpoint to resume from no longer exists: {config.resume_from}. "
+                   "Start a new run to train from the beginning.")
+        emit({"type": "training.error", "code": "CHECKPOINT_MISSING", "message": message})
+        store.update(run_id, status="failed", error=message, finished_at=time.time())
+        raise ConfigError([message])
     if config.backend == "mlx":
         # MLX needs neither TRL nor datasets: dispatch before the Transformers dependency check.
         from noelle.training.mlx_backend import run_mlx_training
@@ -270,6 +278,13 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
     plan = plan_fn(config, hardware, param_count=_param_count(config), dataset_samples=samples,
                    dataset_avg_tokens=avg_tokens)
     emit({"type": "training.plan", "plan": plan.to_dict()})
+    from noelle.training.hardware import disk_problem
+
+    disk = disk_problem(plan, hardware)
+    if disk:
+        emit({"type": "training.error", "code": "DISK_FULL", "message": disk, "plan": plan.to_dict()})
+        store.update(run_id, status="failed", error=disk, finished_at=time.time())
+        raise ConfigError([disk])
     if plan.risk == "UNSUPPORTED":
         emit({"type": "training.warning", "message": "The plan is estimated to exceed available memory.",
               "plan": plan.to_dict()})
@@ -471,9 +486,13 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
                                      tokenizer, config.dataset.max_seq_length, lambda: progress)
     store.update(run_id, status="training", pid=os.getpid())
     resume = config.resume_from or None
-    if resume and not Path(resume).exists():
-        emit({"type": "training.warning", "message": f"Resume checkpoint not found: {resume}"})
-        resume = None
+    if resume and not Path(resume).exists():  # removed while the model loaded: fail, never restart silently
+        message = (f"The checkpoint to resume from no longer exists: {resume}. "
+                   "Start a new run to train from the beginning.")
+        emit({"type": "training.error", "code": "CHECKPOINT_MISSING", "message": message})
+        store.update(run_id, status="failed", error=message, finished_at=time.time())
+        _release(model)
+        raise ConfigError([message])
     try:
         trainer.train(resume_from_checkpoint=resume)
     except Exception as exc:  # noqa: BLE001
@@ -508,8 +527,7 @@ def run_training(config: TrainingConfig, run_id: str, store: Any, emit: Emit,
         "eval": evaluation, "world_size": dist.world_size, "trial": config.trial, "finished_at": time.time(),
     }
     if dist.is_main:
-        (store.run_dir(run_id) / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str),
-                                                            encoding="utf-8")
+        atomic.atomic_write_text(store.run_dir(run_id) / "manifest.json", json.dumps(manifest, indent=2, default=str))
     del ref_model
     if stopped:
         store.update(run_id, status="stopped", output_path=output,

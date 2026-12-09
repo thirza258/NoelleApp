@@ -54,13 +54,13 @@ def test_local_provider_uses_the_worker(monkeypatch: pytest.MonkeyPatch, tmp_pat
         def __init__(self, *_args, **_kwargs) -> None:
             self.calls: list[tuple[str, dict]] = []
 
-        def stream(self, cmd, payload, timeout=None):  # type: ignore[no-untyped-def]
+        def stream(self, cmd, payload, timeout=None, request_id=None):  # type: ignore[no-untyped-def]
             self.calls.append((str(cmd), payload))
             yield {"event": Event.TOKEN_STREAM, "payload": {"text": "Halo "}}
             yield {"event": Event.TOKEN_STREAM, "payload": {"text": "Noelle"}}
             yield {"event": Event.GENERATION_COMPLETE, "payload": {"text": "Halo Noelle", "metrics": {"tokens_per_second": 42.0}}}
 
-        def call(self, cmd, payload, timeout=None):  # type: ignore[no-untyped-def]
+        def call(self, cmd, payload, timeout=None, request_id=None):  # type: ignore[no-untyped-def]
             self.calls.append((str(cmd), payload))
             if str(cmd) == "EMBED":
                 return {"embeddings": [[0.1] * 768 for _ in payload["inputs"]], "dimension": 768}
