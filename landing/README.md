@@ -5,14 +5,17 @@ hosting — upload this folder as it is.
 
 ```
 landing/
-├── index.html          landing page
+├── index.html          landing page (English)
 ├── config.js           ← paste your SourceForge links here
 ├── styles.css          light (white) and dark (neutral grey) themes, like the app
 ├── main.js             download links, theme toggle, copy buttons, mobile menu
+├── i18n.js             language picker, runtime translations and SEO updates
+├── i18n/               one JSON catalog per language + languages.json metadata
+├── id/ ja/ es/ ru/ zh/ generated translated landing pages (do not edit by hand)
 ├── assets/             icon, favicon, app screenshots (light + dark)
 ├── docs/               generated documentation pages (do not edit by hand)
 ├── docs-src/           documentation sources (Markdown) — edit these
-├── build.py            regenerates docs/, sitemap.xml, robots.txt, 404.html and the footer site map
+├── build.py            regenerates docs/, translated landing pages, sitemap.xml, robots.txt, 404.html and the footer site map
 ├── sitemap.xml, robots.txt, 404.html, CNAME
 ```
 
@@ -31,14 +34,64 @@ window.NOELLE_LINKS = {
 Every Download button on the landing page and in the docs uses these links. SourceForge's
 `/files/latest/download` link picks the right installer for the visitor's operating system.
 
-## 2. Preview
+## 2. Edit the translations
+
+The landing page ships in English, Indonesian, Japanese, Spanish, Russian and Simplified Chinese.
+Every visible string and its SEO metadata live in `landing/i18n/<code>.json`:
+
+| File | Language | URL |
+| --- | --- | --- |
+| `en.json` | English (default) | `/` |
+| `id.json` | Bahasa Indonesia | `/id/` |
+| `ja.json` | 日本語 | `/ja/` |
+| `es.json` | Español | `/es/` |
+| `ru.json` | Русский | `/ru/` |
+| `zh.json` | 简体中文 | `/zh/` |
+
+`landing/i18n/languages.json` holds the language list used by the picker, `hreflang` values,
+Open Graph locales and output paths. Keep the same set of keys in every catalog — `build.py`
+stops with an error if a translation is missing.
+
+Mark text in `index.html` with one of these attributes:
+
+```html
+<h2 data-i18n="features.title">From “which model?” to “it’s running in my app”.</h2>
+<h1 data-i18n-html="hero.titleHtml">Your local <span class="accent">AI model lab</span>.</h1>
+<img alt="..." data-i18n-attr="alt:hero.screenshotAlt">
+<button aria-label="Menu" data-i18n-attr="aria-label:nav.menu;title:nav.menu">
+```
+
+Use `data-i18n` for plain text, `data-i18n-html` when the translation contains markup, and
+`data-i18n-attr` for attributes (`attribute:key`, separated by `;`). SEO strings are the
+`seo.*` keys and are applied to `<title>`, `description`, Open Graph, Twitter and canonical tags.
+
+Then regenerate everything:
+
+```bash
+python3 landing/build.py
+```
+
+This writes `/id/`, `/ja/`, `/es/`, `/ru/` and `/zh/` as complete static pages with translated
+content, `<html lang>`, translated `<title>`/meta tags, canonical URLs, Open Graph locales,
+`hreflang` alternates and entries in `sitemap.xml`. Crawlers get the translations without
+running JavaScript. `i18n.js` also supports `?lang=id` and drives the language picker.
+
+To add another language:
+
+1. Add an object to `landing/i18n/languages.json` (`code`, `path`, `hreflang`, `ogLocale`, `lang`,
+   `dir`, `name`, `nativeName`).
+2. Copy `en.json` to `<code>.json`, translate every value, and keep the same keys.
+3. Add an `<option value="<code>">` to the `[data-language-switch]` select in `index.html`.
+4. Run `python3 landing/build.py`.
+
+## 3. Preview
 
 ```bash
 python3 -m http.server 8000 --directory landing
 # open http://localhost:8000
 ```
 
-## 3. Edit the documentation
+## 4. Edit the documentation
 
 Docs pages are Markdown files in `docs-src/` with a short header:
 
@@ -64,9 +117,9 @@ python3 landing/build.py
 `build.py` rewrites `docs/`, `sitemap.xml`, `robots.txt`, `404.html`, `CNAME` and the site-map footer of
 `index.html` (between the `sitemap:start` / `sitemap:end` markers). It stops with an error if a `docs:` link points to a
 page that doesn't exist. The site address is `BASE_URL` at the top of `build.py`; if it ever changes, update it there
-and in the `<head>` of `index.html` (canonical and `og:` URLs).
+and in the `<head>` of `index.html` (canonical, `hreflang` and `og:` URLs).
 
-## 4. Publish on noelle.nevatal.id
+## 5. Publish on noelle.nevatal.id
 
 The pages use relative links, so any static host works. Two common options:
 

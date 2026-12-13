@@ -8,14 +8,30 @@
   <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://noelle.nevatal.id/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/">
   <link rel="describedby" type="text/markdown" href="/auth.md">
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Overview">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://noelle.nevatal.id/">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="id_ID">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="zh_CN">
   <meta property="og:title" content="Noelle — your local AI model lab">
   <meta property="og:description" content="Find, run, evaluate and serve open AI models on your own computer. Free for macOS, Windows and Linux.">
   <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta property="og:image:alt" content="Noelle's Mission page planning an Indonesian document Q&amp;A assistant.">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Noelle — your local AI model lab">
+  <meta name="twitter:description" content="Find, run, evaluate and serve open AI models on your own computer. Free for macOS, Windows and Linux.">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/noelle.png">
   <link rel="stylesheet" href="styles.css">
@@ -28,6 +44,7 @@
     })();
   </script>
   <script src="config.js"></script>
+  <script src="i18n.js" defer></script>
   <script src="agent.js" defer></script>
   <script src="main.js" defer></script>
 </head>
@@ -59,26 +76,37 @@
 
   <header class="site-header">
     <div class="container nav">
-      <a class="brand" href="#top" aria-label="Noelle home">
+      <a class="brand" href="#top" aria-label="Noelle home" data-i18n-attr="aria-label:nav.home">
         <img src="assets/noelle.png" alt="" width="30" height="30">
         <span>Noelle</span>
       </a>
-      <nav class="nav-links" aria-label="Main">
-        <a href="#features">Features</a>
-        <a href="#how">How it works</a>
-        <a href="docs/">Docs</a>
-        <a href="#developers">Developers</a>
-        <a href="#faq">FAQ</a>
+      <nav class="nav-links" aria-label="Main" data-i18n-attr="aria-label:nav.main">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#how" data-i18n="nav.how">How it works</a>
+        <a href="docs/" data-i18n="nav.docs">Docs</a>
+        <a href="#developers" data-i18n="nav.developers">Developers</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
       <div class="nav-actions">
-        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false">
+        <label class="lang-switch">
+          <span class="visually-hidden" data-i18n="nav.language">Language</span>
+          <select data-language-switch aria-label="Language" data-i18n-attr="aria-label:nav.language">
+            <option value="en">English</option>
+            <option value="id">Bahasa Indonesia</option>
+            <option value="ja">日本語</option>
+            <option value="es">Español</option>
+            <option value="ru">Русский</option>
+            <option value="zh">简体中文</option>
+          </select>
+        </label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
           <svg class="icon"><use href="#i-menu"/></svg></button>
-        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark" data-i18n-attr="aria-label:nav.theme">
           <svg class="icon show-light"><use href="#i-moon"/></svg>
           <svg class="icon show-dark"><use href="#i-sun"/></svg>
         </button>
         <a class="btn btn-primary btn-small" href="#download" data-link="download">
-          <svg class="icon"><use href="#i-download"/></svg><span>Download</span>
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Download</span>
         </a>
       </div>
     </div>
@@ -89,26 +117,27 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">Free &amp; open source · macOS · Windows · Linux</p>
-          <h1>Your local <span class="accent">AI model lab</span>.</h1>
-          <p class="lead">Tell Noelle what you want to build. It finds open models on Hugging Face that fit your
+          <p class="eyebrow" data-i18n="hero.eyebrow">Free &amp; open source · macOS · Windows · Linux</p>
+          <h1 data-i18n-html="hero.titleHtml">Your local <span class="accent">AI model lab</span>.</h1>
+          <p class="lead" data-i18n="hero.lead">Tell Noelle what you want to build. It finds open models on Hugging Face that fit your
             computer, sets them up, tests them on your own tasks and serves them to your apps — all on your machine.</p>
           <div class="cta-row">
             <a class="btn btn-primary btn-large" href="#download" data-link="download">
-              <svg class="icon"><use href="#i-download"/></svg>Download for free
+              <svg class="icon"><use href="#i-download"/></svg><span data-i18n="hero.download">Download for free</span>
             </a>
-            <a class="btn btn-ghost btn-large" href="#features">See what it does</a>
+            <a class="btn btn-ghost btn-large" href="#features" data-i18n="hero.secondary">See what it does</a>
           </div>
-          <p class="fine">No account. No cloud. Your prompts and documents never leave your computer.</p>
+          <p class="fine" data-i18n="hero.fine">No account. No cloud. Your prompts and documents never leave your computer.</p>
         </div>
         <figure class="window hero-shot">
           <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
           <img class="shot" src="assets/screens/mission-light.png" data-light="assets/screens/mission-light.png"
                data-dark="assets/screens/mission-dark.png" width="1440" height="900"
-               alt="Noelle's Mission page planning an Indonesian document Q&amp;A assistant for an RTX 3060: Qwen2.5-7B-Instruct in 4-bit plus the BGE-M3 embedding model.">
+               alt="Noelle's Mission page planning an Indonesian document Q&amp;A assistant for an RTX 3060: Qwen2.5-7B-Instruct in 4-bit plus the BGE-M3 embedding model."
+               data-i18n-attr="alt:hero.screenshotAlt">
         </figure>
       </div>
-      <ul class="stack container" aria-label="Works with">
+      <ul class="stack container" aria-label="Works with" data-i18n-attr="aria-label:hero.stack">
         <li>Hugging Face Hub</li><li>Transformers</li><li>MLX</li><li>llama.cpp</li><li>Diffusers</li>
         <li>Sentence Transformers</li><li>OpenAI-compatible API</li><li>Model Context Protocol</li>
       </ul>
@@ -118,64 +147,64 @@
     <section id="features" class="section">
       <div class="container">
         <header class="section-head">
-          <p class="eyebrow">Everything in one app</p>
-          <h2>From “which model?” to “it’s running in my app”.</h2>
-          <p class="lead">Noelle covers the whole life of a local model: discover, check, install, run, compare,
+          <p class="eyebrow" data-i18n="features.eyebrow">Everything in one app</p>
+          <h2 data-i18n="features.title">From “which model?” to “it’s running in my app”.</h2>
+          <p class="lead" data-i18n="features.lead">Noelle covers the whole life of a local model: discover, check, install, run, compare,
             evaluate, optimise and serve.</p>
         </header>
         <div class="feature-grid">
           <article class="card">
             <svg class="feature-icon"><use href="#i-sparkles"/></svg>
-            <h3>Mission mode</h3>
-            <p>Describe your goal — “an Indonesian legal assistant for my PDFs”. Noelle proposes a stack that fits
+            <h3 data-i18n="features.mission.title">Mission mode</h3>
+            <p data-i18n="features.mission.desc">Describe your goal — “an Indonesian legal assistant for my PDFs”. Noelle proposes a stack that fits
               your hardware and sets it up step by step, asking before every download.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-gauge"/></svg>
-            <h3>Will it run here?</h3>
-            <p>Every model gets a 0–100 score for <em>your</em> machine, with the reasons: memory, runtime,
+            <h3 data-i18n="features.fit.title">Will it run here?</h3>
+            <p data-i18n-html="features.fit.descHtml">Every model gets a 0–100 score for <em>your</em> machine, with the reasons: memory, runtime,
               precision, context length and trust.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-layers"/></svg>
-            <h3>The right build, chosen for you</h3>
-            <p>FP16, 8-bit, 4-bit MLX, NF4, AWQ, GPTQ or GGUF — Noelle shows memory, quality and speed for each and
+            <h3 data-i18n="features.build.title">The right build, chosen for you</h3>
+            <p data-i18n="features.build.desc">FP16, 8-bit, 4-bit MLX, NF4, AWQ, GPTQ or GGUF — Noelle shows memory, quality and speed for each and
               recommends one. One click builds 4-bit versions locally.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-activity"/></svg>
-            <h3>Evaluation Lab</h3>
-            <p>Test several models on built-in or your own datasets — reasoning, JSON, coding, Indonesian Q&amp;A,
+            <h3 data-i18n="features.eval.title">Evaluation Lab</h3>
+            <p data-i18n="features.eval.desc">Test several models on built-in or your own datasets — reasoning, JSON, coding, Indonesian Q&amp;A,
               translation. Every run is saved with the exact model revision and hardware.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-book"/></svg>
-            <h3>Knowledge</h3>
-            <p>Turn PDFs, Word files, Markdown and code into a searchable knowledge base and chat with it — with
+            <h3 data-i18n="features.knowledge.title">Knowledge</h3>
+            <p data-i18n="features.knowledge.desc">Turn PDFs, Word files, Markdown and code into a searchable knowledge base and chat with it — with
               citations. Measure retrieval quality and compare chunk sizes or embedding models.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-play"/></svg>
-            <h3>Playgrounds for every kind of model</h3>
-            <p>Chat, vision Q&amp;A, object detection, speech-to-text from your microphone, text-to-speech, image
+            <h3 data-i18n="features.playground.title">Playgrounds for every kind of model</h3>
+            <p data-i18n="features.playground.desc">Chat, vision Q&amp;A, object detection, speech-to-text from your microphone, text-to-speech, image
               generation with live previews, and embeddings.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-columns"/></svg>
-            <h3>Compare side by side</h3>
-            <p>One prompt, up to four models. See the answers next to time-to-first-token, tokens per second and
+            <h3 data-i18n="features.compare.title">Compare side by side</h3>
+            <p data-i18n="features.compare.desc">One prompt, up to four models. See the answers next to time-to-first-token, tokens per second and
               peak memory — even when the models don’t all fit in memory at once.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-plug"/></svg>
-            <h3>Your models, in your apps</h3>
-            <p>A local OpenAI-compatible API with aliases and automatic model routing, plus an MCP server so coding
+            <h3 data-i18n="features.serve.title">Your models, in your apps</h3>
+            <p data-i18n="features.serve.desc">A local OpenAI-compatible API with aliases and automatic model routing, plus an MCP server so coding
               agents like Claude Code and Cursor can use your local models.</p>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-database"/></svg>
-            <h3>Storage that tidies itself</h3>
-            <p>See which models you haven’t used for months, half-finished downloads and old revisions — and
+            <h3 data-i18n="features.storage.title">Storage that tidies itself</h3>
+            <p data-i18n="features.storage.desc">See which models you haven’t used for months, half-finished downloads and old revisions — and
               reclaim gigabytes in a click.</p>
           </article>
         </div>
@@ -186,66 +215,69 @@
     <section id="how" class="section section-alt">
       <div class="container">
         <header class="section-head">
-          <p class="eyebrow">How it works</p>
-          <h2>Pick with confidence. Prove it with data.</h2>
+          <p class="eyebrow" data-i18n="how.eyebrow">How it works</p>
+          <h2 data-i18n="how.title">Pick with confidence. Prove it with data.</h2>
         </header>
 
         <div class="showcase">
           <div class="showcase-copy">
-            <h3>Know before you download</h3>
-            <p>Browse the Hugging Face catalog by text, vision, audio, image generation or embeddings. Each model
+            <h3 data-i18n="how.discover.title">Know before you download</h3>
+            <p data-i18n="how.discover.desc">Browse the Hugging Face catalog by text, vision, audio, image generation or embeddings. Each model
               shows how well it runs on your computer before you spend gigabytes downloading it.</p>
             <ul class="checks">
-              <li><svg class="icon"><use href="#i-check"/></svg><span><b>Green</b> runs natively, <b>yellow</b> needs a 4-bit build, <b>red</b> won’t fit</span></li>
-              <li><svg class="icon"><use href="#i-check"/></svg><span>Resumable downloads, verified by checksum</span></li>
-              <li><svg class="icon"><use href="#i-check"/></svg><span>Works with Apple Silicon, NVIDIA GPUs and plain CPUs</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n-html="how.discover.check1Html"><b>Green</b> runs natively, <b>yellow</b> needs a 4-bit build, <b>red</b> won’t fit</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.discover.check2">Resumable downloads, verified by checksum</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.discover.check3">Works with Apple Silicon, NVIDIA GPUs and plain CPUs</span></li>
             </ul>
           </div>
           <figure class="window">
             <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
             <img class="shot" loading="lazy" src="assets/screens/discover-light.png"
                  data-light="assets/screens/discover-light.png" data-dark="assets/screens/discover-dark.png"
-                 width="1440" height="900" alt="The Discover page: popular text models, each with a compatibility score badge for this computer.">
+                 width="1440" height="900" alt="The Discover page: popular text models, each with a compatibility score badge for this computer."
+                 data-i18n-attr="alt:how.discover.alt">
           </figure>
         </div>
 
         <div class="showcase reverse">
           <div class="showcase-copy">
-            <h3>See exactly how to run it</h3>
-            <p>The Analysis tab explains the score and lists every way to run the model — what fits, what needs a
+            <h3 data-i18n="how.analysis.title">See exactly how to run it</h3>
+            <p data-i18n="how.analysis.desc">The Analysis tab explains the score and lists every way to run the model — what fits, what needs a
               one-time build, and how fast it should be. Pick a profile (Balanced, Quality, Fast, Low memory, Max
               context) and Noelle selects the build for you.</p>
             <ul class="checks">
-              <li><svg class="icon"><use href="#i-check"/></svg><span>Speed measured on your machine once you’ve run it</span></li>
-              <li><svg class="icon"><use href="#i-check"/></svg><span>Largest context that fits in your memory</span></li>
-              <li><svg class="icon"><use href="#i-check"/></svg><span>Models that run their own Python code are flagged — allow once, or trust a repo or publisher</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check1">Speed measured on your machine once you’ve run it</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check2">Largest context that fits in your memory</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check3">Models that run their own Python code are flagged — allow once, or trust a repo or publisher</span></li>
             </ul>
           </div>
           <figure class="window">
             <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
             <img class="shot" loading="lazy" src="assets/screens/analysis-light.png"
                  data-light="assets/screens/analysis-light.png" data-dark="assets/screens/analysis-dark.png"
-                 width="1440" height="900" alt="The Analysis tab for Qwen2.5-7B-Instruct: score breakdown and a table of run options with memory, quality and speed.">
+                 width="1440" height="900" alt="The Analysis tab for Qwen2.5-7B-Instruct: score breakdown and a table of run options with memory, quality and speed."
+                 data-i18n-attr="alt:how.analysis.alt">
           </figure>
         </div>
 
         <div class="showcase">
           <div class="showcase-copy">
-            <h3>Find the best model for <em>your</em> work</h3>
-            <p>Benchmarks on the internet don’t know your tasks. The Evaluation Lab runs datasets against several
+            <h3 data-i18n-html="how.eval.titleHtml">Find the best model for <em>your</em> work</h3>
+            <p data-i18n="how.eval.desc">Benchmarks on the internet don’t know your tasks. The Evaluation Lab runs datasets against several
               local models and scores every answer on your machine — accuracy, time to first token, tokens per
               second and memory.</p>
             <ul class="checks">
-              <li><svg class="icon"><use href="#i-check"/></svg><span>8 built-in datasets, or bring your own JSONL file</span></li>
-              <li><svg class="icon"><use href="#i-check"/></svg><span>History with model revision, settings and hardware for every run</span></li>
-              <li><svg class="icon"><use href="#i-check"/></svg><span>Run it in CI with <code>noelle eval</code> and fail the build on a regression</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.eval.check1">8 built-in datasets, or bring your own JSONL file</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.eval.check2">History with model revision, settings and hardware for every run</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n-html="how.eval.check3Html">Run it in CI with <code>noelle eval</code> and fail the build on a regression</span></li>
             </ul>
           </div>
           <figure class="window">
             <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
             <img class="shot" loading="lazy" src="assets/screens/evaluate-light.png"
                  data-light="assets/screens/evaluate-light.png" data-dark="assets/screens/evaluate-dark.png"
-                 width="1440" height="900" alt="The Evaluation Lab comparing two models on a sentiment dataset, with accuracy, speed and per-case results.">
+                 width="1440" height="900" alt="The Evaluation Lab comparing two models on a sentiment dataset, with accuracy, speed and per-case results."
+                 data-i18n-attr="alt:how.eval.alt">
           </figure>
         </div>
       </div>
@@ -255,35 +287,35 @@
     <section class="section">
       <div class="container">
         <header class="section-head">
-          <p class="eyebrow">Made for the computer you have</p>
-          <h2>Fast on Apple Silicon. Fast on NVIDIA. Fine on a CPU.</h2>
+          <p class="eyebrow" data-i18n="hw.eyebrow">Made for the computer you have</p>
+          <h2 data-i18n="hw.title">Fast on Apple Silicon. Fast on NVIDIA. Fine on a CPU.</h2>
         </header>
         <div class="hw-grid">
           <article class="card">
             <svg class="feature-icon"><use href="#i-laptop"/></svg>
-            <h3>Apple Silicon</h3>
+            <h3 data-i18n="hw.apple.title">Apple Silicon</h3>
             <ul class="plain">
-              <li>Metal acceleration through PyTorch MPS</li>
-              <li>4-bit MLX builds — the fastest way to run LLMs on a Mac</li>
-              <li>GGUF models with llama.cpp on Metal</li>
+              <li data-i18n="hw.apple.li1">Metal acceleration through PyTorch MPS</li>
+              <li data-i18n="hw.apple.li2">4-bit MLX builds — the fastest way to run LLMs on a Mac</li>
+              <li data-i18n="hw.apple.li3">GGUF models with llama.cpp on Metal</li>
             </ul>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-monitor"/></svg>
-            <h3>NVIDIA GPUs</h3>
+            <h3 data-i18n="hw.nvidia.title">NVIDIA GPUs</h3>
             <ul class="plain">
-              <li>CUDA with FP16 / BF16</li>
-              <li>8-bit and 4-bit NF4 with bitsandbytes</li>
-              <li>AWQ and GPTQ 4-bit builds</li>
+              <li data-i18n="hw.nvidia.li1">CUDA with FP16 / BF16</li>
+              <li data-i18n="hw.nvidia.li2">8-bit and 4-bit NF4 with bitsandbytes</li>
+              <li data-i18n="hw.nvidia.li3">AWQ and GPTQ 4-bit builds</li>
             </ul>
           </article>
           <article class="card">
             <svg class="feature-icon"><use href="#i-cpu"/></svg>
-            <h3>Any CPU</h3>
+            <h3 data-i18n="hw.cpu.title">Any CPU</h3>
             <ul class="plain">
-              <li>GGUF quantized models with llama.cpp</li>
-              <li>Small models run comfortably without a GPU</li>
-              <li>Noelle tells you up front what will be slow</li>
+              <li data-i18n="hw.cpu.li1">GGUF quantized models with llama.cpp</li>
+              <li data-i18n="hw.cpu.li2">Small models run comfortably without a GPU</li>
+              <li data-i18n="hw.cpu.li3">Noelle tells you up front what will be slow</li>
             </ul>
           </article>
         </div>
@@ -294,18 +326,18 @@
     <section id="privacy" class="section section-alt">
       <div class="container privacy">
         <div>
-          <p class="eyebrow">Private by design</p>
-          <h2>Your data stays on your computer.</h2>
-          <p class="lead">Noelle talks to the internet only to browse and download models. Everything you type,
+          <p class="eyebrow" data-i18n="privacy.eyebrow">Private by design</p>
+          <h2 data-i18n="privacy.title">Your data stays on your computer.</h2>
+          <p class="lead" data-i18n="privacy.lead">Noelle talks to the internet only to browse and download models. Everything you type,
             every document you index and every answer is processed locally.</p>
-          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="docs/privacy/">Read the full Privacy Policy &amp; Security Guarantee &rarr;</a></p>
+          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="docs/privacy/" data-i18n="privacy.link">Read the full Privacy Policy &amp; Security Guarantee →</a></p>
         </div>
         <ul class="checks big">
-          <li><svg class="icon"><use href="#i-shield"/></svg><span>Models run in a separate process that works offline and never sees your Hugging Face token</span></li>
-          <li><svg class="icon"><use href="#i-shield"/></svg><span>Your token is kept in the system keychain, never in a file</span></li>
-          <li><svg class="icon"><use href="#i-shield"/></svg><span>The local API listens only on this computer and rejects requests from websites</span></li>
-          <li><svg class="icon"><use href="#i-shield"/></svg><span>Optional downloads, like the llama.cpp tools, always ask first</span></li>
-          <li><svg class="icon"><use href="#i-shield"/></svg><span>No telemetry, no account</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check1">Models run in a separate process that works offline and never sees your Hugging Face token</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check2">Your token is kept in the system keychain, never in a file</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check3">The local API listens only on this computer and rejects requests from websites</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check4">Optional downloads, like the llama.cpp tools, always ask first</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check5">No telemetry, no account</span></li>
         </ul>
       </div>
     </section>
@@ -314,15 +346,15 @@
     <section id="developers" class="section">
       <div class="container">
         <header class="section-head">
-          <p class="eyebrow">For developers</p>
-          <h2>A local AI gateway for everything you build.</h2>
-          <p class="lead">Point any OpenAI client at Noelle, give coding agents your local models over MCP, and keep
+          <p class="eyebrow" data-i18n="dev.eyebrow">For developers</p>
+          <h2 data-i18n="dev.title">A local AI gateway for everything you build.</h2>
+          <p class="lead" data-i18n="dev.lead">Point any OpenAI client at Noelle, give coding agents your local models over MCP, and keep
             model quality in check from CI.</p>
         </header>
         <div class="code-grid">
           <article class="code-card">
-            <div class="code-head"><span>OpenAI-compatible API</span>
-              <button class="copy" type="button" data-copy="code-api" aria-label="Copy the Python example"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+            <div class="code-head"><span data-i18n="dev.apiHead">OpenAI-compatible API</span>
+              <button class="copy" type="button" data-copy="code-api" aria-label="Copy the Python example" data-i18n-attr="aria-label:dev.copyApi"><svg class="icon"><use href="#i-copy"/></svg></button></div>
 <pre id="code-api"><code>from openai import OpenAI
 
 client = OpenAI(base_url="http://127.0.0.1:8765/v1",
@@ -333,8 +365,8 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)</code></pre>
           </article>
           <article class="code-card">
-            <div class="code-head"><span>MCP for coding agents</span>
-              <button class="copy" type="button" data-copy="code-mcp" aria-label="Copy the MCP command"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+            <div class="code-head"><span data-i18n="dev.mcpHead">MCP for coding agents</span>
+              <button class="copy" type="button" data-copy="code-mcp" aria-label="Copy the MCP command" data-i18n-attr="aria-label:dev.copyMcp"><svg class="icon"><use href="#i-copy"/></svg></button></div>
 <pre id="code-mcp"><code># Claude Code
 claude mcp add noelle -- noelle mcp
 
@@ -343,8 +375,8 @@ claude mcp add noelle -- noelle mcp
 # list_knowledge_bases, query_knowledge_base</code></pre>
           </article>
           <article class="code-card">
-            <div class="code-head"><span>Evaluation in CI</span>
-              <button class="copy" type="button" data-copy="code-ci" aria-label="Copy the evaluation command"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+            <div class="code-head"><span data-i18n="dev.ciHead">Evaluation in CI</span>
+              <button class="copy" type="button" data-copy="code-ci" aria-label="Copy the evaluation command" data-i18n-attr="aria-label:dev.copyCi"><svg class="icon"><use href="#i-copy"/></svg></button></div>
 <pre id="code-ci"><code>noelle eval \
   -m HuggingFaceTB/SmolLM2-360M-Instruct \
   -d builtin:instruction-following \
@@ -358,7 +390,7 @@ claude mcp add noelle -- noelle mcp
           <li><code>/v1/audio/transcriptions</code></li><li><code>/v1/images/generations</code></li>
           <li><code>/v1/models</code></li><li><code>/v1/knowledge</code></li>
         </ul>
-        <p class="fine" style="margin-top:18px">Full reference: <a href="docs/api/">Local API</a> ·
+        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">Full reference: <a href="docs/api/">Local API</a> ·
           <a href="docs/mcp/">MCP server</a> · <a href="docs/cli/">Command line</a> ·
           <a href="docs/evaluation/">Evaluation Lab</a></p>
       </div>
@@ -368,33 +400,33 @@ claude mcp add noelle -- noelle mcp
     <section id="download" class="section download">
       <div class="container download-box">
         <img src="assets/noelle.png" alt="" width="72" height="72">
-        <h2>Download Noelle</h2>
-        <p class="lead">Free and open source (MIT). Installers with a step-by-step setup assistant.</p>
+        <h2 data-i18n="download.title">Download Noelle</h2>
+        <p class="lead" data-i18n="download.lead">Free and open source (MIT). Installers with a step-by-step setup assistant.</p>
         <a class="btn btn-primary btn-large" href="https://sourceforge.net/projects/noelleapp/files/latest/download" data-link="download">
-          <svg class="icon"><use href="#i-download"/></svg>Download for free
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="download.button">Download for free</span>
         </a>
-        <p class="fine"><a href="https://sourceforge.net/projects/noelleapp/files/" data-link="files">All installers and older versions</a> · <a href="https://sourceforge.net/projects/noelleapp/" target="_blank" rel="noopener">SourceForge project page</a></p>
+        <p class="fine"><a href="https://sourceforge.net/projects/noelleapp/files/" data-link="files" data-i18n="download.files">All installers and older versions</a> · <a href="https://sourceforge.net/projects/noelleapp/" target="_blank" rel="noopener" data-i18n="download.sourceforge">SourceForge project page</a></p>
         <div class="platforms">
           <div class="platform">
             <svg class="feature-icon"><use href="#i-laptop"/></svg>
-            <h3>macOS</h3>
-            <p>Apple Silicon · macOS 13 or newer</p>
+            <h3 data-i18n="download.macos.title">macOS</h3>
+            <p data-i18n="download.macos.desc">Apple Silicon · macOS 13 or newer</p>
             <code>.pkg</code> <code>.dmg</code>
           </div>
           <div class="platform">
             <svg class="feature-icon"><use href="#i-monitor"/></svg>
-            <h3>Windows</h3>
-            <p>Windows 10 or 11 · 64-bit</p>
+            <h3 data-i18n="download.windows.title">Windows</h3>
+            <p data-i18n="download.windows.desc">Windows 10 or 11 · 64-bit</p>
             <code>-setup.exe</code>
           </div>
           <div class="platform">
             <svg class="feature-icon"><use href="#i-terminal"/></svg>
-            <h3>Linux</h3>
-            <p>Ubuntu / Debian · 64-bit</p>
+            <h3 data-i18n="download.linux.title">Linux</h3>
+            <p data-i18n="download.linux.desc">Ubuntu / Debian · 64-bit</p>
             <code>.deb</code> <code>.tar.gz</code>
           </div>
         </div>
-        <p class="fine">8 GB of memory is enough for small models; 16 GB runs 7-billion-parameter models in 4-bit.
+        <p class="fine" data-i18n="download.fine">8 GB of memory is enough for small models; 16 GB runs 7-billion-parameter models in 4-bit.
           A GPU is optional.</p>
       </div>
     </section>
@@ -402,39 +434,39 @@ claude mcp add noelle -- noelle mcp
     <!-- ───────────────────────────── FAQ ────────────────────────────── -->
     <section id="faq" class="section section-alt">
       <div class="container faq">
-        <h2>Questions</h2>
-        <p class="lead">More answers in the <a href="docs/">documentation</a> and
+        <h2 data-i18n="faq.title">Questions</h2>
+        <p class="lead" data-i18n-html="faq.leadHtml">More answers in the <a href="docs/">documentation</a> and
           <a href="docs/troubleshooting/">troubleshooting guide</a>.</p>
         <details>
-          <summary>Is Noelle really free?</summary>
-          <p>Yes. Noelle is open source under the MIT license. The models you download keep their own licenses,
+          <summary data-i18n="faq.q1">Is Noelle really free?</summary>
+          <p data-i18n="faq.a1">Yes. Noelle is open source under the MIT license. The models you download keep their own licenses,
             which Noelle shows on every model page.</p>
         </details>
         <details>
-          <summary>Do I need an internet connection?</summary>
-          <p>Only to browse Hugging Face and download models. Once a model is on your computer, chatting,
+          <summary data-i18n="faq.q2">Do I need an internet connection?</summary>
+          <p data-i18n="faq.a2">Only to browse Hugging Face and download models. Once a model is on your computer, chatting,
             indexing documents, evaluating and serving all work offline.</p>
         </details>
         <details>
-          <summary>Which models can I run?</summary>
-          <p>Open models from the Hugging Face Hub: chat and coding LLMs, vision-language models, speech
+          <summary data-i18n="faq.q3">Which models can I run?</summary>
+          <p data-i18n="faq.a3">Open models from the Hugging Face Hub: chat and coding LLMs, vision-language models, speech
             recognition and synthesis, image generation and embedding models — in Transformers, MLX, GGUF and
             pre-quantized formats. Noelle checks each one against your hardware before you download it.</p>
         </details>
         <details>
-          <summary>What hardware do I need?</summary>
-          <p>Any recent Mac with Apple Silicon, or a Windows or Linux PC. A GPU makes big models faster but isn’t
+          <summary data-i18n="faq.q4">What hardware do I need?</summary>
+          <p data-i18n="faq.a4">Any recent Mac with Apple Silicon, or a Windows or Linux PC. A GPU makes big models faster but isn’t
             required: Noelle recommends 4-bit builds when memory is tight and tells you when something will only
             run slowly on the CPU.</p>
         </details>
         <details>
-          <summary>Do I need a Hugging Face account?</summary>
-          <p>No. A free Hugging Face token is only needed for gated models (for example some Llama releases). The
+          <summary data-i18n="faq.q5">Do I need a Hugging Face account?</summary>
+          <p data-i18n="faq.a5">No. A free Hugging Face token is only needed for gated models (for example some Llama releases). The
             installer and the setup assistant let you add one; it is stored in your system keychain.</p>
         </details>
         <details>
-          <summary>Can other apps use my local models?</summary>
-          <p>Yes — start the local API server in Noelle and use any OpenAI-compatible client, or connect coding
+          <summary data-i18n="faq.q6">Can other apps use my local models?</summary>
+          <p data-i18n="faq.a6">Yes — start the local API server in Noelle and use any OpenAI-compatible client, or connect coding
             agents through the built-in MCP server. Both run only on your computer.</p>
         </details>
       </div>
@@ -447,20 +479,20 @@ claude mcp add noelle -- noelle mcp
       <div class="footer-grid">
         <div class="footer-about">
           <a class="brand" href="./"><img src="assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
-          <p>Your local AI model lab — find, run, evaluate and serve open models on your own computer.</p>
+          <p data-i18n="footer.about">Your local AI model lab — find, run, evaluate and serve open models on your own computer.</p>
         </div>
-        <div><h4>Product</h4><ul><li><a href="./#features">Features</a></li><li><a href="./#how">How it works</a></li><li><a href="./#privacy">Privacy</a></li><li><a href="./#developers">Developers</a></li><li><a href="./#download">Download</a></li><li><a href="./#faq">FAQ</a></li></ul></div>
-        <div><h4>Documentation</h4><ul><li><a href="docs/">Overview</a></li><li><a href="docs/install/">Install</a></li><li><a href="docs/quickstart/">Quick start</a></li><li><a href="docs/mission/">Mission mode</a></li><li><a href="docs/models/">Models &amp; builds</a></li><li><a href="docs/evaluation/">Evaluation Lab</a></li><li><a href="docs/knowledge/">Knowledge</a></li><li><a href="docs/storage/">Storage</a></li></ul></div>
-        <div><h4>Developers & reference</h4><ul><li><a href="docs/api/">Local API</a></li><li><a href="docs/mcp/">MCP server</a></li><li><a href="docs/cli/">Command line</a></li><li><a href="docs/privacy/">Privacy &amp; security</a></li><li><a href="docs/terms/">Terms of Service</a></li><li><a href="docs/troubleshooting/">Troubleshooting</a></li><li><a href="docs/changelog/">Changelog</a></li></ul></div>
+        <div><h4 data-i18n="footer.product">Product</h4><ul><li><a href="./#features" data-i18n="footer.features">Features</a></li><li><a href="./#how" data-i18n="footer.how">How it works</a></li><li><a href="./#privacy" data-i18n="footer.privacy">Privacy</a></li><li><a href="./#developers" data-i18n="footer.developers">Developers</a></li><li><a href="./#download" data-i18n="footer.download">Download</a></li><li><a href="./#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Documentation</h4><ul><li><a href="docs/" data-i18n="footer.docsOverview">Overview</a></li><li><a href="docs/install/" data-i18n="footer.install">Install</a></li><li><a href="docs/quickstart/" data-i18n="footer.quickstart">Quick start</a></li><li><a href="docs/mission/" data-i18n="footer.mission">Mission mode</a></li><li><a href="docs/models/" data-i18n="footer.models">Models &amp; builds</a></li><li><a href="docs/evaluation/" data-i18n="footer.evaluation">Evaluation Lab</a></li><li><a href="docs/knowledge/" data-i18n="footer.knowledge">Knowledge</a></li><li><a href="docs/storage/" data-i18n="footer.storage">Storage</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Developers & reference</h4><ul><li><a href="docs/api/" data-i18n="footer.api">Local API</a></li><li><a href="docs/mcp/" data-i18n="footer.mcp">MCP server</a></li><li><a href="docs/cli/" data-i18n="footer.cli">Command line</a></li><li><a href="docs/privacy/" data-i18n="footer.privacySecurity">Privacy &amp; security</a></li><li><a href="docs/terms/" data-i18n="footer.terms">Terms of Service</a></li><li><a href="docs/troubleshooting/" data-i18n="footer.troubleshooting">Troubleshooting</a></li><li><a href="docs/changelog/" data-i18n="footer.changelog">Changelog</a></li></ul></div>
       </div>
       <div class="footer-bottom">
-        <span>© <span data-year></span> Noelle · MIT License</span>
-        <span><a href="docs/privacy/">Privacy Policy</a> ·
-          <a href="docs/terms/">Terms of Service</a> ·
-          <a href="docs/changelog/">Changelog</a> ·
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT License</span></span>
+        <span><a href="docs/privacy/" data-i18n="footer.privacyPolicy">Privacy Policy</a> ·
+          <a href="docs/terms/" data-i18n="footer.terms">Terms of Service</a> ·
+          <a href="docs/changelog/" data-i18n="footer.changelog">Changelog</a> ·
           <a href="llms.txt">llms.txt</a> ·
           <a href="auth.md">auth.md</a> ·
-          <a href="./#download" data-link="source">Source code</a> ·
+          <a href="./#download" data-link="source" data-i18n="footer.source">Source code</a> ·
           <a href="sitemap.xml">sitemap.xml</a></span>
       </div>
     </div>

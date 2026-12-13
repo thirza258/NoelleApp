@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Noelle — ローカル AI モデルラボ</title>
+  <meta name="description" content="Noelle は macOS、Windows、Linux 向けの無料デスクトップアプリです。お使いのコンピューターに合うオープン AI モデルを見つけ、ローカルで実行し、自分のタスクでテストして、アプリに提供します。データがマシンの外に出ることはありません。">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://noelle.nevatal.id/ja/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/">
+<link rel="describedby" type="text/markdown" href="/auth.md">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Overview">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://noelle.nevatal.id/ja/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="id_ID">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="ru_RU">
+  <meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:title" content="Noelle — ローカル AI モデルラボ">
+  <meta property="og:description" content="オープン AI モデルを見つけ、実行し、評価して、自分のコンピューターで提供。macOS、Windows、Linux で無料。">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta property="og:image:alt" content="インドネシア語の文書 Q&amp;A アシスタントを計画する Noelle の Mission ページ。">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Noelle — ローカル AI モデルラボ">
+  <meta name="twitter:description" content="オープン AI モデルを見つけ、実行し、評価して、自分のコンピューターで提供。macOS、Windows、Linux で無料。">
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <link rel="apple-touch-icon" href="../assets/noelle.png">
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    // Apply the saved or system theme before first paint (no flash).
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem("noelle-theme"); } catch (e) {}
+      if (theme === "light" || theme === "dark") document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <script src="../config.js"></script>
+  <script src="../i18n.js" defer></script>
+  <script src="../agent.js" defer></script>
+  <script src="../main.js" defer></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="Noelle ホーム" data-i18n-attr="aria-label:nav.home">
+        <img src="../assets/noelle.png" alt="" width="30" height="30">
+        <span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="メイン" data-i18n-attr="aria-label:nav.main">
+        <a href="#features" data-i18n="nav.features">機能</a>
+        <a href="#how" data-i18n="nav.how">仕組み</a>
+        <a href="../docs/" data-i18n="nav.docs">ドキュメント</a>
+        <a href="#developers" data-i18n="nav.developers">開発者</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch">
+          <span class="visually-hidden" data-i18n="nav.language">言語</span>
+          <select data-language-switch aria-label="言語" data-i18n-attr="aria-label:nav.language">
+            <option value="en">English</option>
+            <option value="id">Bahasa Indonesia</option>
+            <option value="ja">日本語</option>
+            <option value="es">Español</option>
+            <option value="ru">Русский</option>
+            <option value="zh">简体中文</option>
+          </select>
+        </label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="メニュー" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="ライトとダークを切り替え" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg>
+          <svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">ダウンロード</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ───────────────────────────── hero ───────────────────────────── -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow" data-i18n="hero.eyebrow">無料＆オープンソース · macOS · Windows · Linux</p>
+          <h1 data-i18n-html="hero.titleHtml">あなたのローカル<span class="accent">AI モデルラボ</span>。</h1>
+          <p class="lead" data-i18n="hero.lead">作りたいものを Noelle に伝えてください。コンピューターに合うオープンモデルを Hugging Face から見つけ、セットアップし、自分のタスクでテストして、アプリに提供します — すべてマシン上で。</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-large" href="#download" data-link="download">
+              <svg class="icon"><use href="#i-download"/></svg><span data-i18n="hero.download">無料でダウンロード</span>
+            </a>
+            <a class="btn btn-ghost btn-large" href="#features" data-i18n="hero.secondary">できることを見る</a>
+          </div>
+          <p class="fine" data-i18n="hero.fine">アカウント不要。クラウド不要。プロンプトやドキュメントがコンピューターの外に出ることはありません。</p>
+        </div>
+        <figure class="window hero-shot">
+          <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img class="shot" src="../assets/screens/mission-light.png" data-light="../assets/screens/mission-light.png"
+               data-dark="../assets/screens/mission-dark.png" width="1440" height="900"
+               alt="RTX 3060 向けにインドネシア語の文書 Q&amp;A アシスタントを計画する Noelle の Mission ページ。Qwen2.5-7B-Instruct の 4-bit 版と BGE-M3 埋め込みモデルを使用。"
+               data-i18n-attr="alt:hero.screenshotAlt">
+        </figure>
+      </div>
+      <ul class="stack container" aria-label="対応技術" data-i18n-attr="aria-label:hero.stack">
+        <li>Hugging Face Hub</li><li>Transformers</li><li>MLX</li><li>llama.cpp</li><li>Diffusers</li>
+        <li>Sentence Transformers</li><li>OpenAI-compatible API</li><li>Model Context Protocol</li>
+      </ul>
+    </section>
+
+    <!-- ─────────────────────────── features ─────────────────────────── -->
+    <section id="features" class="section">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="features.eyebrow">すべてを 1 つのアプリで</p>
+          <h2 data-i18n="features.title">「どのモデル？」から「アプリで動いている」まで。</h2>
+          <p class="lead" data-i18n="features.lead">Noelle はローカルモデルのライフサイクル全体をカバーします。発見、確認、インストール、実行、比較、評価、最適化、提供まで。</p>
+        </header>
+        <div class="feature-grid">
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-sparkles"/></svg>
+            <h3 data-i18n="features.mission.title">Mission モード</h3>
+            <p data-i18n="features.mission.desc">目的を説明してください — 「PDF 用のインドネシア語法務アシスタント」。Noelle はハードウェアに合うスタックを提案し、ダウンロードのたびに確認しながら段階的にセットアップします。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-gauge"/></svg>
+            <h3 data-i18n="features.fit.title">ここで動く？</h3>
+            <p data-i18n-html="features.fit.descHtml">すべてのモデルが<em>あなたの</em>マシン向けに 0〜100 のスコアを獲得します。理由はメモリ、ランタイム、精度、コンテキスト長、信頼性です。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-layers"/></svg>
+            <h3 data-i18n="features.build.title">あなたに合ったビルドを自動選択</h3>
+            <p data-i18n="features.build.desc">FP16、8-bit、4-bit MLX、NF4、AWQ、GPTQ、GGUF — Noelle はそれぞれのメモリ、品質、速度を示して 1 つを推奨します。ワンクリックで 4-bit 版をローカルに構築できます。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-activity"/></svg>
+            <h3 data-i18n="features.eval.title">評価ラボ</h3>
+            <p data-i18n="features.eval.desc">組み込みまたは独自のデータセットで複数のモデルをテスト — 推論、JSON、コーディング、インドネシア語 Q&amp;A、翻訳。すべての実行は正確なモデルリビジョンとハードウェアとともに保存されます。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-book"/></svg>
+            <h3 data-i18n="features.knowledge.title">ナレッジ</h3>
+            <p data-i18n="features.knowledge.desc">PDF、Word ファイル、Markdown、コードを検索可能なナレッジベースに変換してチャット — 引用付き。検索品質を測定し、チャンクサイズや埋め込みモデルを比較できます。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-play"/></svg>
+            <h3 data-i18n="features.playground.title">あらゆるモデル向けプレイグラウンド</h3>
+            <p data-i18n="features.playground.desc">チャット、画像 Q&amp;A、物体検出、マイクからの音声認識、音声合成、ライブプレビュー付き画像生成、埋め込み。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-columns"/></svg>
+            <h3 data-i18n="features.compare.title">並べて比較</h3>
+            <p data-i18n="features.compare.desc">1 つのプロンプトを最大 4 つのモデルで。回答の横に、最初のトークンまでの時間、1 秒あたりのトークン数、ピークメモリを表示 — すべてのモデルが同時にメモリに収まらない場合でも。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-plug"/></svg>
+            <h3 data-i18n="features.serve.title">あなたのモデルを、あなたのアプリで</h3>
+            <p data-i18n="features.serve.desc">エイリアスと自動モデルルーティングを備えた OpenAI 互換のローカル API と、Claude Code や Cursor などのコーディングエージェントがローカルモデルを使える MCP サーバー。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-database"/></svg>
+            <h3 data-i18n="features.storage.title">自動で整理されるストレージ</h3>
+            <p data-i18n="features.storage.desc">何か月も使っていないモデル、途中のダウンロード、古いリビジョンを確認 — ワンクリックでギガバイトを取り戻せます。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── showcase ─────────────────────────── -->
+    <section id="how" class="section section-alt">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="how.eyebrow">仕組み</p>
+          <h2 data-i18n="how.title">自信を持って選び、データで証明する。</h2>
+        </header>
+
+        <div class="showcase">
+          <div class="showcase-copy">
+            <h3 data-i18n="how.discover.title">ダウンロード前に確認</h3>
+            <p data-i18n="how.discover.desc">テキスト、ビジョン、オーディオ、画像生成、埋め込みで Hugging Face カタログを閲覧。各モデルは、ギガバイトを費やしてダウンロードする前に、あなたのコンピューターでの動作具合を示します。</p>
+            <ul class="checks">
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n-html="how.discover.check1Html"><b>緑</b>はネイティブで動作、<b>黄</b>は 4-bit ビルドが必要、<b>赤</b>は収まらない</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.discover.check2">レジューム可能なダウンロード、チェックサムで検証</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.discover.check3">Apple Silicon、NVIDIA GPU、通常の CPU に対応</span></li>
+            </ul>
+          </div>
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img class="shot" loading="lazy" src="../assets/screens/discover-light.png"
+                 data-light="../assets/screens/discover-light.png" data-dark="../assets/screens/discover-dark.png"
+                 width="1440" height="900" alt="Discover ページ：人気のテキストモデルと、このコンピューター向けの互換性スコアバッジ。"
+                 data-i18n-attr="alt:how.discover.alt">
+          </figure>
+        </div>
+
+        <div class="showcase reverse">
+          <div class="showcase-copy">
+            <h3 data-i18n="how.analysis.title">実行方法を正確に確認</h3>
+            <p data-i18n="how.analysis.desc">Analysis タブではスコアを説明し、モデルを実行するすべての方法を一覧表示します — 何が収まるか、何に一度限りのビルドが必要か、どれくらい速いか。プロファイル（バランス、品質、速度、低メモリ、最大コンテキスト）を選ぶと、Noelle がビルドを選択します。</p>
+            <ul class="checks">
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check1">実行後にあなたのマシンで測定された速度</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check2">メモリに収まる最大のコンテキスト</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check3">独自の Python コードを実行するモデルにはフラグが付きます — 一度だけ許可するか、リポジトリや発行元を信頼します</span></li>
+            </ul>
+          </div>
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img class="shot" loading="lazy" src="../assets/screens/analysis-light.png"
+                 data-light="../assets/screens/analysis-light.png" data-dark="../assets/screens/analysis-dark.png"
+                 width="1440" height="900" alt="Qwen2.5-7B-Instruct の Analysis タブ：スコアの内訳と、メモリ、品質、速度を含む実行オプションの表。"
+                 data-i18n-attr="alt:how.analysis.alt">
+          </figure>
+        </div>
+
+        <div class="showcase">
+          <div class="showcase-copy">
+            <h3 data-i18n-html="how.eval.titleHtml"><em>あなたの</em>仕事に最適なモデルを見つける</h3>
+            <p data-i18n="how.eval.desc">インターネット上のベンチマークはあなたのタスクを知りません。評価ラボはデータセットを複数のローカルモデルで実行し、すべての回答をあなたのマシンで採点します — 精度、最初のトークンまでの時間、1 秒あたりのトークン数、メモリ。</p>
+            <ul class="checks">
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.eval.check1">8 つの組み込みデータセット、または独自の JSONL ファイルを使用</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.eval.check2">すべての実行についてモデルリビジョン、設定、ハードウェアを含む履歴</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n-html="how.eval.check3Html">CI で <code>noelle eval</code> を実行し、リグレッションでビルドを失敗させる</span></li>
+            </ul>
+          </div>
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img class="shot" loading="lazy" src="../assets/screens/evaluate-light.png"
+                 data-light="../assets/screens/evaluate-light.png" data-dark="../assets/screens/evaluate-dark.png"
+                 width="1440" height="900" alt="感情データセットで 2 つのモデルを比較する評価ラボ。精度、速度、ケースごとの結果を表示。"
+                 data-i18n-attr="alt:how.eval.alt">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── hardware ─────────────────────────── -->
+    <section class="section">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="hw.eyebrow">お手持ちのコンピューターのために</p>
+          <h2 data-i18n="hw.title">Apple Silicon で高速。NVIDIA で高速。CPU でも快適。</h2>
+        </header>
+        <div class="hw-grid">
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-laptop"/></svg>
+            <h3 data-i18n="hw.apple.title">Apple Silicon</h3>
+            <ul class="plain">
+              <li data-i18n="hw.apple.li1">PyTorch MPS による Metal アクセラレーション</li>
+              <li data-i18n="hw.apple.li2">4-bit MLX ビルド — Mac で LLM を動かす最速の方法</li>
+              <li data-i18n="hw.apple.li3">Metal 上の llama.cpp による GGUF モデル</li>
+            </ul>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-monitor"/></svg>
+            <h3 data-i18n="hw.nvidia.title">NVIDIA GPU</h3>
+            <ul class="plain">
+              <li data-i18n="hw.nvidia.li1">FP16 / BF16 の CUDA</li>
+              <li data-i18n="hw.nvidia.li2">bitsandbytes による 8-bit および 4-bit NF4</li>
+              <li data-i18n="hw.nvidia.li3">AWQ および GPTQ の 4-bit ビルド</li>
+            </ul>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-cpu"/></svg>
+            <h3 data-i18n="hw.cpu.title">任意の CPU</h3>
+            <ul class="plain">
+              <li data-i18n="hw.cpu.li1">llama.cpp による GGUF 量子化モデル</li>
+              <li data-i18n="hw.cpu.li2">小規模モデルは GPU なしでも快適に動作</li>
+              <li data-i18n="hw.cpu.li3">Noelle が遅くなる点を事前に知らせます</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── privacy ──────────────────────────── -->
+    <section id="privacy" class="section section-alt">
+      <div class="container privacy">
+        <div>
+          <p class="eyebrow" data-i18n="privacy.eyebrow">設計からプライベート</p>
+          <h2 data-i18n="privacy.title">データはあなたのコンピューターに残ります。</h2>
+          <p class="lead" data-i18n="privacy.lead">Noelle がインターネットに接続するのは、モデルの閲覧とダウンロードのみです。入力した内容、インデックスした文書、すべての回答はローカルで処理されます。</p>
+          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="../docs/privacy/" data-i18n="privacy.link">プライバシーポリシーとセキュリティ保証の全文を読む →</a></p>
+        </div>
+        <ul class="checks big">
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check1">モデルはオフラインで動作する別プロセスで実行され、Hugging Face トークンを見ることはありません</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check2">トークンはシステムキーチェーンに保存され、ファイルには保存されません</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check3">ローカル API はこのコンピューター上でのみ待ち受け、Web サイトからのリクエストを拒否します</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check4">llama.cpp ツールなどのオプションのダウンロードは、必ず最初に確認します</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check5">テレメトリなし、アカウントなし</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ────────────────────────── developers ────────────────────────── -->
+    <section id="developers" class="section">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="dev.eyebrow">開発者向け</p>
+          <h2 data-i18n="dev.title">作るものすべてのためのローカル AI ゲートウェイ。</h2>
+          <p class="lead" data-i18n="dev.lead">任意の OpenAI クライアントを Noelle に向け、MCP 経由でコーディングエージェントにローカルモデルを渡し、CI からモデル品質を監視できます。</p>
+        </header>
+        <div class="code-grid">
+          <article class="code-card">
+            <div class="code-head"><span data-i18n="dev.apiHead">OpenAI 互換 API</span>
+              <button class="copy" type="button" data-copy="code-api" aria-label="Python の例をコピー" data-i18n-attr="aria-label:dev.copyApi"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+<pre id="code-api"><code>from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8765/v1",
+                api_key="not-needed")
+reply = client.chat.completions.create(
+    model="auto",  # or an alias such as noelle-code
+    messages=[{"role": "user", "content": "Hi!"}])
+print(reply.choices[0].message.content)</code></pre>
+          </article>
+          <article class="code-card">
+            <div class="code-head"><span data-i18n="dev.mcpHead">コーディングエージェント向け MCP</span>
+              <button class="copy" type="button" data-copy="code-mcp" aria-label="MCP コマンドをコピー" data-i18n-attr="aria-label:dev.copyMcp"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+<pre id="code-mcp"><code># Claude Code
+claude mcp add noelle -- noelle mcp
+
+# tools: hardware_info, list_local_models,
+# search_models, inspect_model, chat, embed,
+# list_knowledge_bases, query_knowledge_base</code></pre>
+          </article>
+          <article class="code-card">
+            <div class="code-head"><span data-i18n="dev.ciHead">CI での評価</span>
+              <button class="copy" type="button" data-copy="code-ci" aria-label="評価コマンドをコピー" data-i18n-attr="aria-label:dev.copyCi"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+<pre id="code-ci"><code>noelle eval \
+  -m HuggingFaceTB/SmolLM2-360M-Instruct \
+  -d builtin:instruction-following \
+  -t "accuracy&gt;=0.7" -t "tok_s&gt;=20" \
+  --baseline last-week.json
+# exit code 1 when a check fails</code></pre>
+          </article>
+        </div>
+        <ul class="endpoints">
+          <li><code>/v1/chat/completions</code></li><li><code>/v1/embeddings</code></li>
+          <li><code>/v1/audio/transcriptions</code></li><li><code>/v1/images/generations</code></li>
+          <li><code>/v1/models</code></li><li><code>/v1/knowledge</code></li>
+        </ul>
+        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">完全なリファレンス：<a href="../docs/api/">ローカル API</a> · <a href="../docs/mcp/">MCP サーバー</a> · <a href="../docs/cli/">コマンドライン</a> · <a href="../docs/evaluation/">評価ラボ</a></p>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── download ─────────────────────────── -->
+    <section id="download" class="section download">
+      <div class="container download-box">
+        <img src="../assets/noelle.png" alt="" width="72" height="72">
+        <h2 data-i18n="download.title">Noelle をダウンロード</h2>
+        <p class="lead" data-i18n="download.lead">無料のオープンソース（MIT）。ステップバイステップのセットアップアシスタント付きインストーラー。</p>
+        <a class="btn btn-primary btn-large" href="https://sourceforge.net/projects/noelleapp/files/latest/download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="download.button">無料でダウンロード</span>
+        </a>
+        <p class="fine"><a href="https://sourceforge.net/projects/noelleapp/files/" data-link="files" data-i18n="download.files">すべてのインストーラーと過去のバージョン</a> · <a href="https://sourceforge.net/projects/noelleapp/" target="_blank" rel="noopener" data-i18n="download.sourceforge">SourceForge プロジェクトページ</a></p>
+        <div class="platforms">
+          <div class="platform">
+            <svg class="feature-icon"><use href="#i-laptop"/></svg>
+            <h3 data-i18n="download.macos.title">macOS</h3>
+            <p data-i18n="download.macos.desc">Apple Silicon · macOS 13 以降</p>
+            <code>.pkg</code> <code>.dmg</code>
+          </div>
+          <div class="platform">
+            <svg class="feature-icon"><use href="#i-monitor"/></svg>
+            <h3 data-i18n="download.windows.title">Windows</h3>
+            <p data-i18n="download.windows.desc">Windows 10 または 11 · 64-bit</p>
+            <code>-setup.exe</code>
+          </div>
+          <div class="platform">
+            <svg class="feature-icon"><use href="#i-terminal"/></svg>
+            <h3 data-i18n="download.linux.title">Linux</h3>
+            <p data-i18n="download.linux.desc">Ubuntu / Debian · 64-bit</p>
+            <code>.deb</code> <code>.tar.gz</code>
+          </div>
+        </div>
+        <p class="fine" data-i18n="download.fine">小規模モデルなら 8 GB のメモリで十分です。16 GB あれば 70 億パラメータのモデルを 4-bit で実行できます。GPU はオプションです。</p>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────── FAQ ────────────────────────────── -->
+    <section id="faq" class="section section-alt">
+      <div class="container faq">
+        <h2 data-i18n="faq.title">よくある質問</h2>
+        <p class="lead" data-i18n-html="faq.leadHtml">さらに詳しくは<a href="../docs/">ドキュメント</a>と<a href="../docs/troubleshooting/">トラブルシューティングガイド</a>をご覧ください。</p>
+        <details>
+          <summary data-i18n="faq.q1">Noelle は本当に無料ですか？</summary>
+          <p data-i18n="faq.a1">はい。Noelle は MIT ライセンスのオープンソースです。ダウンロードするモデルはそれぞれ独自のライセンスを保持しており、Noelle はすべてのモデルページにそれを表示します。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q2">インターネット接続は必要ですか？</summary>
+          <p data-i18n="faq.a2">Hugging Face の閲覧とモデルのダウンロードにのみ必要です。モデルがコンピューター上にあれば、チャット、文書のインデックス作成、評価、提供はすべてオフラインで動作します。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q3">どのモデルを実行できますか？</summary>
+          <p data-i18n="faq.a3">Hugging Face Hub のオープンモデル：チャットおよびコーディング LLM、視覚言語モデル、音声認識と音声合成、画像生成、埋め込みモデル — Transformers、MLX、GGUF、事前量子化形式に対応。Noelle はダウンロード前に各モデルをハードウェアと照合します。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q4">必要なハードウェアは？</summary>
+          <p data-i18n="faq.a4">Apple Silicon 搭載の最近の Mac、または Windows / Linux PC。GPU があると大規模モデルが速くなりますが必須ではありません。メモリが不足している場合は Noelle が 4-bit ビルドを推奨し、CPU では遅くなるだけのケースも事前に知らせます。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q5">Hugging Face アカウントは必要ですか？</summary>
+          <p data-i18n="faq.a5">いいえ。無料の Hugging Face トークンが必要なのはゲート付きモデル（一部の Llama リリースなど）のみです。インストーラーとセットアップアシスタントから追加でき、システムキーチェーンに保存されます。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q6">他のアプリからローカルモデルを使えますか？</summary>
+          <p data-i18n="faq.a6">はい — Noelle でローカル API サーバーを起動し、OpenAI 互換の任意のクライアントを使うか、組み込みの MCP サーバー経由でコーディングエージェントを接続します。どちらもあなたのコンピューター上でのみ動作します。</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- sitemap:start -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="./"><img src="../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">あなたのローカル AI モデルラボ — オープンモデルを見つけ、実行し、評価して、自分のコンピューターで提供します。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">製品</h4><ul><li><a href="./#features" data-i18n="footer.features">機能</a></li><li><a href="./#how" data-i18n="footer.how">仕組み</a></li><li><a href="./#privacy" data-i18n="footer.privacy">プライバシー</a></li><li><a href="./#developers" data-i18n="footer.developers">開発者</a></li><li><a href="./#download" data-i18n="footer.download">ダウンロード</a></li><li><a href="./#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">ドキュメント</h4><ul><li><a href="../docs/" data-i18n="footer.docsOverview">概要</a></li><li><a href="../docs/install/" data-i18n="footer.install">インストール</a></li><li><a href="../docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a></li><li><a href="../docs/mission/" data-i18n="footer.mission">Mission モード</a></li><li><a href="../docs/models/" data-i18n="footer.models">モデルとビルド</a></li><li><a href="../docs/evaluation/" data-i18n="footer.evaluation">評価ラボ</a></li><li><a href="../docs/knowledge/" data-i18n="footer.knowledge">ナレッジ</a></li><li><a href="../docs/storage/" data-i18n="footer.storage">ストレージ</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">開発者とリファレンス</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">ローカル API</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">MCP サーバー</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">コマンドライン</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">プライバシーとセキュリティ</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">利用規約</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">トラブルシューティング</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">変更履歴</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT ライセンス</span></span>
+        <span><a href="../docs/privacy/" data-i18n="footer.privacyPolicy">プライバシーポリシー</a> ·
+          <a href="../docs/terms/" data-i18n="footer.terms">利用規約</a> ·
+          <a href="../docs/changelog/" data-i18n="footer.changelog">変更履歴</a> ·
+          <a href="../llms.txt">llms.txt</a> ·
+          <a href="../auth.md">auth.md</a> ·
+          <a href="./#download" data-link="source" data-i18n="footer.source">ソースコード</a> ·
+          <a href="../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+  <!-- sitemap:end -->
+  <script id="webmcp-tools">
+  (function () {
+    const tools = [
+      {
+        name: "get_noelle_info",
+        description: "Get the site name, description, capabilities, and download links for Noelle local AI model lab.",
+        inputSchema: { type: "object", properties: {} },
+        execute: async function () {
+          if (window.NoelleAgent && typeof window.NoelleAgent.getInfo === "function") {
+            return window.NoelleAgent.getInfo();
+          }
+          const res = await fetch("/.well-known/agent-card.json");
+          return await res.json();
+        }
+      },
+      {
+        name: "get_hardware_advisor",
+        description: "Get model fit recommendations and quantization advice based on available VRAM in GB.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            vramGB: { type: "number", description: "Available VRAM in gigabytes (e.g. 8, 16, 24)" }
+          }
+        },
+        execute: async function (args) {
+          if (window.NoelleAgent && typeof window.NoelleAgent.getHardwareAdvisor === "function") {
+            return window.NoelleAgent.getHardwareAdvisor(args && args.vramGB);
+          }
+          return { error: "Agent module loading..." };
+        }
+      },
+      {
+        name: "get_mcp_config",
+        description: "Get configuration snippet for Claude Code, Cursor, or Claude Desktop to connect to Noelle MCP.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            client: { type: "string", description: "Target client: claudeCode, cursor, or claudeDesktop" }
+          }
+        },
+        execute: async function (args) {
+          if (window.NoelleAgent && typeof window.NoelleAgent.getMcpConfig === "function") {
+            return window.NoelleAgent.getMcpConfig(args && args.client);
+          }
+          return { error: "Agent module loading..." };
+        }
+      }
+    ];
+    const mc = (typeof navigator !== "undefined" && navigator.modelContext) ||
+      (typeof document !== "undefined" && document.modelContext);
+    if (!mc) return;
+    if (typeof mc.provideContext === "function") {
+      try { mc.provideContext({ tools: tools }); } catch (e) {}
+    }
+    if (typeof mc.registerTool === "function") {
+      tools.forEach(function (tool) {
+        try { mc.registerTool(tool); } catch (e) {}
+      });
+    }
+  })();
+  </script>
+</body>
+</html>

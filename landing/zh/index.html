@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Noelle — 你的本地 AI 模型实验室</title>
+  <meta name="description" content="Noelle 是一款适用于 macOS、Windows 和 Linux 的免费桌面应用。它能找到适合你电脑的开源 AI 模型，在本地运行，用你自己的任务进行测试，并将模型提供给应用使用。所有数据都不会离开你的电脑。">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://noelle.nevatal.id/zh/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/">
+<link rel="describedby" type="text/markdown" href="/auth.md">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Overview">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://noelle.nevatal.id/zh/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:locale:alternate" content="id_ID">
+  <meta property="og:locale:alternate" content="ja_JP">
+  <meta property="og:locale:alternate" content="es_ES">
+  <meta property="og:locale:alternate" content="ru_RU">
+<meta property="og:title" content="Noelle — 你的本地 AI 模型实验室">
+  <meta property="og:description" content="在你自己的电脑上发现、运行、评估并提供开源 AI 模型。macOS、Windows 和 Linux 免费使用。">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta property="og:image:alt" content="Noelle 的 Mission 页面正在规划一个印尼语文档问答助手。">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Noelle — 你的本地 AI 模型实验室">
+  <meta name="twitter:description" content="在你自己的电脑上发现、运行、评估并提供开源 AI 模型。macOS、Windows 和 Linux 免费使用。">
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <link rel="apple-touch-icon" href="../assets/noelle.png">
+  <link rel="stylesheet" href="../styles.css">
+  <script>
+    // Apply the saved or system theme before first paint (no flash).
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem("noelle-theme"); } catch (e) {}
+      if (theme === "light" || theme === "dark") document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <script src="../config.js"></script>
+  <script src="../i18n.js" defer></script>
+  <script src="../agent.js" defer></script>
+  <script src="../main.js" defer></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="#top" aria-label="Noelle 首页" data-i18n-attr="aria-label:nav.home">
+        <img src="../assets/noelle.png" alt="" width="30" height="30">
+        <span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航" data-i18n-attr="aria-label:nav.main">
+        <a href="#features" data-i18n="nav.features">功能</a>
+        <a href="#how" data-i18n="nav.how">工作原理</a>
+        <a href="../docs/" data-i18n="nav.docs">文档</a>
+        <a href="#developers" data-i18n="nav.developers">开发者</a>
+        <a href="#faq" data-i18n="nav.faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch">
+          <span class="visually-hidden" data-i18n="nav.language">语言</span>
+          <select data-language-switch aria-label="语言" data-i18n-attr="aria-label:nav.language">
+            <option value="en">English</option>
+            <option value="id">Bahasa Indonesia</option>
+            <option value="ja">日本語</option>
+            <option value="es">Español</option>
+            <option value="ru">Русский</option>
+            <option value="zh">简体中文</option>
+          </select>
+        </label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="菜单" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="切换浅色和深色" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg>
+          <svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">下载</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ───────────────────────────── hero ───────────────────────────── -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow" data-i18n="hero.eyebrow">免费开源 · macOS · Windows · Linux</p>
+          <h1 data-i18n-html="hero.titleHtml">你的本地 <span class="accent">AI 模型实验室</span>。</h1>
+          <p class="lead" data-i18n="hero.lead">告诉 Noelle 你想构建什么。它会在 Hugging Face 上找到适合你电脑的开源模型，完成设置，用你自己的任务进行测试，并将模型提供给应用使用——全部在你的电脑上完成。</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-large" href="#download" data-link="download">
+              <svg class="icon"><use href="#i-download"/></svg><span data-i18n="hero.download">免费下载</span>
+            </a>
+            <a class="btn btn-ghost btn-large" href="#features" data-i18n="hero.secondary">看看它能做什么</a>
+          </div>
+          <p class="fine" data-i18n="hero.fine">无需账号。无需云端。你的提示词和文档永远不会离开你的电脑。</p>
+        </div>
+        <figure class="window hero-shot">
+          <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <img class="shot" src="../assets/screens/mission-light.png" data-light="../assets/screens/mission-light.png"
+               data-dark="../assets/screens/mission-dark.png" width="1440" height="900"
+               alt="Noelle 的 Mission 页面正在为 RTX 3060 规划一个印尼语文档问答助手：4-bit 的 Qwen2.5-7B-Instruct 以及 BGE-M3 嵌入模型。"
+               data-i18n-attr="alt:hero.screenshotAlt">
+        </figure>
+      </div>
+      <ul class="stack container" aria-label="兼容" data-i18n-attr="aria-label:hero.stack">
+        <li>Hugging Face Hub</li><li>Transformers</li><li>MLX</li><li>llama.cpp</li><li>Diffusers</li>
+        <li>Sentence Transformers</li><li>OpenAI-compatible API</li><li>Model Context Protocol</li>
+      </ul>
+    </section>
+
+    <!-- ─────────────────────────── features ─────────────────────────── -->
+    <section id="features" class="section">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="features.eyebrow">一个应用，应有尽有</p>
+          <h2 data-i18n="features.title">从“用哪个模型？”到“它已经在我的应用里运行了”。</h2>
+          <p class="lead" data-i18n="features.lead">Noelle 覆盖本地模型的完整生命周期：发现、检查、安装、运行、比较、评估、优化和提供。</p>
+        </header>
+        <div class="feature-grid">
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-sparkles"/></svg>
+            <h3 data-i18n="features.mission.title">Mission 模式</h3>
+            <p data-i18n="features.mission.desc">描述你的目标——“一个处理我的 PDF 的印尼语法律助手”。Noelle 会推荐适合你硬件的技术栈，并逐步完成设置，每次下载前都会询问。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-gauge"/></svg>
+            <h3 data-i18n="features.fit.title">它能在这里运行吗？</h3>
+            <p data-i18n-html="features.fit.descHtml">每个模型都会针对<em>你的</em>电脑获得 0–100 的评分，并附带原因：内存、运行时、精度、上下文长度和可信度。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-layers"/></svg>
+            <h3 data-i18n="features.build.title">为你选择合适的构建</h3>
+            <p data-i18n="features.build.desc">FP16、8-bit、4-bit MLX、NF4、AWQ、GPTQ 或 GGUF——Noelle 会显示每种构建的内存、质量和速度，并推荐其中一种。一键即可在本地构建 4-bit 版本。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-activity"/></svg>
+            <h3 data-i18n="features.eval.title">评估实验室</h3>
+            <p data-i18n="features.eval.desc">用内置或你自己的数据集测试多个模型——推理、JSON、编程、印尼语问答、翻译。每次运行都会保存准确的模型版本和硬件信息。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-book"/></svg>
+            <h3 data-i18n="features.knowledge.title">知识库</h3>
+            <p data-i18n="features.knowledge.desc">将 PDF、Word 文件、Markdown 和代码转换为可搜索的知识库并与之对话——附带引用。衡量检索质量，比较分块大小或嵌入模型。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-play"/></svg>
+            <h3 data-i18n="features.playground.title">适用于各种模型的 Playground</h3>
+            <p data-i18n="features.playground.desc">聊天、视觉问答、物体检测、麦克风语音转文字、文字转语音、带实时预览的图像生成，以及嵌入。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-columns"/></svg>
+            <h3 data-i18n="features.compare.title">并排比较</h3>
+            <p data-i18n="features.compare.desc">一个提示词，最多四个模型。在答案旁查看首 token 时间、每秒 token 数和峰值内存——即使模型无法同时全部装入内存。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-plug"/></svg>
+            <h3 data-i18n="features.serve.title">你的模型，用在你的应用里</h3>
+            <p data-i18n="features.serve.desc">兼容 OpenAI 的本地 API，支持别名和自动模型路由，还有 MCP 服务器，让 Claude Code 和 Cursor 等编程代理可以使用你的本地模型。</p>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-database"/></svg>
+            <h3 data-i18n="features.storage.title">自动整理的存储</h3>
+            <p data-i18n="features.storage.desc">查看哪些模型几个月没用过、哪些下载未完成、哪些版本已过时——一键回收数 GB 空间。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── showcase ─────────────────────────── -->
+    <section id="how" class="section section-alt">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="how.eyebrow">工作原理</p>
+          <h2 data-i18n="how.title">自信选择。用数据证明。</h2>
+        </header>
+
+        <div class="showcase">
+          <div class="showcase-copy">
+            <h3 data-i18n="how.discover.title">下载前先了解</h3>
+            <p data-i18n="how.discover.desc">按文本、视觉、音频、图像生成或嵌入浏览 Hugging Face 目录。在花费数 GB 下载之前，每个模型都会显示它在你的电脑上的运行效果。</p>
+            <ul class="checks">
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n-html="how.discover.check1Html"><b>绿色</b>可原生运行，<b>黄色</b>需要 4-bit 构建，<b>红色</b>无法容纳</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.discover.check2">可断点续传的下载，并通过校验和验证</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.discover.check3">兼容 Apple Silicon、NVIDIA GPU 和普通 CPU</span></li>
+            </ul>
+          </div>
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img class="shot" loading="lazy" src="../assets/screens/discover-light.png"
+                 data-light="../assets/screens/discover-light.png" data-dark="../assets/screens/discover-dark.png"
+                 width="1440" height="900" alt="Discover 页面：热门文本模型，每个都带有针对此电脑的兼容性评分徽章。"
+                 data-i18n-attr="alt:how.discover.alt">
+          </figure>
+        </div>
+
+        <div class="showcase reverse">
+          <div class="showcase-copy">
+            <h3 data-i18n="how.analysis.title">准确了解如何运行</h3>
+            <p data-i18n="how.analysis.desc">Analysis 标签页解释评分并列出运行模型的每种方式——什么能容纳、什么需要一次性构建，以及速度如何。选择配置文件（均衡、质量、速度、低内存、最大上下文），Noelle 会为你选择构建。</p>
+            <ul class="checks">
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check1">运行后在你的电脑上测量速度</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check2">内存能容纳的最大上下文</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.analysis.check3">运行自身 Python 代码的模型会被标记——允许一次，或信任某个仓库或发布者</span></li>
+            </ul>
+          </div>
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img class="shot" loading="lazy" src="../assets/screens/analysis-light.png"
+                 data-light="../assets/screens/analysis-light.png" data-dark="../assets/screens/analysis-dark.png"
+                 width="1440" height="900" alt="Qwen2.5-7B-Instruct 的 Analysis 标签页：评分明细以及包含内存、质量和速度的运行选项表。"
+                 data-i18n-attr="alt:how.analysis.alt">
+          </figure>
+        </div>
+
+        <div class="showcase">
+          <div class="showcase-copy">
+            <h3 data-i18n-html="how.eval.titleHtml">为<em>你的</em>工作找到最佳模型</h3>
+            <p data-i18n="how.eval.desc">互联网上的基准测试不了解你的任务。评估实验室会在多个本地模型上运行数据集，并在你的电脑上为每个答案评分——准确率、首 token 时间、每秒 token 数和内存。</p>
+            <ul class="checks">
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.eval.check1">8 个内置数据集，或自带 JSONL 文件</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n="how.eval.check2">每次运行都记录模型版本、设置和硬件的历史</span></li>
+              <li><svg class="icon"><use href="#i-check"/></svg><span data-i18n-html="how.eval.check3Html">在 CI 中运行 <code>noelle eval</code>，出现回归时让构建失败</span></li>
+            </ul>
+          </div>
+          <figure class="window">
+            <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img class="shot" loading="lazy" src="../assets/screens/evaluate-light.png"
+                 data-light="../assets/screens/evaluate-light.png" data-dark="../assets/screens/evaluate-dark.png"
+                 width="1440" height="900" alt="评估实验室在情感数据集上比较两个模型，显示准确率、速度和逐例结果。"
+                 data-i18n-attr="alt:how.eval.alt">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── hardware ─────────────────────────── -->
+    <section class="section">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="hw.eyebrow">为你现有的电脑而打造</p>
+          <h2 data-i18n="hw.title">在 Apple Silicon 上快。在 NVIDIA 上快。在 CPU 上也流畅。</h2>
+        </header>
+        <div class="hw-grid">
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-laptop"/></svg>
+            <h3 data-i18n="hw.apple.title">Apple Silicon</h3>
+            <ul class="plain">
+              <li data-i18n="hw.apple.li1">通过 PyTorch MPS 实现 Metal 加速</li>
+              <li data-i18n="hw.apple.li2">4-bit MLX 构建——在 Mac 上运行 LLM 的最快方式</li>
+              <li data-i18n="hw.apple.li3">在 Metal 上使用 llama.cpp 运行 GGUF 模型</li>
+            </ul>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-monitor"/></svg>
+            <h3 data-i18n="hw.nvidia.title">NVIDIA GPU</h3>
+            <ul class="plain">
+              <li data-i18n="hw.nvidia.li1">支持 FP16 / BF16 的 CUDA</li>
+              <li data-i18n="hw.nvidia.li2">使用 bitsandbytes 的 8-bit 和 4-bit NF4</li>
+              <li data-i18n="hw.nvidia.li3">AWQ 和 GPTQ 4-bit 构建</li>
+            </ul>
+          </article>
+          <article class="card">
+            <svg class="feature-icon"><use href="#i-cpu"/></svg>
+            <h3 data-i18n="hw.cpu.title">任意 CPU</h3>
+            <ul class="plain">
+              <li data-i18n="hw.cpu.li1">使用 llama.cpp 的 GGUF 量化模型</li>
+              <li data-i18n="hw.cpu.li2">小型模型无需 GPU 也能流畅运行</li>
+              <li data-i18n="hw.cpu.li3">Noelle 会提前告诉你哪些会变慢</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── privacy ──────────────────────────── -->
+    <section id="privacy" class="section section-alt">
+      <div class="container privacy">
+        <div>
+          <p class="eyebrow" data-i18n="privacy.eyebrow">隐私优先设计</p>
+          <h2 data-i18n="privacy.title">你的数据留在你的电脑上。</h2>
+          <p class="lead" data-i18n="privacy.lead">Noelle 仅在浏览和下载模型时连接互联网。你输入的所有内容、索引的每个文档以及每个答案都在本地处理。</p>
+          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="../docs/privacy/" data-i18n="privacy.link">阅读完整的隐私政策与安全保证 →</a></p>
+        </div>
+        <ul class="checks big">
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check1">模型在独立进程中运行，可离线工作，且永远看不到你的 Hugging Face token</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check2">你的 token 保存在系统钥匙串中，绝不写入文件</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check3">本地 API 仅监听本机，并拒绝来自网站的请求</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check4">可选下载（例如 llama.cpp 工具）总会先询问</span></li>
+          <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check5">无遥测，无账号</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ────────────────────────── developers ────────────────────────── -->
+    <section id="developers" class="section">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow" data-i18n="dev.eyebrow">面向开发者</p>
+          <h2 data-i18n="dev.title">为你构建的一切提供本地 AI 网关。</h2>
+          <p class="lead" data-i18n="dev.lead">将任何 OpenAI 客户端指向 Noelle，通过 MCP 让编程代理使用你的本地模型，并在 CI 中持续检查模型质量。</p>
+        </header>
+        <div class="code-grid">
+          <article class="code-card">
+            <div class="code-head"><span data-i18n="dev.apiHead">兼容 OpenAI 的 API</span>
+              <button class="copy" type="button" data-copy="code-api" aria-label="复制 Python 示例" data-i18n-attr="aria-label:dev.copyApi"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+<pre id="code-api"><code>from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8765/v1",
+                api_key="not-needed")
+reply = client.chat.completions.create(
+    model="auto",  # or an alias such as noelle-code
+    messages=[{"role": "user", "content": "Hi!"}])
+print(reply.choices[0].message.content)</code></pre>
+          </article>
+          <article class="code-card">
+            <div class="code-head"><span data-i18n="dev.mcpHead">面向编程代理的 MCP</span>
+              <button class="copy" type="button" data-copy="code-mcp" aria-label="复制 MCP 命令" data-i18n-attr="aria-label:dev.copyMcp"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+<pre id="code-mcp"><code># Claude Code
+claude mcp add noelle -- noelle mcp
+
+# tools: hardware_info, list_local_models,
+# search_models, inspect_model, chat, embed,
+# list_knowledge_bases, query_knowledge_base</code></pre>
+          </article>
+          <article class="code-card">
+            <div class="code-head"><span data-i18n="dev.ciHead">在 CI 中评估</span>
+              <button class="copy" type="button" data-copy="code-ci" aria-label="复制评估命令" data-i18n-attr="aria-label:dev.copyCi"><svg class="icon"><use href="#i-copy"/></svg></button></div>
+<pre id="code-ci"><code>noelle eval \
+  -m HuggingFaceTB/SmolLM2-360M-Instruct \
+  -d builtin:instruction-following \
+  -t "accuracy&gt;=0.7" -t "tok_s&gt;=20" \
+  --baseline last-week.json
+# exit code 1 when a check fails</code></pre>
+          </article>
+        </div>
+        <ul class="endpoints">
+          <li><code>/v1/chat/completions</code></li><li><code>/v1/embeddings</code></li>
+          <li><code>/v1/audio/transcriptions</code></li><li><code>/v1/images/generations</code></li>
+          <li><code>/v1/models</code></li><li><code>/v1/knowledge</code></li>
+        </ul>
+        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">完整参考：<a href="../docs/api/">本地 API</a> · <a href="../docs/mcp/">MCP 服务器</a> · <a href="../docs/cli/">命令行</a> · <a href="../docs/evaluation/">评估实验室</a></p>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── download ─────────────────────────── -->
+    <section id="download" class="section download">
+      <div class="container download-box">
+        <img src="../assets/noelle.png" alt="" width="72" height="72">
+        <h2 data-i18n="download.title">下载 Noelle</h2>
+        <p class="lead" data-i18n="download.lead">免费开源（MIT）。安装程序附带分步设置助手。</p>
+        <a class="btn btn-primary btn-large" href="https://sourceforge.net/projects/noelleapp/files/latest/download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="download.button">免费下载</span>
+        </a>
+        <p class="fine"><a href="https://sourceforge.net/projects/noelleapp/files/" data-link="files" data-i18n="download.files">所有安装程序和旧版本</a> · <a href="https://sourceforge.net/projects/noelleapp/" target="_blank" rel="noopener" data-i18n="download.sourceforge">SourceForge 项目页面</a></p>
+        <div class="platforms">
+          <div class="platform">
+            <svg class="feature-icon"><use href="#i-laptop"/></svg>
+            <h3 data-i18n="download.macos.title">macOS</h3>
+            <p data-i18n="download.macos.desc">Apple Silicon · macOS 13 或更高版本</p>
+            <code>.pkg</code> <code>.dmg</code>
+          </div>
+          <div class="platform">
+            <svg class="feature-icon"><use href="#i-monitor"/></svg>
+            <h3 data-i18n="download.windows.title">Windows</h3>
+            <p data-i18n="download.windows.desc">Windows 10 或 11 · 64-bit</p>
+            <code>-setup.exe</code>
+          </div>
+          <div class="platform">
+            <svg class="feature-icon"><use href="#i-terminal"/></svg>
+            <h3 data-i18n="download.linux.title">Linux</h3>
+            <p data-i18n="download.linux.desc">Ubuntu / Debian · 64-bit</p>
+            <code>.deb</code> <code>.tar.gz</code>
+          </div>
+        </div>
+        <p class="fine" data-i18n="download.fine">8 GB 内存足以运行小型模型；16 GB 可以以 4-bit 运行 70 亿参数模型。GPU 可选。</p>
+      </div>
+    </section>
+
+    <!-- ───────────────────────────── FAQ ────────────────────────────── -->
+    <section id="faq" class="section section-alt">
+      <div class="container faq">
+        <h2 data-i18n="faq.title">常见问题</h2>
+        <p class="lead" data-i18n-html="faq.leadHtml">更多答案请参阅<a href="../docs/">文档</a>和<a href="../docs/troubleshooting/">故障排除指南</a>。</p>
+        <details>
+          <summary data-i18n="faq.q1">Noelle 真的免费吗？</summary>
+          <p data-i18n="faq.a1">是的。Noelle 是基于 MIT 许可证的开源软件。你下载的模型保留各自的许可证，Noelle 会在每个模型页面上显示。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q2">我需要联网吗？</summary>
+          <p data-i18n="faq.a2">仅在浏览 Hugging Face 和下载模型时需要。模型下载到电脑后，聊天、文档索引、评估和提供模型都可以离线工作。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q3">我可以运行哪些模型？</summary>
+          <p data-i18n="faq.a3">来自 Hugging Face Hub 的开源模型：聊天和编程 LLM、视觉语言模型、语音识别与合成、图像生成和嵌入模型——支持 Transformers、MLX、GGUF 和预量化格式。Noelle 会在下载前检查每个模型与你的硬件是否兼容。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q4">我需要什么硬件？</summary>
+          <p data-i18n="faq.a4">任何较新的 Apple Silicon Mac，或 Windows / Linux PC。GPU 能让大型模型更快，但不是必需的：内存紧张时 Noelle 会推荐 4-bit 构建，并会告知哪些只能在 CPU 上缓慢运行。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q5">我需要 Hugging Face 账号吗？</summary>
+          <p data-i18n="faq.a5">不需要。只有受限模型（例如某些 Llama 版本）才需要免费的 Hugging Face token。安装程序和设置助手允许你添加 token；它会保存在系统钥匙串中。</p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q6">其他应用可以使用我的本地模型吗？</summary>
+          <p data-i18n="faq.a6">可以——在 Noelle 中启动本地 API 服务器，使用任何兼容 OpenAI 的客户端，或通过内置 MCP 服务器连接编程代理。两者都只在你自己的电脑上运行。</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- sitemap:start -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="./"><img src="../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">你的本地 AI 模型实验室——在你自己的电脑上发现、运行、评估并提供开源模型。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">产品</h4><ul><li><a href="./#features" data-i18n="footer.features">功能</a></li><li><a href="./#how" data-i18n="footer.how">工作原理</a></li><li><a href="./#privacy" data-i18n="footer.privacy">隐私</a></li><li><a href="./#developers" data-i18n="footer.developers">开发者</a></li><li><a href="./#download" data-i18n="footer.download">下载</a></li><li><a href="./#faq" data-i18n="footer.faq">常见问题</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">文档</h4><ul><li><a href="../docs/" data-i18n="footer.docsOverview">概览</a></li><li><a href="../docs/install/" data-i18n="footer.install">安装</a></li><li><a href="../docs/quickstart/" data-i18n="footer.quickstart">快速开始</a></li><li><a href="../docs/mission/" data-i18n="footer.mission">Mission 模式</a></li><li><a href="../docs/models/" data-i18n="footer.models">模型与构建</a></li><li><a href="../docs/evaluation/" data-i18n="footer.evaluation">评估实验室</a></li><li><a href="../docs/knowledge/" data-i18n="footer.knowledge">知识库</a></li><li><a href="../docs/storage/" data-i18n="footer.storage">存储</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">开发者与参考</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">本地 API</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">MCP 服务器</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">命令行</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">隐私与安全</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">服务条款</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">故障排除</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">更新日志</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT 许可证</span></span>
+        <span><a href="../docs/privacy/" data-i18n="footer.privacyPolicy">隐私政策</a> ·
+          <a href="../docs/terms/" data-i18n="footer.terms">服务条款</a> ·
+          <a href="../docs/changelog/" data-i18n="footer.changelog">更新日志</a> ·
+          <a href="../llms.txt">llms.txt</a> ·
+          <a href="../auth.md">auth.md</a> ·
+          <a href="./#download" data-link="source" data-i18n="footer.source">源代码</a> ·
+          <a href="../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+  <!-- sitemap:end -->
+  <script id="webmcp-tools">
+  (function () {
+    const tools = [
+      {
+        name: "get_noelle_info",
+        description: "Get the site name, description, capabilities, and download links for Noelle local AI model lab.",
+        inputSchema: { type: "object", properties: {} },
+        execute: async function () {
+          if (window.NoelleAgent && typeof window.NoelleAgent.getInfo === "function") {
+            return window.NoelleAgent.getInfo();
+          }
+          const res = await fetch("/.well-known/agent-card.json");
+          return await res.json();
+        }
+      },
+      {
+        name: "get_hardware_advisor",
+        description: "Get model fit recommendations and quantization advice based on available VRAM in GB.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            vramGB: { type: "number", description: "Available VRAM in gigabytes (e.g. 8, 16, 24)" }
+          }
+        },
+        execute: async function (args) {
+          if (window.NoelleAgent && typeof window.NoelleAgent.getHardwareAdvisor === "function") {
+            return window.NoelleAgent.getHardwareAdvisor(args && args.vramGB);
+          }
+          return { error: "Agent module loading..." };
+        }
+      },
+      {
+        name: "get_mcp_config",
+        description: "Get configuration snippet for Claude Code, Cursor, or Claude Desktop to connect to Noelle MCP.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            client: { type: "string", description: "Target client: claudeCode, cursor, or claudeDesktop" }
+          }
+        },
+        execute: async function (args) {
+          if (window.NoelleAgent && typeof window.NoelleAgent.getMcpConfig === "function") {
+            return window.NoelleAgent.getMcpConfig(args && args.client);
+          }
+          return { error: "Agent module loading..." };
+        }
+      }
+    ];
+    const mc = (typeof navigator !== "undefined" && navigator.modelContext) ||
+      (typeof document !== "undefined" && document.modelContext);
+    if (!mc) return;
+    if (typeof mc.provideContext === "function") {
+      try { mc.provideContext({ tools: tools }); } catch (e) {}
+    }
+    if (typeof mc.registerTool === "function") {
+      tools.forEach(function (tool) {
+        try { mc.registerTool(tool); } catch (e) {}
+      });
+    }
+  })();
+  </script>
+</body>
+</html>

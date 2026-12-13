@@ -1,0 +1,65 @@
+{
+  "default": "en",
+  "locales": [
+    {
+      "code": "en",
+      "path": "/",
+      "hreflang": "en",
+      "ogLocale": "en_US",
+      "lang": "en",
+      "dir": "ltr",
+      "name": "English",
+      "nativeName": "English"
+    },
+    {
+      "code": "id",
+      "path": "/id/",
+      "hreflang": "id",
+      "ogLocale": "id_ID",
+      "lang": "id",
+      "dir": "ltr",
+      "name": "Indonesian",
+      "nativeName": "Bahasa Indonesia"
+    },
+    {
+      "code": "ja",
+      "path": "/ja/",
+      "hreflang": "ja",
+      "ogLocale": "ja_JP",
+      "lang": "ja",
+      "dir": "ltr",
+      "name": "Japanese",
+      "nativeName": "日本語"
+    },
+    {
+      "code": "es",
+      "path": "/es/",
+      "hreflang": "es",
+      "ogLocale": "es_ES",
+      "lang": "es",
+      "dir": "ltr",
+      "name": "Spanish",
+      "nativeName": "Español"
+    },
+    {
+      "code": "ru",
+      "path": "/ru/",
+      "hreflang": "ru",
+      "ogLocale": "ru_RU",
+      "lang": "ru",
+      "dir": "ltr",
+      "name": "Russian",
+      "nativeName": "Русский"
+    },
+    {
+      "code": "zh",
+      "path": "/zh/",
+      "hreflang": "zh-Hans",
+      "ogLocale": "zh_CN",
+      "lang": "zh-Hans",
+      "dir": "ltr",
+      "name": "Mandarin",
+      "nativeName": "简体中文"
+    }
+  ]
+}
