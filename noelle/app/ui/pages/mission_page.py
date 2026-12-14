@@ -20,24 +20,33 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle import paths
 from noelle.app.context import AppContext
 from noelle.app.services import experiments, mission
 from noelle.app.services.model_registry import ModelRecord
 from noelle.app.services.task_runner import runner
+from noelle.app.ui.widgets.analysis_panel import profile_label
 from noelle.app.ui.widgets.common import Banner, Panel, Pill, Spinner, button, clear_layout, divider, label
 from noelle.runtime import advisor, evaluation
 from noelle.runtime.preflight import format_bytes
 from noelle.runtime.protocol import Command
 
-EXAMPLES = ("A local Indonesian legal assistant for my PDF contracts", "A fast coding assistant for Python",
-            "Transcribe my meeting recordings", "Chat with my notes, English only, low memory",
-            "I need Indonesian document QA with 16 GB RAM and an RTX 3060")
+# (goal text the planner reads, its label in the examples menu); the planner matches English and Indonesian keywords.
+EXAMPLES = (("A local Indonesian legal assistant for my PDF contracts",
+             tr("mission_page.example_legal", "A local Indonesian legal assistant for my PDF contracts")),
+            ("A fast coding assistant for Python", tr("mission_page.example_coding", "A fast coding assistant for Python")),
+            ("Transcribe my meeting recordings", tr("mission_page.example_transcribe", "Transcribe my meeting recordings")),
+            ("Chat with my notes, English only, low memory",
+             tr("mission_page.example_notes", "Chat with my notes, English only, low memory")),
+            ("I need Indonesian document QA with 16 GB RAM and an RTX 3060",
+             tr("mission_page.example_document_qa", "I need Indonesian document QA with 16 GB RAM and an RTX 3060")))
 STATUS_LEVEL = {"pending": "unknown", "running": "info", "done": "green", "skipped": "unknown", "failed": "red",
                 "manual": "yellow"}
-STATUS_TEXT = {"pending": "To do", "running": "Running", "done": "Done", "skipped": "Skipped", "failed": "Failed",
-               "manual": "Manual"}
+STATUS_TEXT = {"pending": tr("mission_page.status_pending", "To do"), "running": tr("evaluate.running", "Running"),
+               "done": tr("mission_page.status_done", "Done"), "skipped": tr("mission_page.status_skipped", "Skipped"),
+               "failed": tr("mission_page.status_failed", "Failed"), "manual": tr("mission_page.status_manual", "Manual")}
 
 
 class MissionPage(QWidget):
@@ -56,10 +65,10 @@ class MissionPage(QWidget):
 
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        titles.addWidget(label("MISSION PLANNER", "eyebrow"))
-        titles.addWidget(label("Plan a local AI mission", "h2"))
-        titles.addWidget(label("Describe the outcome in your own words. Noelle matches models to this machine, "
-                               "lists alternatives, and builds an approval-gated execution plan.", "muted", wrap=True))
+        titles.addWidget(label(tr("mission.mission_planner", "MISSION PLANNER"), "eyebrow"))
+        titles.addWidget(label(tr("mission.plan_a_local_ai_mission", "Plan a local AI mission"), "h2"))
+        titles.addWidget(label(tr("mission.describe_the_outcome_in_your", "Describe the outcome in your own words. Noelle matches models to this machine, "
+                               "lists alternatives, and builds an approval-gated execution plan."), "muted", wrap=True))
         root.addLayout(titles)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -73,18 +82,18 @@ class MissionPage(QWidget):
         side = QVBoxLayout(setup)
         side.setContentsMargins(16, 14, 16, 14)
         side.setSpacing(8)
-        side.addWidget(label("OBJECTIVE", "eyebrow"))
+        side.addWidget(label(tr("mission_page.objective", "OBJECTIVE"), "eyebrow"))
         self.goal = QLineEdit()
-        self.goal.setPlaceholderText("e.g. A local Indonesian legal assistant for my PDF contracts")
+        self.goal.setPlaceholderText(tr("mission.e_g_a_local_indonesian", "e.g. A local Indonesian legal assistant for my PDF contracts"))
         self.goal.returnPressed.connect(self.start_planning)
         side.addWidget(self.goal)
-        self.plan_btn = button("Plan mission", "sparkles", "primary")
+        self.plan_btn = button(tr("mission.plan_mission", "Plan mission"), "sparkles", "primary")
         self.plan_btn.clicked.connect(self.start_planning)
         side.addWidget(self.plan_btn)
         self.example = QComboBox()
-        self.example.addItem("Start from an example…", None)
-        for example in EXAMPLES:
-            self.example.addItem(example, example)
+        self.example.addItem(tr("mission.start_from_an_example", "Start from an example…"), None)
+        for example, text in EXAMPLES:
+            self.example.addItem(text, example)
         self.example.currentIndexChanged.connect(self._pick_example)
         side.addWidget(self.example)
         status_row = QHBoxLayout()
@@ -99,19 +108,21 @@ class MissionPage(QWidget):
         side.addWidget(self.banner)
 
         side.addWidget(divider())
-        side.addWidget(label("HARDWARE CONTEXT", "eyebrow"))
+        side.addWidget(label(tr("mission.hardware_context", "HARDWARE CONTEXT"), "eyebrow"))
         budget = self.ctx.hardware.memory_budget()
-        self.hw_gpu = self._fact(side, "Accelerator", self.ctx.hardware.gpu.name)
-        self.hw_memory = self._fact(side, "Usable memory", f"{format_bytes(budget.usable_bytes)} after headroom")
+        self.hw_gpu = self._fact(side, tr("mission_page.accelerator", "Accelerator"), self.ctx.hardware.gpu.name)
+        self.hw_memory = self._fact(side, tr("mission_page.usable_memory", "Usable memory"),
+                                    tr("mission.format_bytes_after_headroom", "{format_bytes} after headroom",
+                                       format_bytes=format_bytes(budget.usable_bytes)))
 
         side.addWidget(divider())
-        side.addWidget(label("TASK", "eyebrow"))
-        self.task_class = label("Not planned yet", "muted", wrap=True)
+        side.addWidget(label(tr("mission_page.task", "TASK"), "eyebrow"))
+        self.task_class = label(tr("mission.not_planned_yet", "Not planned yet"), "muted", wrap=True)
         side.addWidget(self.task_class)
         self.task_detail = label("", "faint", wrap=True)
         side.addWidget(self.task_detail)
         side.addStretch(1)
-        side.addWidget(label("Every download, conversion and server start asks for approval before it runs.",
+        side.addWidget(label(tr("mission.every_download_conversion_and_server", "Every download, conversion and server start asks for approval before it runs."),
                              "faint", wrap=True))
         splitter.addWidget(setup)
 
@@ -152,7 +163,7 @@ class MissionPage(QWidget):
     def _update_hardware(self, metrics: Any) -> None:
         self.hw_gpu.setText(metrics.gpu.name)
         usable = metrics.budget_usable or self.ctx.hardware.memory_budget().usable_bytes
-        self.hw_memory.setText(f"{format_bytes(usable)} after headroom" if usable else "—")
+        self.hw_memory.setText(tr("mission.format_bytes_after_headroom", "{format_bytes} after headroom", format_bytes=format_bytes(usable)) if usable else "—")
 
     def _render_empty_state(self) -> None:
         clear_layout(self.plan_layout)
@@ -160,10 +171,10 @@ class MissionPage(QWidget):
         box = QVBoxLayout(panel)
         box.setContentsMargins(18, 16, 18, 16)
         box.setSpacing(6)
-        box.addWidget(label("NO MISSION PLANNED", "eyebrow"))
-        box.addWidget(label("Describe an objective on the left and press Plan mission.", "muted", wrap=True))
-        box.addWidget(label("The planner scores candidate models against this machine, explains each choice, and "
-                            "produces a step-by-step plan you approve before anything runs.", "faint", wrap=True))
+        box.addWidget(label(tr("mission.no_mission_planned", "NO MISSION PLANNED"), "eyebrow"))
+        box.addWidget(label(tr("mission.describe_an_objective_on_the", "Describe an objective on the left and press Plan mission."), "muted", wrap=True))
+        box.addWidget(label(tr("mission.the_planner_scores_candidate_models", "The planner scores candidate models against this machine, explains each choice, and "
+                            "produces a step-by-step plan you approve before anything runs."), "faint", wrap=True))
         self.plan_layout.addWidget(panel)
         self.plan_layout.addStretch(1)
 
@@ -175,8 +186,8 @@ class MissionPage(QWidget):
         self._planning = True
         self.plan_btn.setEnabled(False)
         self.spinner.start()
-        self.status.setText("Reading your goal, checking this machine and searching the Hub…")
-        self.task_class.setText("Classifying the objective…")
+        self.status.setText(tr("mission.reading_your_goal_checking_this", "Reading your goal, checking this machine and searching the Hub…"))
+        self.task_class.setText(tr("mission.classifying_the_objective", "Classifying the objective…"))
         self.task_detail.setText("")
         self.banner.hide()
         hardware = self.ctx.hardware_profile()
@@ -194,22 +205,22 @@ class MissionPage(QWidget):
 
     def _plan_failed(self, message: str) -> None:
         self.status.setText("")
-        self.task_class.setText("Not planned yet")
+        self.task_class.setText(tr("mission.not_planned_yet", "Not planned yet"))
         self.task_detail.setText("")
-        self.banner.set_text(f"<b>Could not plan this mission:</b> {message}")
+        self.banner.set_text(tr("mission.b_could_not_plan_this", "<b>Could not plan this mission:</b> {message}", message=message))
         self.banner.show()
 
     def set_plan(self, plan: mission.MissionPlan) -> None:
         self.plan = plan
         self._queue = []
         self._current = None
-        self.status.setText(f"Plan ready — {plan.goal.title}.")
+        self.status.setText(tr("mission.plan_ready_title", "Plan ready — {title}.", title=plan.goal.title))
         self.task_class.setText(plan.goal.title)
-        detail = [f"Profile: {advisor.PROFILES.get(plan.goal.profile, plan.goal.profile)}"]
+        detail = [tr("mission_page.profile_value", "Profile: {profile}", profile=profile_label(plan.goal.profile))]
         if plan.eval_dataset:
-            detail.append(f"Eval dataset: {plan.eval_dataset}")
+            detail.append(tr("mission_page.eval_dataset", "Eval dataset: {dataset}", dataset=plan.eval_dataset))
         if plan.goal.commercial:
-            detail.append("Commercial use")
+            detail.append(tr("mission_page.commercial_use", "Commercial use"))
         self.task_detail.setText(" · ".join(detail))
         self._render()
 
@@ -223,37 +234,44 @@ class MissionPage(QWidget):
         box = QVBoxLayout(summary)
         box.setContentsMargins(18, 16, 18, 16)
         box.setSpacing(6)
-        box.addWidget(label("MISSION PLAN", "eyebrow"))
+        box.addWidget(label(tr("mission.mission_plan", "MISSION PLAN"), "eyebrow"))
         box.addWidget(label(plan.goal.title, "h2", wrap=True))
-        hw = plan.hardware_note or f"{plan.hardware.name} · {format_bytes(plan.hardware.usable_bytes)} usable"
-        box.addWidget(label(f"Hardware: {hw} · profile {advisor.PROFILES.get(plan.goal.profile, plan.goal.profile)}"
-                            + (f" · estimated memory ~{format_bytes(plan.total_memory)}" if plan.total_memory else ""),
-                            "muted", wrap=True))
+        hw = plan.hardware_note or tr("mission_page.hardware_usable", "{name} · {memory} usable",
+                                      name=plan.hardware.name, memory=format_bytes(plan.hardware.usable_bytes))
+        profile = profile_label(plan.goal.profile)
+        if plan.total_memory:
+            hardware_text = tr("mission_page.hardware_profile_memory",
+                               "Hardware: {hardware} · profile {profile} · estimated memory ~{memory}",
+                               hardware=hw, profile=profile, memory=format_bytes(plan.total_memory))
+        else:
+            hardware_text = tr("mission_page.hardware_profile", "Hardware: {hardware} · profile {profile}",
+                               hardware=hw, profile=profile)
+        box.addWidget(label(hardware_text, "muted", wrap=True))
         for warning in plan.warnings:
             box.addWidget(label(f"⚠ {warning}", "faint", wrap=True))
         actions = QHBoxLayout()
-        self.run_all_btn = button("Run all steps", "play", "primary")
+        self.run_all_btn = button(tr("mission.run_all_steps", "Run all steps"), "play", "primary")
         self.run_all_btn.clicked.connect(self.run_all)
         actions.addWidget(self.run_all_btn)
-        export = button("Export plan", "download", "ghost")
+        export = button(tr("mission.export_plan", "Export plan"), "download", "ghost")
         export.clicked.connect(self._export)
         actions.addWidget(export)
         actions.addStretch(1)
         box.addLayout(actions)
         self.plan_layout.addWidget(summary)
 
-        self.plan_layout.addWidget(label("RECOMMENDED STACK", "eyebrow"))
+        self.plan_layout.addWidget(label(tr("mission.recommended_stack", "RECOMMENDED STACK"), "eyebrow"))
         for component in plan.components:
             self.plan_layout.addWidget(self._component_card(component))
         if plan.goal.task == "rag":
             store = Panel()
             row = QHBoxLayout(store)
             row.setContentsMargins(16, 12, 16, 12)
-            row.addWidget(label("Vector store", "muted"))
-            row.addWidget(label("SQLite + sqlite-vec on this machine", "h3"), 1)
+            row.addWidget(label(tr("mission.vector_store", "Vector store"), "muted"))
+            row.addWidget(label(tr("mission.sqlite_sqlite_vec_on_this", "SQLite + sqlite-vec on this machine"), "h3"), 1)
             self.plan_layout.addWidget(store)
 
-        self.plan_layout.addWidget(label("STEPS", "eyebrow"))
+        self.plan_layout.addWidget(label(tr("mission_page.steps", "STEPS"), "eyebrow"))
         self.steps_host = QWidget()
         self.steps_layout = QVBoxLayout(self.steps_host)
         self.steps_layout.setContentsMargins(0, 0, 0, 0)
@@ -274,7 +292,7 @@ class MissionPage(QWidget):
         col.addLayout(head)
         candidate = component.candidate
         if candidate is None:
-            col.addWidget(label(f"Nothing suitable found. {component.note}", "muted", wrap=True))
+            col.addWidget(label(tr("mission.nothing_suitable_found_note", "Nothing suitable found. {note}", note=component.note), "muted", wrap=True))
             return card
         title_row = QHBoxLayout()
         title_row.addWidget(label(candidate.model_id, "h3", wrap=True), 1)
@@ -284,20 +302,20 @@ class MissionPage(QWidget):
         rec = assessment.recommended
         if rec is not None:
             memory = f" · ~{format_bytes(rec.memory_bytes)}" if rec.memory_bytes else ""
-            col.addWidget(label(f"Runs as {rec.label} with {rec.runtime}{memory} · {assessment.speed_text()}",
+            col.addWidget(label(tr("mission.runs_as_label_with_runtime", "Runs as {label} with {runtime}{memory} · {speed_text}", label=rec.label, runtime=rec.runtime, memory=memory, speed_text=assessment.speed_text()),
                                 "muted", wrap=True))
         for reason in candidate.reasons[:4]:
             col.addWidget(label(f"• {reason}", "faint", wrap=True))
         if component.alternatives:
             alt_row = QHBoxLayout()
-            alt_row.addWidget(label("Alternatives", "faint"))
+            alt_row.addWidget(label(tr("mission.alternatives", "Alternatives"), "faint"))
             combo = QComboBox()
-            combo.addItem("Keep this choice", None)
+            combo.addItem(tr("mission.keep_this_choice", "Keep this choice"), None)
             for alt in component.alternatives:
                 combo.addItem(f"{alt.model_id} · {alt.assessment.score}/100", alt.model_id)
             combo.currentIndexChanged.connect(lambda _i, c=combo, comp=component: self._swap(comp, c.currentData()))
             alt_row.addWidget(combo, 1)
-            open_btn = button("Open in Workspace", None, "link")
+            open_btn = button(tr("mission.open_in_workspace", "Open in Workspace"), None, "link")
             open_btn.clicked.connect(lambda _=False, s=candidate.summary: self.ctx.open_model(s))
             alt_row.addWidget(open_btn)
             col.addLayout(alt_row)
@@ -332,7 +350,7 @@ class MissionPage(QWidget):
             line.addLayout(text, 1)
             line.addWidget(Pill(STATUS_TEXT.get(step.status, step.status), STATUS_LEVEL.get(step.status, "unknown")))
             if step.status in ("pending", "failed", "manual"):
-                go = button("Run" if step.status != "failed" else "Retry", "play", "ghost")
+                go = button(tr("mission.run", "Run") if step.status != "failed" else tr("mission.retry", "Retry"), "play", "ghost")
                 go.setEnabled(self._current is None)
                 go.clicked.connect(lambda _=False, s=step: self.run_steps([s]))
                 line.addWidget(go)
@@ -357,7 +375,8 @@ class MissionPage(QWidget):
         while self._queue:
             step = self._queue.pop(0)
             if step.approval and not self._approve(step):
-                step.status, step.message = "skipped", "Skipped — you declined this step."
+                step.status, step.message = "skipped", tr("mission_page.skipped_declined",
+                                                          "Skipped — you declined this step.")
                 self._queue = []  # later steps usually depend on this one
                 break
             self._current = step
@@ -371,7 +390,7 @@ class MissionPage(QWidget):
         self._render_steps()
 
     def _approve(self, step: mission.Step) -> bool:
-        answer = QMessageBox.question(self, "Allow this step?", step.approval or step.title,
+        answer = QMessageBox.question(self, tr("mission.allow_this_step", "Allow this step?"), step.approval or step.title,
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes
 
@@ -393,17 +412,17 @@ class MissionPage(QWidget):
     def _step_download(self, step: mission.Step) -> None:
         candidate = self._component_for(step)
         if candidate is None:
-            self._finish(step, False, "Nothing to download.")
+            self._finish(step, False, tr("mission_page.nothing_to_download", "Nothing to download."))
             return
         if self.ctx.registry.is_downloaded(candidate.model_id):
-            self._finish(step, True, "Already downloaded.")
+            self._finish(step, True, tr("mission_page.already_downloaded", "Already downloaded."))
             return
         rec = candidate.assessment.recommended
         include = None
         if rec is not None and rec.gguf_file:
             include = [rec.gguf_file, "*.json", "*.md", "tokenizer*"]
         self.ctx.downloads.start(candidate.model_id, summary=candidate.summary, include=include)
-        step.message = "Downloading — progress is shown in the top bar."
+        step.message = tr("mission_page.downloading_progress_top_bar", "Downloading — progress is shown in the top bar.")
         self._render_steps()
 
     def _on_download_finished(self, repo_id: str, ok: bool) -> None:
@@ -414,20 +433,23 @@ class MissionPage(QWidget):
         if candidate is None or candidate.model_id != repo_id:
             return
         job = self.ctx.downloads.job(repo_id)
-        self._finish(step, ok, "Downloaded." if ok else f"Download failed: {getattr(job, 'error', '') or 'see Storage'}")
+        self._finish(step, ok, tr("mission_page.downloaded", "Downloaded.") if ok else tr(
+            "mission_page.download_failed", "Download failed: {error}",
+            error=getattr(job, 'error', '') or tr("mission_page.see_storage", "see Storage")))
 
     def _step_build(self, step: mission.Step) -> None:
         candidate = self._component_for(step)
         record = self.ctx.registry.get_model(candidate.model_id, source="hub") if candidate else None
         rec = candidate.assessment.recommended if candidate else None
         if record is None or rec is None:
-            self._finish(step, False, "Download the model first.")
+            self._finish(step, False, tr("mission_page.download_model_first", "Download the model first."))
             return
         handle = self.ctx.runtime.request(Command.QUANTIZE, {**record.worker_payload(self.ctx.settings), "method": rec.precision})
         handle.status.connect(lambda p: self._progress(step, p.get("message", "")))
         handle.progress.connect(lambda p: self._progress(step, f"{p.get('stage', '')}: {p.get('message', '')}"))
         handle.finished.connect(lambda result: self._on_built(step, candidate, rec, result))
-        handle.failed.connect(lambda p: self._finish(step, False, p.get("message", "Conversion failed.")))
+        handle.failed.connect(lambda p: self._finish(step, False, p.get(
+            "message", tr("mission_page.conversion_failed", "Conversion failed."))))
         self._handle = handle
 
     def _on_built(self, step: mission.Step, candidate: mission.Candidate, rec: advisor.RunOption,
@@ -440,7 +462,8 @@ class MissionPage(QWidget):
                               size_bytes=result.get("size_bytes"), param_count=summary.param_count,
                               license=summary.license)
         self.ctx.registry.upsert_model(derived)
-        self._finish(step, True, f"Built {derived.repo_id} ({format_bytes(result.get('size_bytes'))}).")
+        self._finish(step, True, tr("mission_page.built", "Built {repo} ({size}).", repo=derived.repo_id,
+                                    size=format_bytes(result.get('size_bytes'))))
 
     def _step_install(self, step: mission.Step) -> None:
         candidate = self._component_for(step)
@@ -451,20 +474,24 @@ class MissionPage(QWidget):
             installed = {"ok": False}
             ready = ensure_llama_cpp(self, lambda: installed.update(ok=True), reason=rec.reason)
             ok = ready or installed["ok"]
-            self._finish(step, ok, "llama.cpp tools are installed." if ok else "Install them, then retry.")
+            self._finish(step, ok, tr("mission_page.llama_cpp_installed", "llama.cpp tools are installed.") if ok
+                         else tr("mission_page.install_them_retry", "Install them, then retry."))
             return
-        QMessageBox.information(self, "Install a component", (rec.reason if rec else None) or step.detail)
-        step.status, step.message = "manual", "Install the package, restart the runtime, then retry."
+        QMessageBox.information(self, tr("mission.install_a_component", "Install a component"), (rec.reason if rec else None) or step.detail)
+        step.status, step.message = "manual", tr("mission_page.install_package_retry",
+                                                 "Install the package, restart the runtime, then retry.")
         self._current = None
         self._queue = []
         self._render_steps()
 
     def _step_knowledge(self, step: mission.Step) -> None:
         candidate = self._component_for(step)
-        files, _ = QFileDialog.getOpenFileNames(self, "Documents for the knowledge base", str(Path.home()),
-                                                "Documents (*.pdf *.docx *.md *.txt *.html *.csv);;All files (*)")
+        files, _ = QFileDialog.getOpenFileNames(self, tr("mission.documents_for_the_knowledge_base", "Documents for the knowledge base"), str(Path.home()),
+                                                tr("mission_page.documents", "Documents")
+                                                + " (*.pdf *.docx *.md *.txt *.html *.csv);;"
+                                                + tr("mission_page.all_files", "All files") + " (*)")
         if not files:
-            self._finish(step, False, "No documents selected.")
+            self._finish(step, False, tr("mission_page.no_documents_selected", "No documents selected."))
             return
         slug = re.sub(r"[^a-z0-9]+", "-", (self.plan.goal.text if self.plan else "mission").lower()).strip("-")[:40]
         collection = f"mission-{slug or 'docs'}"
@@ -475,13 +502,16 @@ class MissionPage(QWidget):
             if record is not None and record.local_path:
                 payload["embedding_local_path"] = record.local_path
         handle = self.ctx.runtime.request(Command.RAG_INGEST, payload)
-        handle.progress.connect(lambda p: self._progress(step, f"Indexing {p.get('file') or ''} "
-                                                               f"{p.get('current', '')}/{p.get('total', '')}"))
+        handle.progress.connect(lambda p: self._progress(step, tr(
+            "mission_page.indexing_progress", "Indexing {file} {current}/{total}", file=p.get('file') or '',
+            current=p.get('current', ''), total=p.get('total', ''))))
         handle.finished.connect(lambda r: self._finish(
             step, True,
-            f"Indexed {len(files)} file(s) into '{collection}' "
-            f"({r.get('documents_added', 0)} document(s), {r.get('chunks_added', 0)} chunks)."))
-        handle.failed.connect(lambda p: self._finish(step, False, p.get("message", "Indexing failed.")))
+            tr("mission_page.indexed_files", "Indexed {files} file(s) into '{collection}' "
+               "({documents} document(s), {chunks} chunks).", files=len(files), collection=collection,
+               documents=r.get('documents_added', 0), chunks=r.get('chunks_added', 0))))
+        handle.failed.connect(lambda p: self._finish(step, False, p.get(
+            "message", tr("mission_page.indexing_failed", "Indexing failed."))))
         self._handle = handle
 
     def _llm_record(self) -> tuple[ModelRecord | None, dict[str, Any] | None]:
@@ -507,15 +537,18 @@ class MissionPage(QWidget):
     def _step_test(self, step: mission.Step) -> None:
         record, payload = self._llm_record()
         if record is None or payload is None or not self.plan or not self.plan.eval_dataset:
-            self._finish(step, False, "Download the language model first.")
+            self._finish(step, False, tr("mission_page.download_language_model_first",
+                                         "Download the language model first."))
             return
         dataset = evaluation.load_dataset(f"builtin:{self.plan.eval_dataset}")
         params = {"max_new_tokens": 192, "temperature": 0.0}
         request = {"models": [payload], "cases": [c.to_dict() for c in dataset.cases], "params": params}
         handle = self.ctx.runtime.request(Command.RUN_EVAL, request)
-        handle.progress.connect(lambda p: self._progress(step, f"Case {p.get('current')}/{p.get('total')}"))
+        handle.progress.connect(lambda p: self._progress(step, tr("mission_page.case_progress", "Case {current}/{total}",
+                                                                  current=p.get('current'), total=p.get('total'))))
         handle.finished.connect(lambda result: self._on_tested(step, result, dataset, params, [payload], [record]))
-        handle.failed.connect(lambda p: self._finish(step, False, p.get("message", "Evaluation failed.")))
+        handle.failed.connect(lambda p: self._finish(step, False, p.get(
+            "message", tr("mission_page.evaluation_failed", "Evaluation failed."))))
         self._handle = handle
 
     def _on_tested(self, step: mission.Step, result: dict[str, Any], dataset: evaluation.EvalDataset,
@@ -529,23 +562,28 @@ class MissionPage(QWidget):
         summary = run.get("summary") or {}
         accuracy = summary.get("accuracy")
         speed = summary.get("tokens_per_second")
-        text = (f"Accuracy {accuracy * 100:.0f}%" if accuracy is not None else "Done") + \
-            (f" · {speed:.1f} tok/s" if speed else "") + " · saved in the Evaluation Lab."
+        head = (tr("mission_page.accuracy", "Accuracy {percent:.0f}%", percent=accuracy * 100) if accuracy is not None
+                else tr("mission_page.status_done", "Done"))
+        text = tr("mission_page.saved_in_evaluation_lab", "{result}{speed} · saved in the Evaluation Lab.",
+                  result=head, speed=f" · {speed:.1f} tok/s" if speed else "")
         self._finish(step, run.get("status") == "finished", text)
 
     def _step_serve(self, step: mission.Step) -> None:
         record, _payload = self._llm_record()
         if record is None:
-            self._finish(step, False, "Download the language model first.")
+            self._finish(step, False, tr("mission_page.download_language_model_first",
+                                         "Download the language model first."))
             return
-        alias = re.search(r"'([^']+)'", step.title)
-        name = alias.group(1) if alias else "noelle-chat"
+        alias = None if step.alias else re.search(r"'([^']+)'", step.title)
+        name = step.alias or (alias.group(1) if alias else "noelle-chat")
         aliases = dict(self.ctx.settings.get("server.aliases") or {})
         aliases[name] = record.api_name
         self.ctx.settings.set("server.aliases", aliases)
         if self.ctx.server.state not in ("running", "starting"):
             self.ctx.server.start()
-        self._finish(step, True, f"'{name}' → {record.api_name} on {self.ctx.server.base_url or 'the local API'}.")
+        self._finish(step, True, tr("mission_page.alias_served", "'{name}' → {model} on {url}.", name=name,
+                                    model=record.api_name,
+                                    url=self.ctx.server.base_url or tr("mission_page.the_local_api", "the local API")))
 
     def _progress(self, step: mission.Step, message: str) -> None:
         if step is self._current and message.strip(": "):
@@ -559,10 +597,10 @@ class MissionPage(QWidget):
         folder = paths.exports_dir()
         folder.mkdir(parents=True, exist_ok=True)
         default = folder / f"mission-{time.strftime('%Y%m%d-%H%M')}.md"
-        path, _ = QFileDialog.getSaveFileName(self, "Export mission plan", str(default), "Markdown (*.md)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("mission.export_mission_plan", "Export mission plan"), str(default), "Markdown (*.md)")
         if path:
             Path(path).write_text(self.plan.to_markdown(), encoding="utf-8")
-            self.ctx.toast(f"Saved {Path(path).name}", "success")
+            self.ctx.toast(tr("mission.saved_name", "Saved {name}", name=Path(path).name), "success")
 
     def shutdown(self) -> None:
         if self._handle is not None:

@@ -16,6 +16,15 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 THEMES = {"system": "Match system", "light": "Light", "dark": "Dark"}
 
+
+def theme_name(key: str) -> str:
+    """The translated display name of a theme key from :data:`THEMES`."""
+    from noelle.app.i18n import tr
+
+    names = {"system": tr("theme.match_system", "Match system"), "light": tr("theme.light", "Light"),
+             "dark": tr("theme.dark", "Dark")}
+    return names.get(key, THEMES.get(key, key))
+
 LIGHT: dict[str, str] = {
     "BG": "#F3F5F8", "BG_ELEV": "#E9EDF2", "SURFACE": "#FFFFFF", "SURFACE_2": "#F7F8FA", "SURFACE_3": "#EDF1F5",
     "SURFACE_4": "#E2E8F0", "BORDER": "#D5DCE5", "BORDER_STRONG": "#BCC7D4",

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Conocimiento — Documentación de Noelle</title>
+  <meta name="description" content="Crea bases de conocimiento locales a partir de tus documentos, conversa con ellas con citas y mide la calidad de la recuperación.">
+  <link rel="canonical" href="https://noelle.nevatal.id/es/docs/knowledge/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/knowledge/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/knowledge/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/knowledge/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/knowledge/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/knowledge/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/knowledge/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/knowledge/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Conocimiento — Documentación de Noelle">
+  <meta property="og:description" content="Crea bases de conocimiento locales a partir de tus documentos, conversa con ellas con citas y mide la calidad de la recuperación.">
+  <meta property="og:url" content="https://noelle.nevatal.id/es/docs/knowledge/">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../es/" aria-label="Inicio de Noelle" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="Principal" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../es/#features" data-i18n="nav.features">Funciones</a>
+        <a href="../../../es/docs/" aria-current="page" data-i18n="nav.docs">Documentación</a>
+        <a href="../../../es/docs/quickstart/" data-i18n="footer.quickstart">Inicio rápido</a>
+        <a href="../../../es/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../es/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Idioma</span><select data-language-switch aria-label="Idioma" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es" selected>Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menú" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Cambiar entre claro y oscuro" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../es/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Descargar</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="Documentación"><h4 data-i18n="docs.section.getStarted">Primeros pasos</h4><ul><li><a href="../../../es/docs/">Resumen</a></li><li><a href="../../../es/docs/install/">Instalar</a></li><li><a href="../../../es/docs/quickstart/">Inicio rápido</a></li></ul><h4 data-i18n="docs.section.using">Uso de Noelle</h4><ul><li><a href="../../../es/docs/mission/">Modo Mission</a></li><li><a href="../../../es/docs/models/">Modelos y builds</a></li><li><a href="../../../es/docs/evaluation/">Laboratorio de Evaluación</a></li><li><a href="../../../es/docs/knowledge/" aria-current="page">Conocimiento</a></li><li><a href="../../../es/docs/storage/">Almacenamiento</a></li></ul><h4 data-i18n="docs.section.developers">Desarrolladores</h4><ul><li><a href="../../../es/docs/api/">API local</a></li><li><a href="../../../es/docs/mcp/">Servidor MCP</a></li><li><a href="../../../es/docs/cli/">Línea de comandos</a></li></ul><h4 data-i18n="docs.section.reference">Referencia</h4><ul><li><a href="../../../es/docs/privacy/">Privacidad y seguridad</a></li><li><a href="../../../es/docs/terms/">Términos del servicio</a></li><li><a href="../../../es/docs/troubleshooting/">Solución de problemas</a></li><li><a href="../../../es/docs/changelog/">Registro de cambios</a></li></ul></aside>
+    <article class="prose">
+      <h1>Conocimiento</h1>
+      <p class="page-lead">Crea bases de conocimiento locales a partir de tus documentos, conversa con ellas con citas y mide la calidad de la recuperación.</p>
+<p><strong>Conocimiento</strong> convierte tus documentos en bases de conocimiento buscables que los modelos de chat pueden usar para responder con
+citas. Todo (la lectura de archivos, los embeddings y la búsqueda) ocurre en tu ordenador.</p>
+<h2 id="create-a-knowledge-base">Crear una base de conocimiento<a class="heading-anchor" href="#create-a-knowledge-base" aria-label="Enlace a esta sección">#</a></h2>
+<ol>
+<li>Abre <strong>Conocimiento</strong> y haz clic en <strong>Nueva base de conocimiento</strong>.</li>
+<li>Ponle un nombre y elige un <strong>modelo de embeddings</strong>. Para inglés, <code>sentence-transformers/all-MiniLM-L6-v2</code> es pequeño y
+rápido; para indonesio y otros idiomas, <code>BAAI/bge-m3</code> funciona bien. Si el modelo aún no está descargado, Noelle
+se ofrece a descargarlo.</li>
+<li>En la pestaña <strong>Documentos</strong>, añade archivos o una carpeta entera.</li>
+</ol>
+<p>Entre los archivos compatibles están PDF, Word (<code>.docx</code>), Markdown, texto plano, HTML, CSV, JSON y código fuente. Las carpetas ocultas,
+como <code>.git</code>, se omiten. Los PDF escaneados sin capa de texto aparecen como omitidos.</p>
+<h2 id="search">Búsqueda<a class="heading-anchor" href="#search" aria-label="Enlace a esta sección">#</a></h2>
+<p>La pestaña <strong>Buscar</strong> lanza una consulta sobre la base y muestra los mejores pasajes con su puntuación, archivo y página, además de
+un botón para copiar una cita.</p>
+<h2 id="chat-with-your-documents">Conversar con tus documentos<a class="heading-anchor" href="#chat-with-your-documents" aria-label="Enlace a esta sección">#</a></h2>
+<p>En el playground de texto del Espacio de trabajo, marca <strong>Documentos</strong> y elige una base de conocimiento. Las respuestas citan sus fuentes, y el
+panel <strong>Fuentes</strong> muestra los pasajes utilizados. Marca también <strong>Búsqueda web</strong> para añadir resultados de tu propia instancia de
+<a href="https://docs.searxng.org/" rel="noopener">SearXNG</a> (configura su dirección en <strong>Ajustes › Fundamentación</strong>).</p>
+<h2 id="measure-retrieval-quality">Medir la calidad de la recuperación<a class="heading-anchor" href="#measure-retrieval-quality" aria-label="Enlace a esta sección">#</a></h2>
+<p>La pestaña <strong>Evaluar</strong> comprueba si se devuelven los documentos correctos para tus preguntas. Añade casos (una pregunta y
+los nombres de archivo, o partes de rutas, que deberían encontrarse) o impórtalos como JSONL:</p>
+<pre><code class="language-json">{&quot;query&quot;: &quot;How do I reset the router?&quot;, &quot;relevant&quot;: [&quot;router-manual.pdf&quot;]}
+{&quot;query&quot;: &quot;What is the refund period?&quot;, &quot;relevant&quot;: [&quot;policies/refunds.md&quot;]}
+</code></pre>
+<p>Elige <strong>k</strong> (cuántos resultados cuentan) y ejecuta. Noelle informa de:</p>
+<table class="table">
+<thead>
+<tr>
+<th>Métrica</th>
+<th>Significado</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Tasa de aciertos@k</strong></td>
+<td>Proporción de preguntas con al menos un documento relevante entre los k primeros</td>
+</tr>
+<tr>
+<td><strong>Recall@k</strong></td>
+<td>Proporción de los documentos esperados que se encontraron</td>
+</tr>
+<tr>
+<td><strong>Precisión@k</strong></td>
+<td>Proporción de los k primeros resultados que son relevantes</td>
+</tr>
+<tr>
+<td><strong>MRR</strong></td>
+<td>Lo arriba que aparece, de media, el primer resultado relevante</td>
+</tr>
+<tr>
+<td><strong>nDCG@k</strong></td>
+<td>Calidad de la ordenación, que premia los resultados relevantes situados cerca de los primeros puestos</td>
+</tr>
+</tbody>
+</table>
+<p>Selecciona una segunda base de conocimiento para comparar <strong>A vs B</strong>: por ejemplo, los mismos documentos con dos tamaños de fragmento o dos
+modelos de embeddings.</p>
+<h2 id="settings">Ajustes<a class="heading-anchor" href="#settings" aria-label="Enlace a esta sección">#</a></h2>
+<p>Cada base de conocimiento tiene su propio <strong>tamaño de fragmento</strong> y su propio <strong>solapamiento</strong> (512 y 64 tokens por defecto), que se aplican a los documentos
+que añadas después. El modelo de embeddings queda fijado en cuanto la base contiene documentos.</p>
+
+      <nav class="pager" aria-label="Página anterior y siguiente"><a class="prev" href="../../../es/docs/evaluation/"><span>Anterior</span><b>Laboratorio de Evaluación</b></a><a class="next" href="../../../es/docs/storage/"><span>Siguiente</span><b>Almacenamiento</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../es/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">Tu laboratorio local de modelos de IA — encuentra, ejecuta, evalúa y sirve modelos abiertos en tu propio ordenador.</p>
+        </div>
+        <div><h4 data-i18n="footer.product">Producto</h4><ul><li><a href="../../../es/#features" data-i18n="footer.features">Funciones</a></li><li><a href="../../../es/#how" data-i18n="footer.how">Cómo funciona</a></li><li><a href="../../../es/#privacy" data-i18n="footer.privacy">Privacidad</a></li><li><a href="../../../es/#developers" data-i18n="footer.developers">Desarrolladores</a></li><li><a href="../../../es/#download" data-i18n="footer.download">Descargar</a></li><li><a href="../../../es/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Documentación</h4><ul><li><a href="../../../es/docs/" data-i18n="footer.docsOverview">Resumen</a></li><li><a href="../../../es/docs/install/" data-i18n="footer.install">Instalar</a></li><li><a href="../../../es/docs/quickstart/" data-i18n="footer.quickstart">Inicio rápido</a></li><li><a href="../../../es/docs/mission/" data-i18n="footer.mission">Modo Mission</a></li><li><a href="../../../es/docs/models/" data-i18n="footer.models">Modelos y builds</a></li><li><a href="../../../es/docs/evaluation/" data-i18n="footer.evaluation">Laboratorio de Evaluación</a></li><li><a href="../../../es/docs/knowledge/" data-i18n="footer.knowledge">Conocimiento</a></li><li><a href="../../../es/docs/storage/" data-i18n="footer.storage">Almacenamiento</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Desarrolladores y referencia</h4><ul><li><a href="../../../es/docs/api/" data-i18n="footer.api">API local</a></li><li><a href="../../../es/docs/mcp/" data-i18n="footer.mcp">Servidor MCP</a></li><li><a href="../../../es/docs/cli/" data-i18n="footer.cli">Línea de comandos</a></li><li><a href="../../../es/docs/privacy/" data-i18n="footer.privacySecurity">Privacidad y seguridad</a></li><li><a href="../../../es/docs/terms/" data-i18n="footer.terms">Términos del servicio</a></li><li><a href="../../../es/docs/troubleshooting/" data-i18n="footer.troubleshooting">Solución de problemas</a></li><li><a href="../../../es/docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Licencia MIT</span></span>
+        <span><a href="../../../es/docs/privacy/" data-i18n="footer.privacyPolicy">Política de privacidad</a> ·
+          <a href="../../../es/docs/terms/" data-i18n="footer.terms">Términos del servicio</a> ·
+          <a href="../../../es/docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../es/#download" data-link="source" data-i18n="footer.source">Código fuente</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

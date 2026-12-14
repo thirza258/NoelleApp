@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle import paths
 from noelle.app.context import AppContext
@@ -54,13 +55,13 @@ class DownloadRow(QWidget):
         self.status = label("", "faint")
         self.status.setMinimumWidth(220)
         layout.addWidget(self.status)
-        self.pause = button("Pause", "pause", "ghost")
+        self.pause = button(tr("storage.pause", "Pause"), "pause", "ghost")
         self.pause.clicked.connect(lambda: ctx.downloads.pause(repo_id))
         layout.addWidget(self.pause)
-        self.resume = button("Resume", "play", "ghost")
+        self.resume = button(tr("storage.resume", "Resume"), "play", "ghost")
         self.resume.clicked.connect(lambda: ctx.downloads.resume(repo_id))
         layout.addWidget(self.resume)
-        self.cancel = button("Cancel", "x", "ghost")
+        self.cancel = button(tr("storage.cancel", "Cancel"), "x", "ghost")
         self.cancel.clicked.connect(lambda: ctx.downloads.cancel(repo_id))
         layout.addWidget(self.cancel)
         self.refresh()
@@ -70,10 +71,18 @@ class DownloadRow(QWidget):
         if job is None:
             return
         self.bar.setValue(int(job.fraction * 1000))
-        speed = f" · {format_bytes(job.speed_bps)}/s" if job.speed_bps else ""
-        text = {"done": "Done", "error": f"Failed: {job.error or ''}", "paused": "Paused",
-                "cancelled": "Cancelled", "queued": "Queued", "planning": "Resolving files…"}.get(job.status)
-        self.status.setText(text or f"{format_bytes(job.downloaded_bytes)} / {format_bytes(job.download_bytes)}{speed}")
+        text = {"done": tr("storage_page.download_done", "Done"),
+                "error": tr("storage_page.download_failed", "Failed: {error}", error=job.error or ""),
+                "paused": tr("storage_page.download_paused", "Paused"),
+                "cancelled": tr("storage_page.download_cancelled", "Cancelled"),
+                "queued": tr("storage_page.download_queued", "Queued"),
+                "planning": tr("storage_page.download_planning", "Resolving files…")}.get(job.status)
+        if text is None:
+            done, total = format_bytes(job.downloaded_bytes), format_bytes(job.download_bytes)
+            text = tr("storage_page.download_progress_speed", "{done} / {total} · {rate}/s", done=done, total=total,
+                      rate=format_bytes(job.speed_bps)) if job.speed_bps else \
+                tr("storage_page.download_progress", "{done} / {total}", done=done, total=total)
+        self.status.setText(text)
         self.status.setToolTip(job.error or "")
         self.pause.setVisible(job.active)
         self.resume.setVisible(job.status in ("paused", "error", "cancelled"))
@@ -94,54 +103,54 @@ class StoragePage(QWidget):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        titles.addWidget(label("SYSTEM", "eyebrow"))
-        titles.addWidget(label("Storage", "h2"))
+        titles.addWidget(label(tr("storage_page.system_eyebrow", "SYSTEM"), "eyebrow"))
+        titles.addWidget(label(tr("storage.storage", "Storage"), "h2"))
         self.cache_path = label("", "muted", selectable=True)
         titles.addWidget(self.cache_path)
         head.addLayout(titles, 1)
         self.spinner = Spinner(16)
         head.addWidget(self.spinner)
-        external_btn = button("Ollama / LM Studio", "download", "ghost",
-                              tooltip="Download a model into Ollama's or LM Studio's own model folder")
+        external_btn = button(tr("storage.ollama_lm_studio", "Ollama / LM Studio"), "download", "ghost",
+                              tooltip=tr("storage.download_a_model_into_ollama", "Download a model into Ollama's or LM Studio's own model folder"))
         external_btn.clicked.connect(self._download_external)
         head.addWidget(external_btn)
-        rescan = button("Rescan", "refresh", "ghost")
+        rescan = button(tr("storage.rescan", "Rescan"), "refresh", "ghost")
         rescan.clicked.connect(self.rescan)
         head.addWidget(rescan)
-        maintenance = button("Maintenance", "sliders", "ghost")
+        maintenance = button(tr("storage.maintenance", "Maintenance"), "sliders", "ghost")
         menu = QMenu(maintenance)
-        self.prune_incomplete_btn = menu.addAction("Prune partial downloads")
-        self.prune_incomplete_btn.setToolTip("Remove incomplete download files left in the cache")
+        self.prune_incomplete_btn = menu.addAction(tr("storage.prune_partial_downloads", "Prune partial downloads"))
+        self.prune_incomplete_btn.setToolTip(tr("storage.remove_incomplete_download_files_left", "Remove incomplete download files left in the cache"))
         self.prune_incomplete_btn.triggered.connect(self._prune_incomplete)
-        self.prune_detached_btn = menu.addAction("Prune old revisions")
-        self.prune_detached_btn.setToolTip("Remove detached revisions no model is using")
+        self.prune_detached_btn = menu.addAction(tr("storage.prune_old_revisions", "Prune old revisions"))
+        self.prune_detached_btn.setToolTip(tr("storage.remove_detached_revisions_no_model", "Remove detached revisions no model is using"))
         self.prune_detached_btn.triggered.connect(self._prune_detached)
         menu.addSeparator()
-        add_cached = menu.addAction("Add cached models…")
-        add_cached.setToolTip("Register complete models already in the Hugging Face cache (offline)")
+        add_cached = menu.addAction(tr("storage.add_cached_models", "Add cached models…"))
+        add_cached.setToolTip(tr("storage.register_complete_models_already_in", "Register complete models already in the Hugging Face cache (offline)"))
         add_cached.triggered.connect(self._import_cached)
-        external = menu.addAction("Find Ollama / LM Studio models…")
-        external.setToolTip("Import GGUF models already installed by another app (read-only, no copying)")
+        external = menu.addAction(tr("storage.find_ollama_lm_studio_models", "Find Ollama / LM Studio models…"))
+        external.setToolTip(tr("storage.import_gguf_models_already_installed", "Import GGUF models already installed by another app (read-only, no copying)"))
         external.triggered.connect(self._import_external)
-        get_external = menu.addAction("Download for Ollama / LM Studio…")
-        get_external.setToolTip("Download a model into Ollama's or LM Studio's own model folder")
+        get_external = menu.addAction(tr("storage.download_for_ollama_lm_studio", "Download for Ollama / LM Studio…"))
+        get_external.setToolTip(tr("storage.download_a_model_into_ollama", "Download a model into Ollama's or LM Studio's own model folder"))
         get_external.triggered.connect(self._download_external)
-        updates = menu.addAction("Check model updates")
-        updates.setToolTip("Compare downloaded models with the current Hub revision (offline-safe failures)")
+        updates = menu.addAction(tr("storage.check_model_updates", "Check model updates"))
+        updates.setToolTip(tr("storage.compare_downloaded_models_with_the", "Compare downloaded models with the current Hub revision (offline-safe failures)"))
         updates.triggered.connect(self._check_model_updates)
         maintenance.setMenu(menu)
         head.addWidget(maintenance)
-        relocate = button("Relocate cache…", "folder", "primary")
+        relocate = button(tr("storage.relocate_cache", "Relocate cache…"), "folder", "primary")
         relocate.clicked.connect(self._relocate)
         head.addWidget(relocate)
         root.addLayout(head)
 
         tiles = QHBoxLayout()
         tiles.setSpacing(12)
-        self.tile_cache = StatTile("Hugging Face cache")
-        self.tile_reclaim = StatTile("Reclaimable")
-        self.tile_noelle = StatTile("Noelle data")
-        self.tile_disk = StatTile("Free disk")
+        self.tile_cache = StatTile(tr("storage.hugging_face_cache", "Hugging Face cache"))
+        self.tile_reclaim = StatTile(tr("storage.reclaimable", "Reclaimable"))
+        self.tile_noelle = StatTile(tr("storage.noelle_data", "Noelle data"))
+        self.tile_disk = StatTile(tr("storage.free_disk", "Free disk"))
         for tile in (self.tile_cache, self.tile_reclaim, self.tile_noelle, self.tile_disk):
             tiles.addWidget(tile)
         root.addLayout(tiles)
@@ -151,7 +160,7 @@ class StoragePage(QWidget):
         advisor_layout.setContentsMargins(14, 10, 14, 10)
         advisor_layout.setSpacing(6)
         advisor_head = QHBoxLayout()
-        advisor_head.addWidget(label("STORAGE ADVISOR", "eyebrow"))
+        advisor_head.addWidget(label(tr("storage.storage_advisor", "STORAGE ADVISOR"), "eyebrow"))
         advisor_head.addStretch(1)
         self.advisor_total = label("", "h3")
         advisor_head.addWidget(self.advisor_total)
@@ -171,7 +180,7 @@ class StoragePage(QWidget):
         self.downloads_panel = Panel()
         dl_layout = QVBoxLayout(self.downloads_panel)
         dl_layout.setContentsMargins(14, 10, 14, 10)
-        dl_layout.addWidget(label("DOWNLOADS", "eyebrow"))
+        dl_layout.addWidget(label(tr("storage_page.downloads_eyebrow", "DOWNLOADS"), "eyebrow"))
         self.downloads_list = QVBoxLayout()
         dl_layout.addLayout(self.downloads_list)
         self.downloads_panel.hide()
@@ -179,7 +188,7 @@ class StoragePage(QWidget):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Repository", "Size", "Files", "Revisions", "Last used", "Status"])
+        self.tree.setHeaderLabels([tr("storage.repository", "Repository"), tr("storage.size", "Size"), tr("storage.files", "Files"), tr("storage.revisions", "Revisions"), tr("storage.last_used", "Last used"), tr("storage.status", "Status")])
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for col, width in ((1, 90), (2, 60), (3, 80), (4, 100), (5, 190)):
             self.tree.setColumnWidth(col, width)
@@ -190,11 +199,11 @@ class StoragePage(QWidget):
         side = Panel()
         side_layout = QVBoxLayout(side)
         side_layout.setContentsMargins(14, 12, 14, 12)
-        side_layout.addWidget(label("NOELLE DATA", "eyebrow"))
+        side_layout.addWidget(label(tr("storage.noelle_data_2", "NOELLE DATA"), "eyebrow"))
         self.usage_rows = QVBoxLayout()
         side_layout.addLayout(self.usage_rows)
         side_layout.addStretch(1)
-        open_home = button("Open data folder", "folder", "ghost")
+        open_home = button(tr("storage.open_data_folder", "Open data folder"), "folder", "ghost")
         open_home.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.home()))))
         side_layout.addWidget(open_home)
         splitter.addWidget(side)
@@ -220,7 +229,7 @@ class StoragePage(QWidget):
         self._scanning = True
         self.spinner.start()
         cache = self.cache_dir()
-        self.cache_path.setText(f"Hugging Face cache: {cache}")
+        self.cache_path.setText(tr("storage.hugging_face_cache_cache", "Hugging Face cache: {cache}", cache=cache))
 
         def work() -> tuple[Any, dict[str, int], dict[str, int]]:
             report = storage_service.scan_hf_cache(cache)
@@ -237,7 +246,7 @@ class StoragePage(QWidget):
         def failed(message: str) -> None:
             self._scanning = False
             self.spinner.stop()
-            self.warnings.set_text(f"Could not scan the cache: {message}")
+            self.warnings.set_text(tr("storage.could_not_scan_the_cache", "Could not scan the cache: {message}", message=message))
             self.warnings.show()
 
         runner().submit(work, on_result=done, on_error=failed)
@@ -247,12 +256,15 @@ class StoragePage(QWidget):
         records = {r.repo_id: r for r in self.ctx.registry.list_models()}
         registered = set(records)
         active = self.ctx.downloads.active_repos()
-        self.tile_cache.set(format_bytes(report.total_size), f"{len(report.repos)} repositories · {report.scanner} scan")
+        self.tile_cache.set(format_bytes(report.total_size),
+                            tr("storage_page.cache_caption", "{count} repositories · {scanner} scan",
+                               count=len(report.repos), scanner=report.scanner))
         self.tile_reclaim.set(format_bytes(report.reclaimable_bytes),
-                              f"{format_bytes(report.detached_bytes)} old revisions · "
-                              f"{format_bytes(report.incomplete_bytes)} partial")
+                              tr("storage_page.reclaim_caption", "{old} old revisions · {partial} partial",
+                                 old=format_bytes(report.detached_bytes), partial=format_bytes(report.incomplete_bytes)))
         self.tile_noelle.set(format_bytes(usage.get("total", 0)), str(paths.home()).replace(str(Path.home()), "~"))
-        self.tile_disk.set(format_bytes(disk.get("free", 0)), f"of {format_bytes(disk.get('total', 0))}")
+        self.tile_disk.set(format_bytes(disk.get("free", 0)),
+                           tr("storage_page.disk_caption", "of {total}", total=format_bytes(disk.get("total", 0))))
         self.prune_incomplete_btn.setEnabled(report.incomplete_bytes > 0)
         self.prune_detached_btn.setEnabled(report.detached_bytes > 0)
         self._render_advice(usage)
@@ -265,18 +277,20 @@ class StoragePage(QWidget):
         for repo in sorted(report.repos, key=lambda r: r.size_bytes, reverse=True):
             status = []
             if repo.repo_id in active:
-                status.append("downloading")
+                status.append(tr("storage_page.repo_downloading", "downloading"))
             if repo.repo_id in registered:
-                status.append("in Noelle")
+                status.append(tr("storage_page.repo_in_noelle", "in Noelle"))
                 if (records[repo.repo_id].metadata or {}).get("update_sha"):
-                    status.append("↓ update available")
+                    status.append(tr("storage_page.repo_update_available", "↓ update available"))
             detached = sum(1 for r in repo.revisions if r.detached)
             if detached:
-                status.append(f"{detached} old revision{'s' if detached > 1 else ''}")
+                status.append(tr("storage_page.old_revisions", "{count} old revisions", count=detached) if detached > 1
+                              else tr("storage_page.one_old_revision", "1 old revision"))
             if repo.incomplete:
-                status.append(f"{len(repo.incomplete)} partial file{'s' if len(repo.incomplete) > 1 else ''}")
+                status.append(tr("storage_page.partial_files", "{count} partial files", count=len(repo.incomplete))
+                              if len(repo.incomplete) > 1 else tr("storage_page.one_partial_file", "1 partial file"))
             if repo.corrupted:
-                status.append("corrupted")
+                status.append(tr("storage_page.repo_corrupted", "corrupted"))
             item = QTreeWidgetItem([repo.repo_id, format_bytes(repo.size_bytes), str(repo.nb_files),
                                     str(len(repo.revisions)), time_ago(repo.last_accessed) if repo.last_accessed else "—",
                                     " · ".join(status)])
@@ -286,11 +300,12 @@ class StoragePage(QWidget):
             item.setData(0, ROLE_TYPE, repo.repo_type)
             item.setToolTip(0, f"{repo.repo_type} · {repo.path}")
             for revision in repo.revisions:
-                refs = ", ".join(revision.refs) if revision.refs else "detached"
+                refs = ", ".join(revision.refs) if revision.refs else tr("storage_page.revision_detached", "detached")
                 child = QTreeWidgetItem([f"{revision.commit[:10]}  ({refs})", format_bytes(revision.size_bytes),
                                          str(revision.nb_files), "",
                                          time_ago(revision.last_modified) if revision.last_modified else "",
-                                         f"frees {format_bytes(revision.exclusive_bytes)}" if revision.detached else ""])
+                                         tr("storage_page.revision_frees", "frees {size}",
+                                            size=format_bytes(revision.exclusive_bytes)) if revision.detached else ""])
                 child.setData(0, ROLE_KIND, "revision")
                 child.setData(0, ROLE_ID, revision.commit)
                 child.setData(0, ROLE_PATH, str(revision.snapshot_path))
@@ -299,11 +314,17 @@ class StoragePage(QWidget):
             self.tree.addTopLevelItem(item)
         clear_layout(self.usage_rows)
         total = max(usage.get("total", 0), 1)
+        usage_names = {"models": tr("storage_page.usage_models", "models"),
+                       "environments": tr("storage_page.usage_environments", "environments"),
+                       "vector_store": tr("storage_page.usage_vector_store", "vector store"),
+                       "projects": tr("storage_page.usage_projects", "projects"),
+                       "logs": tr("storage_page.usage_logs", "logs"),
+                       "other": tr("storage_page.usage_other", "other")}
         for key in ("models", "environments", "vector_store", "projects", "logs", "other"):
             if key not in usage:
                 continue
             row = QHBoxLayout()
-            row.addWidget(label(key.replace("_", " "), "muted"))
+            row.addWidget(label(usage_names[key], "muted"))
             row.addStretch(1)
             row.addWidget(label(format_bytes(usage[key]), "mono"))
             self.usage_rows.addLayout(row)
@@ -316,18 +337,15 @@ class StoragePage(QWidget):
         from noelle.app.services.storage_advisor import advise
 
         advice = advise(self.report, self.ctx.registry.list_models(), usage)
-        self.advisor_total.setText(f"Potential cleanup: {format_bytes(advice.potential_bytes)}")
+        self.advisor_total.setText(tr("storage.potential_cleanup_format_bytes", "Potential cleanup: {format_bytes}", format_bytes=format_bytes(advice.potential_bytes)))
         self.advisor_breakdown.setText(
-            f"Active models {format_bytes(advice.active_bytes)} · not used for {advice.unused_days}+ days "
-            f"{format_bytes(advice.unused_bytes)} · partial downloads {format_bytes(advice.partial_bytes)} · "
-            f"old revisions {format_bytes(advice.old_revision_bytes)} · local builds "
-            f"{format_bytes(advice.derived_bytes)}")
+            tr("storage.active_models_format_bytes_not", "Active models {format_bytes} · not used for {unused_days}+ days {format_bytes_2} · partial downloads {format_bytes_3} · old revisions {format_bytes_4} · local builds {format_bytes_5}", format_bytes=format_bytes(advice.active_bytes), unused_days=advice.unused_days, format_bytes_2=format_bytes(advice.unused_bytes), format_bytes_3=format_bytes(advice.partial_bytes), format_bytes_4=format_bytes(advice.old_revision_bytes), format_bytes_5=format_bytes(advice.derived_bytes)))
         clear_layout(self.advisor_rows)
         for item in advice.unused[:5]:
             row = QHBoxLayout()
             row.addWidget(label(item.repo_id), 1)
-            row.addWidget(label(f"{format_bytes(item.size_bytes)} · not used for {item.days} days", "faint"))
-            delete = button("Delete…", "trash", "ghost")
+            row.addWidget(label(tr("storage.format_bytes_not_used_for", "{format_bytes} · not used for {days} days", format_bytes=format_bytes(item.size_bytes), days=item.days), "faint"))
+            delete = button(tr("storage.delete", "Delete…"), "trash", "ghost")
             delete.clicked.connect(lambda _=False, repo=item.repo_id: self._delete_repo(repo))
             row.addWidget(delete)
             self.advisor_rows.addLayout(row)
@@ -358,22 +376,24 @@ class StoragePage(QWidget):
             self.spinner.stop()
             warnings = [str(item) for item in (getattr(result, "warnings", None) or []) if item]
             if warnings:  # e.g. a locked file on Windows: never claim a clean deletion
-                QMessageBox.warning(self, "Storage", "The operation finished with warnings:\n\n" +
-                                    "\n".join(warnings[:10]))
+                QMessageBox.warning(self, tr("storage.storage", "Storage"),
+                                    tr("storage_page.finished_with_warnings",
+                                       "The operation finished with warnings:\n\n{warnings}",
+                                       warnings="\n".join(warnings[:10])))
                 self.rescan()
                 return
             self._after_delete(describe(result))
 
         runner().submit(fn, *args, **kwargs, on_result=done,
                         on_error=lambda message: (self.spinner.stop(),
-                                                  QMessageBox.warning(self, "Storage", f"Operation failed: {message}")))
+                                                  QMessageBox.warning(self, tr("storage.storage", "Storage"), tr("storage.operation_failed_message", "Operation failed: {message}", message=message))))
 
     def _import_cached(self) -> None:
         from noelle.app.services.library_import import import_cached_models
 
         def done(added: list[str]) -> None:
-            self.ctx.toast(f"Added {len(added)} cached model(s) to the library." if added else
-                           "No new complete models found in the cache.", "success" if added else "info")
+            self.ctx.toast(tr("storage.added_len_cached_model_s", "Added {len} cached model(s) to the library.", len=len(added)) if added else
+                           tr("storage.no_new_complete_models_found", "No new complete models found in the cache."), "success" if added else "info")
             self.rescan()
 
         runner().submit(import_cached_models, self.ctx.registry, self.cache_dir(), on_result=done)
@@ -396,18 +416,18 @@ class StoragePage(QWidget):
             return external_models.register_external_models(self.ctx.registry, found)
 
         def done(added: list[str]) -> None:
-            self.ctx.toast(f"Imported {len(added)} model(s) from Ollama / LM Studio." if added else
-                           "No Ollama or LM Studio models were found.", "success" if added else "info")
+            self.ctx.toast(tr("storage.imported_len_model_s_from", "Imported {len} model(s) from Ollama / LM Studio.", len=len(added)) if added else
+                           tr("storage.no_ollama_or_lm_studio", "No Ollama or LM Studio models were found."), "success" if added else "info")
             self.rescan()
 
         runner().submit(work, on_result=done,
-                        on_error=lambda message: QMessageBox.warning(self, "External models", message))
+                        on_error=lambda message: QMessageBox.warning(self, tr("storage.external_models", "External models"), message))
 
     def _check_model_updates(self) -> None:
         from noelle.app.services import update_checker
 
         if self.ctx.settings.get("privacy.local_only", False):
-            self.ctx.toast("Update checks are disabled in Local-only mode.", "info")
+            self.ctx.toast(tr("storage.update_checks_are_disabled_in", "Update checks are disabled in Local-only mode."), "info")
             return
         records = [r for r in self.ctx.registry.list_models() if r.source == "hub"]
         self.spinner.start()
@@ -419,43 +439,49 @@ class StoragePage(QWidget):
                 if record is not None:
                     record.metadata = {**(record.metadata or {}), "update_sha": update.latest_sha}
                     self.ctx.registry.upsert_model(record)
-            self.ctx.toast(f"{len(updates)} model update(s) available." if updates else
-                           "All downloaded Hub models are up to date.", "info")
+            self.ctx.toast(tr("storage.len_model_update_s_available", "{len} model update(s) available.", len=len(updates)) if updates else
+                           tr("storage.all_downloaded_hub_models_are", "All downloaded Hub models are up to date."), "info")
             self.rescan()
 
         runner().submit(update_checker.check_models, records, api=self.ctx.hf._api(),
                         on_result=done,
                         on_error=lambda message: (self.spinner.stop(),
-                                                  QMessageBox.warning(self, "Model updates", message)))
+                                                  QMessageBox.warning(self, tr("storage.model_updates", "Model updates"), message)))
 
     def _after_delete(self, message: str) -> None:
         removed = self.ctx.registry.prune_missing()
-        self.ctx.toast(message + (f" · {len(removed)} model(s) removed from the library" if removed else ""), "success")
+        self.ctx.toast(tr("storage_page.deleted_and_removed", "{message} · {count} model(s) removed from the library",
+                          message=message, count=len(removed)) if removed else message, "success")
         self.rescan()
 
     def _prune_incomplete(self) -> None:
         from noelle.app.services import storage_service
 
         if self.report is None or not self._confirm(
-                "Prune partial downloads",
-                f"Delete {format_bytes(self.report.incomplete_bytes)} of unfinished download files (*.incomplete)? "
-                "Files from downloads that are running right now are skipped."):
+                tr("storage.prune_partial_downloads", "Prune partial downloads"),
+                tr("storage_page.confirm_prune_partial",
+                   "Delete {size} of unfinished download files (*.incomplete)? "
+                   "Files from downloads that are running right now are skipped.",
+                   size=format_bytes(self.report.incomplete_bytes))):
             return
         self._run_storage_op(storage_service.prune_incomplete, self.cache_dir(),
                              exclude_repos=self.ctx.downloads.active_repos(),
-                             describe=lambda r: f"Freed {format_bytes(r.freed_bytes)} ({len(r.removed)} partial files)")
+                             describe=lambda r: tr("storage_page.freed_partial_files", "Freed {size} ({count} partial files)",
+                                                   size=format_bytes(r.freed_bytes), count=len(r.removed)))
 
     def _prune_detached(self) -> None:
         from noelle.app.services import storage_service
 
         if self.report is None or not self._confirm(
-                "Prune old revisions",
-                f"Delete revisions that no branch or tag points to ({format_bytes(self.report.detached_bytes)})? "
-                "Files shared with current revisions are kept."):
+                tr("storage.prune_old_revisions", "Prune old revisions"),
+                tr("storage_page.confirm_prune_revisions",
+                   "Delete revisions that no branch or tag points to ({size})? "
+                   "Files shared with current revisions are kept.", size=format_bytes(self.report.detached_bytes))):
             return
         self._run_storage_op(storage_service.prune_detached, self.cache_dir(),
                              exclude_repos=self.ctx.downloads.active_repos(),
-                             describe=lambda r: f"Freed {format_bytes(r.freed_bytes)} ({len(r.deleted)} revisions)")
+                             describe=lambda r: tr("storage_page.freed_revisions", "Freed {size} ({count} revisions)",
+                                                   size=format_bytes(r.freed_bytes), count=len(r.deleted)))
 
     def _context_menu(self, pos: Any) -> None:
         item = self.tree.itemAt(pos)
@@ -463,17 +489,17 @@ class StoragePage(QWidget):
             return
         menu = QMenu(self)
         kind = item.data(0, ROLE_KIND)
-        menu.addAction("Show in folder", lambda: self._open_item(item))
+        menu.addAction(tr("storage.show_in_folder", "Show in folder"), lambda: self._open_item(item))
         if kind == "repo":
             repo_id = item.data(0, ROLE_ID)
             if self.ctx.registry.get_model(repo_id) is not None:
-                menu.addAction("Open in Workspace", lambda: self.ctx.open_model(repo_id))
+                menu.addAction(tr("storage.open_in_workspace", "Open in Workspace"), lambda: self.ctx.open_model(repo_id))
             menu.addSeparator()
-            menu.addAction("Delete repository…", lambda: self._delete_repo(
+            menu.addAction(tr("storage.delete_repository", "Delete repository…"), lambda: self._delete_repo(
                     repo_id, item.data(0, ROLE_TYPE) or "model"))
         else:
             menu.addSeparator()
-            menu.addAction("Delete this revision…", lambda: self._delete_revision(item.data(1, ROLE_ID),
+            menu.addAction(tr("storage.delete_this_revision", "Delete this revision…"), lambda: self._delete_revision(item.data(1, ROLE_ID),
                                                                                item.data(0, ROLE_ID)))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
@@ -486,14 +512,15 @@ class StoragePage(QWidget):
         from noelle.app.services import storage_service
 
         if repo_id in self.ctx.downloads.active_repos():
-            self.ctx.toast("Pause or cancel its download first.", "warning")
+            self.ctx.toast(tr("storage.pause_or_cancel_its_download", "Pause or cancel its download first."), "warning")
             return
         repo = next((r for r in self.report.repos
                      if r.repo_id == repo_id and r.repo_type == repo_type), None) if self.report else None
         size = format_bytes(repo.size_bytes) if repo else "?"
-        if not self._confirm("Delete repository", f"Permanently delete {repo_type}/{repo_id} ({size}) from the "
-                                                  "Hugging Face cache? Other tools that use this cache will need to "
-                                                  "download it again."):
+        if not self._confirm(tr("storage_page.delete_repository_title", "Delete repository"),
+                             tr("storage_page.confirm_delete_repository",
+                                "Permanently delete {repo} ({size}) from the Hugging Face cache? Other tools that use "
+                                "this cache will need to download it again.", repo=f"{repo_type}/{repo_id}", size=size)):
             return
         for loaded in self.ctx.runtime.loaded_models:
             if loaded.get("model_id") == repo_id:
@@ -501,49 +528,55 @@ class StoragePage(QWidget):
 
                 self.ctx.runtime.request(Command.UNLOAD_MODEL, {"key": loaded["key"]})
         self._run_storage_op(storage_service.delete_repo, repo_id, self.cache_dir(), repo_type=repo_type,
-                             describe=lambda freed: f"Deleted {repo_type}/{repo_id} · freed {format_bytes(freed)}")
+                             describe=lambda freed: tr("storage_page.deleted_repository", "Deleted {repo} · freed {size}",
+                                                       repo=f"{repo_type}/{repo_id}", size=format_bytes(freed)))
 
     def _delete_revision(self, repo_id: str, commit: str) -> None:
         from noelle.app.services import storage_service
 
         if repo_id in self.ctx.downloads.active_repos():
-            self.ctx.toast("Pause or cancel its download first.", "warning")
+            self.ctx.toast(tr("storage.pause_or_cancel_its_download", "Pause or cancel its download first."), "warning")
             return
-        if not self._confirm("Delete revision", f"Delete revision {commit[:10]} of {repo_id}? Files shared with other "
-                                                "revisions are kept."):
+        if not self._confirm(tr("storage_page.delete_revision_title", "Delete revision"),
+                             tr("storage_page.confirm_delete_revision",
+                                "Delete revision {commit} of {repo}? Files shared with other revisions are kept.",
+                                commit=commit[:10], repo=repo_id)):
             return
         self._run_storage_op(storage_service.delete_revisions, [commit], self.cache_dir(), repo_id=repo_id,
-                             describe=lambda r: f"Freed {format_bytes(r.freed_bytes)}")
+                             describe=lambda r: tr("storage_page.freed_size", "Freed {size}",
+                                                   size=format_bytes(r.freed_bytes)))
 
     # ------------------------------------------------------------- relocation
     def _relocate(self) -> None:
         from noelle.app.services import storage_service
 
         if self.ctx.downloads.active_repos():
-            self.ctx.toast("Pause running downloads before moving the cache.", "warning")
+            self.ctx.toast(tr("storage.pause_running_downloads_before_moving", "Pause running downloads before moving the cache."), "warning")
             return
         if not self.ctx.settings.get("storage.hf_home") and os.environ.get("HF_HUB_CACHE"):
             # HF_HUB_CACHE points at the cache directory itself; its parent is not an HF_HOME.
             QMessageBox.information(
-                self, "Relocate cache",
-                "This cache is configured with the HF_HUB_CACHE environment variable, which names the cache "
-                "directory itself. Move it manually, or clear HF_HUB_CACHE and set an HF_HOME folder first.")
+                self, tr("storage.relocate_cache_2", "Relocate cache"),
+                tr("storage.this_cache_is_configured_with", "This cache is configured with the HF_HUB_CACHE environment variable, which names the cache "
+                "directory itself. Move it manually, or clear HF_HUB_CACHE and set an HF_HOME folder first."))
             return
         current_home = self.cache_dir().parent
-        target_parent = QFileDialog.getExistingDirectory(self, "Choose the drive or folder for the model cache")
+        target_parent = QFileDialog.getExistingDirectory(self, tr("storage.choose_the_drive_or_folder", "Choose the drive or folder for the model cache"))
         if not target_parent:
             return
         new_home = Path(target_parent) / "huggingface"
         size = format_bytes(self.report.total_size) if self.report else "?"
         if not self._confirm(
-                "Relocate cache",
-                f"Move the whole Hugging Face cache ({size})\n\nfrom  {current_home}\nto    {new_home}\n\n"
-                "Noelle will use the new location immediately. Other tools keep using the old path unless you set "
-                "HF_HOME for them too. The model runtime restarts afterwards."):
+                tr("storage.relocate_cache_2", "Relocate cache"),
+                tr("storage_page.confirm_relocate",
+                   "Move the whole Hugging Face cache ({size})\n\nfrom  {source}\nto    {target}\n\n"
+                   "Noelle will use the new location immediately. Other tools keep using the old path unless you set "
+                   "HF_HOME for them too. The model runtime restarts afterwards.",
+                   size=size, source=current_home, target=new_home)):
             return
         stop = threading.Event()
-        dialog = QProgressDialog("Moving the cache…", "Cancel", 0, 1000, self)
-        dialog.setWindowTitle("Relocating cache")
+        dialog = QProgressDialog(tr("storage.moving_the_cache", "Moving the cache…"), tr("storage.cancel", "Cancel"), 0, 1000, self)
+        dialog.setWindowTitle(tr("storage.relocating_cache", "Relocating cache"))
         dialog.setMinimumDuration(0)
         dialog.canceled.connect(stop.set)
         self.ctx.runtime.stop()
@@ -555,7 +588,7 @@ class StoragePage(QWidget):
         def on_progress(data: tuple[int, int, str]) -> None:
             done, total, name = data
             dialog.setValue(int(done / total * 1000) if total else 0)
-            dialog.setLabelText(f"Moving {name}…\n{format_bytes(done)} of {format_bytes(total)}")
+            dialog.setLabelText(tr("storage.moving_name_format_bytes_of", "Moving {name}…\n{format_bytes} of {format_bytes_2}", name=name, format_bytes=format_bytes(done), format_bytes_2=format_bytes(total)))
 
         def on_done(result: Any) -> None:
             dialog.close()
@@ -569,13 +602,12 @@ class StoragePage(QWidget):
             os.environ["HF_HOME"] = str(result.new_hf_home)
             os.environ.pop("HF_HUB_CACHE", None)
             self.ctx.runtime.start()
-            self.ctx.toast(f"Cache moved ({result.method}, {format_bytes(result.moved_bytes)}). For other tools add: "
-                           f"{storage_service.shell_export_line(result.new_hf_home)}", "success")
+            self.ctx.toast(tr("storage.cache_moved_method_format_bytes", "Cache moved ({method}, {format_bytes}). For other tools add: {shell_export_line}", method=result.method, format_bytes=format_bytes(result.moved_bytes), shell_export_line=storage_service.shell_export_line(result.new_hf_home)), "success")
             self.rescan()
 
         def on_error(message: str) -> None:
             dialog.close()
             self.ctx.runtime.start()
-            QMessageBox.warning(self, "Relocation failed", f"The cache was not moved: {message}")
+            QMessageBox.warning(self, tr("storage.relocation_failed", "Relocation failed"), tr("storage.the_cache_was_not_moved", "The cache was not moved: {message}", message=message))
 
         runner().submit(work, on_progress=on_progress, on_result=on_done, on_error=on_error)

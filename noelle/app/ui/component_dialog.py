@@ -13,6 +13,7 @@ from noelle.app.services import components
 from noelle.app.services.task_runner import runner
 from noelle.app.ui.widgets.common import Spinner, button, error_html, label
 from noelle.runtime.preflight import format_bytes
+from noelle.app.i18n import tr
 
 
 class ComponentInstallDialog(QDialog):
@@ -21,7 +22,7 @@ class ComponentInstallDialog(QDialog):
 
     def __init__(self, parent: QWidget | None = None, *, reason: str | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Download llama.cpp tools?")
+        self.setWindowTitle(tr("component.download_llama_cpp_tools", "Download llama.cpp tools?"))
         self.setMinimumWidth(560)
         self.release: components.ComponentRelease | None = None
         self.result_info: dict[str, Any] | None = None
@@ -36,12 +37,12 @@ class ComponentInstallDialog(QDialog):
         art.setPixmap(icons.pixmap("download", theme.ACCENT, 28))
         head.addWidget(art, 0, Qt.AlignmentFlag.AlignTop)
         titles = QVBoxLayout()
-        titles.addWidget(label("Download llama.cpp tools?", "h2"))
-        titles.addWidget(label(reason or "GGUF quantization and GGUF models need the llama.cpp tools. Noelle can "
-                                         "download them for you.", "muted", wrap=True))
+        titles.addWidget(label(tr("component.download_llama_cpp_tools", "Download llama.cpp tools?"), "h2"))
+        titles.addWidget(label(reason or tr("component.gguf_quantization_and_gguf_models", "GGUF quantization and GGUF models need the llama.cpp tools. Noelle can "
+                                         "download them for you."), "muted", wrap=True))
         head.addLayout(titles, 1)
         root.addLayout(head)
-        self.details = label("Checking the latest llama.cpp release…", wrap=True, selectable=True)
+        self.details = label(tr("component.checking_the_latest_llama_cpp", "Checking the latest llama.cpp release…"), wrap=True, selectable=True)
         root.addWidget(self.details)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
@@ -53,10 +54,10 @@ class ComponentInstallDialog(QDialog):
         self.spinner = Spinner(16)
         buttons.addWidget(self.spinner)
         buttons.addStretch(1)
-        self.cancel_btn = button("Not now", None, "ghost")
+        self.cancel_btn = button(tr("component.not_now", "Not now"), None, "ghost")
         self.cancel_btn.clicked.connect(self._cancel)
         buttons.addWidget(self.cancel_btn)
-        self.install_btn = button("Download and install", "download", "primary")
+        self.install_btn = button(tr("component.download_and_install", "Download and install"), "download", "primary")
         self.install_btn.setEnabled(False)
         self.install_btn.clicked.connect(self._install)
         buttons.addWidget(self.install_btn)
@@ -68,29 +69,26 @@ class ComponentInstallDialog(QDialog):
         self.spinner.stop()
         self.release = release
         self.details.setText(
-            f"<b>What:</b> llama.cpp {release.tag} — <code>{release.asset_name}</code> "
-            f"({format_bytes(release.asset_size)}) plus the GGUF converter script from the same release.<br>"
-            f"<b>From:</b> {release.homepage} (official releases, {release.license} licence)<br>"
-            f"<b>To:</b> {components.install_root()}<br>"
-            "<b>Checks:</b> binaries against the SHA-256 GitHub publishes, converter files against the release "
-            "tag's git hashes; nothing outside that folder is changed.")
+            tr("component.b_what_b_llama_cpp", "<b>What:</b> llama.cpp {tag} — <code>{asset_name}</code> ({format_bytes}) plus the GGUF converter script from the same release.<br><b>From:</b> {homepage} (official releases, {license} licence)<br><b>To:</b> {install_root}<br><b>Checks:</b> binaries against the SHA-256 GitHub publishes, converter files against the release tag's git hashes; nothing outside that folder is changed.", tag=release.tag, asset_name=release.asset_name, format_bytes=format_bytes(release.asset_size), homepage=release.homepage, license=release.license, install_root=components.install_root()))
         if not release.asset_sha256:
-            self.details.setText(self.details.text() + f"<br><span style='color:{theme.DANGER}'>GitHub did not "
-                                 "publish a checksum for this build, so it cannot be installed.</span>")
+            no_checksum = tr("component_dialog.no_checksum",
+                             "GitHub did not publish a checksum for this build, so it cannot be installed.")
+            self.details.setText(self.details.text() + f"<br><span style='color:{theme.DANGER}'>{no_checksum}</span>")
             return
         self.install_btn.setEnabled(True)
 
     def _resolve_failed(self, message: str) -> None:
         self.spinner.stop()
-        self.details.setText(error_html(f"Could not look up llama.cpp releases: {message}"))
-        self.cancel_btn.setText("Close")
+        self.details.setText(error_html(tr("component_dialog.lookup_failed", "Could not look up llama.cpp releases: {message}",
+                                           message=message)))
+        self.cancel_btn.setText(tr("component.close", "Close"))
 
     def _install(self) -> None:
         if self.release is None or self._installing:
             return
         self._installing = True
         self.install_btn.setEnabled(False)
-        self.cancel_btn.setText("Cancel")
+        self.cancel_btn.setText(tr("component.cancel", "Cancel"))
         self.progress.show()
         self.spinner.start()
 
@@ -104,16 +102,19 @@ class ComponentInstallDialog(QDialog):
         total, current = data.get("total"), data.get("current")
         if stage == "download" and total:
             self.progress.setValue(int(current / total * 1000))
-            self.status.setText(f"Downloading {data.get('file')} — {format_bytes(current)} of {format_bytes(total)}")
+            self.status.setText(tr("component.downloading_get_format_bytes_of", "Downloading {get} — {format_bytes} of {format_bytes_2}", get=data.get('file'), format_bytes=format_bytes(current), format_bytes_2=format_bytes(total)))
         elif stage == "download":
             self.progress.setRange(0, 0)
-            self.status.setText(f"Downloading {data.get('file')} — {format_bytes(current)}")
+            self.status.setText(tr("component.downloading_get_format_bytes", "Downloading {get} — {format_bytes}", get=data.get('file'), format_bytes=format_bytes(current)))
         elif stage in ("verified", "downloaded"):
             self.progress.setRange(0, 1000)
             self.progress.setValue(1000)
-            self.status.setText(f"{data.get('file')} {'verified (SHA-256)' if stage == 'verified' else 'downloaded'}")
+            if stage == "verified":
+                self.status.setText(tr("component_dialog.file_verified", "{file} verified (SHA-256)", file=data.get('file')))
+            else:
+                self.status.setText(tr("component_dialog.file_downloaded", "{file} downloaded", file=data.get('file')))
         elif stage == "extract":
-            self.status.setText("Installing…")
+            self.status.setText(tr("component.installing", "Installing…"))
 
     def _done(self, info: dict[str, Any]) -> None:
         from noelle.runtime import capabilities
@@ -121,7 +122,7 @@ class ComponentInstallDialog(QDialog):
         capabilities.detect_backends_cached.cache_clear()  # the advisor should see the new tools right away
         self.spinner.stop()
         self.result_info = info
-        self.status.setText(f"Installed llama.cpp {info.get('tag')}.")
+        self.status.setText(tr("component.installed_llama_cpp_get", "Installed llama.cpp {get}.", get=info.get('tag')))
         self.accept()
 
     def _failed(self, message: str) -> None:
@@ -129,9 +130,9 @@ class ComponentInstallDialog(QDialog):
         self._installing = False
         self.progress.hide()
         cancelled = self._stop.is_set()
-        self.status.setText("Cancelled — nothing was installed." if cancelled else
-                            error_html(f"Install failed: {message}"))
-        self.cancel_btn.setText("Close")
+        self.status.setText(tr("component.cancelled_nothing_was_installed", "Cancelled — nothing was installed.") if cancelled else
+                            error_html(tr("component_dialog.install_failed", "Install failed: {message}", message=message)))
+        self.cancel_btn.setText(tr("component.close", "Close"))
         self.install_btn.setEnabled(not cancelled and self.release is not None)
         self._stop.clear()
 

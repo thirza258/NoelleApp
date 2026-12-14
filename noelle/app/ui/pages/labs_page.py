@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 from noelle.app.context import AppContext
 from noelle.app.ui.widgets.common import label
 from noelle.app.ui.widgets.labs_common import ProviderLookup
+from noelle.app.i18n import tr
 
 
 class LabsPage(QWidget):
@@ -27,11 +28,11 @@ class LabsPage(QWidget):
         root.setSpacing(10)
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        titles.addWidget(label("ENGINEERING LABS", "eyebrow"))
-        titles.addWidget(label("Evaluation Labs", "h2"))
-        titles.addWidget(label("Benchmark on-device models against cloud APIs on identical inputs: retrieval quality, "
+        titles.addWidget(label(tr("labs.engineering_labs", "ENGINEERING LABS"), "eyebrow"))
+        titles.addWidget(label(tr("labs.evaluation_labs", "Evaluation Labs"), "h2"))
+        titles.addWidget(label(tr("labs.benchmark_on_device_models_against", "Benchmark on-device models against cloud APIs on identical inputs: retrieval quality, "
                                "speech recognition under noise, blind listening tests and document extraction. "
-                               "Cloud backends are only used after you allow them.", "muted", wrap=True))
+                               "Cloud backends are only used after you allow them."), "muted", wrap=True))
         root.addLayout(titles)
 
         from noelle.app.ui.widgets.labs_embedding import EmbeddingLabTab
@@ -45,10 +46,10 @@ class LabsPage(QWidget):
         self.vision = VisionLabTab(ctx, self.providers)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        self.tabs.addTab(self.embedding, "Embedding Retrieval")
-        self.tabs.addTab(self.stt, "STT Robustness")
-        self.tabs.addTab(self.tts, "TTS A/B")
-        self.tabs.addTab(self.vision, "Vision Extraction")
+        self.tabs.addTab(self.embedding, tr("labs.embedding_retrieval", "Embedding Retrieval"))
+        self.tabs.addTab(self.stt, tr("labs.stt_robustness", "STT Robustness"))
+        self.tabs.addTab(self.tts, tr("labs.tts_a_b", "TTS A/B"))
+        self.tabs.addTab(self.vision, tr("labs.vision_extraction", "Vision Extraction"))
         self.tabs.currentChanged.connect(self._on_tab)
         root.addWidget(self.tabs, 1)
         self._active = False

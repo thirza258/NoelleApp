@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>故障排除 — Noelle 文档</title>
+  <meta name="description" content="常见问题的解决方法——内存不足、受限模型、远程代码被阻止、GGUF 工具、生成缓慢、安装程序警告和 API 错误。">
+  <link rel="canonical" href="https://noelle.nevatal.id/zh/docs/troubleshooting/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/troubleshooting/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/troubleshooting/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/troubleshooting/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/troubleshooting/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/troubleshooting/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/troubleshooting/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/troubleshooting/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="故障排除 — Noelle 文档">
+  <meta property="og:description" content="常见问题的解决方法——内存不足、受限模型、远程代码被阻止、GGUF 工具、生成缓慢、安装程序警告和 API 错误。">
+  <meta property="og:url" content="https://noelle.nevatal.id/zh/docs/troubleshooting/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../zh/" aria-label="Noelle 首页" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../zh/#features" data-i18n="nav.features">功能</a>
+        <a href="../../../zh/docs/" aria-current="page" data-i18n="nav.docs">文档</a>
+        <a href="../../../zh/docs/quickstart/" data-i18n="footer.quickstart">快速开始</a>
+        <a href="../../../zh/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../zh/#faq" data-i18n="nav.faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">语言</span><select data-language-switch aria-label="语言" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh" selected>简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="菜单" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="切换浅色和深色" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../zh/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">下载</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="文档"><h4 data-i18n="docs.section.getStarted">快速上手</h4><ul><li><a href="../../../zh/docs/">概览</a></li><li><a href="../../../zh/docs/install/">安装</a></li><li><a href="../../../zh/docs/quickstart/">快速开始</a></li></ul><h4 data-i18n="docs.section.using">使用 Noelle</h4><ul><li><a href="../../../zh/docs/mission/">Mission 模式</a></li><li><a href="../../../zh/docs/models/">模型与构建</a></li><li><a href="../../../zh/docs/evaluation/">评估实验室</a></li><li><a href="../../../zh/docs/knowledge/">知识库</a></li><li><a href="../../../zh/docs/storage/">存储</a></li></ul><h4 data-i18n="docs.section.developers">开发者</h4><ul><li><a href="../../../zh/docs/api/">本地 API</a></li><li><a href="../../../zh/docs/mcp/">MCP 服务器</a></li><li><a href="../../../zh/docs/cli/">命令行</a></li></ul><h4 data-i18n="docs.section.reference">参考</h4><ul><li><a href="../../../zh/docs/privacy/">隐私与安全</a></li><li><a href="../../../zh/docs/terms/">服务条款</a></li><li><a href="../../../zh/docs/troubleshooting/" aria-current="page">故障排除</a></li><li><a href="../../../zh/docs/changelog/">更新日志</a></li></ul></aside>
+    <article class="prose">
+      <h1>故障排除</h1>
+      <p class="page-lead">常见问题的解决方法——内存不足、受限模型、远程代码被阻止、GGUF 工具、生成缓慢、安装程序警告和 API 错误。</p>
+<h2 id="out-of-memory-when-loading-or-generating">加载或生成时提示“内存不足”<a class="heading-anchor" href="#out-of-memory-when-loading-or-generating" aria-label="链接到此部分">#</a></h2>
+<p>模型所需的内存超过了可用内存。在 <strong>Analysis</strong> 标签页中选择<strong>低内存</strong>配置文件或某个 4-bit 构建，关闭其他模型（大多数笔记本电脑只能容纳一个大型模型），并退出占用大量内存的应用。运行时会自行恢复；如果它已停止，请点击横幅中的<strong>重启运行时</strong>。</p>
+<h2 id="the-model-runtime-stopped-unexpectedly">“模型运行时意外停止”<a class="heading-anchor" href="#the-model-runtime-stopped-unexpectedly" aria-label="链接到此部分">#</a></h2>
+<p>点击<strong>重启运行时</strong>。<strong>显示日志</strong>会显示运行时最后写入的几行内容。日志位于 <code>~/.noelle/logs/</code>（<code>app.log</code>、<code>worker-stderr.log</code>、<code>server-access.log</code>、<code>mcp.log</code>）。</p>
+<h2 id="a-model-says-it-is-gated-401-or-403">模型提示它是受限模型（401 或 403）<a class="heading-anchor" href="#a-model-says-it-is-gated-401-or-403" aria-label="链接到此部分">#</a></h2>
+<p>在 huggingface.co 上打开该模型，用你的账户接受其许可证，然后在<strong>设置 › 账户</strong>中添加 Hugging Face token（只读 token 即可）。</p>
+<h2 id="remote-code-blocked">“远程代码已被阻止”<a class="heading-anchor" href="#remote-code-blocked" aria-label="链接到此部分">#</a></h2>
+<p>该仓库附带在模型加载时运行的 Python 代码。请先查看这些代码，然后在工作区侧边栏中选择<strong>允许一次</strong>、<strong>信任仓库</strong>或<strong>信任发布者</strong>。参见<a href="../../../zh/docs/models/#repositories-that-run-their-own-code">模型与构建</a>。</p>
+<h2 id="gguf-models-need-llama-cpp">GGUF 模型需要 llama.cpp<a class="heading-anchor" href="#gguf-models-need-llama-cpp" aria-label="链接到此部分">#</a></h2>
+<p>当你第一次需要时，Noelle 会提出下载官方的 llama.cpp 工具。你也可以在<strong>设置 › 组件</strong>中安装、更新或移除它们。</p>
+<h2 id="generation-is-slow">生成速度很慢<a class="heading-anchor" href="#generation-is-slow" aria-label="链接到此部分">#</a></h2>
+<p>查看模型的徽章和 <strong>Analysis</strong> 标签页：红色徽章或“CPU 回退”表示该模型无法装入你的 GPU。在 Mac 上，<strong>4-bit MLX</strong> 构建通常比全精度快好几倍；在没有强劲 GPU 的 PC 上，<strong>GGUF</strong> 构建是最佳选择。</p>
+<h2 id="macos-noelle-can-t-be-opened">macOS：“无法打开 Noelle”<a class="heading-anchor" href="#macos-noelle-can-t-be-opened" aria-label="链接到此部分">#</a></h2>
+<p>打开<strong>系统设置 › 隐私与安全性</strong>，向下滚动并点击<strong>仍要打开</strong>。这一步只需要做一次。</p>
+<h2 id="windows-windows-protected-your-pc">Windows：“Windows 已保护你的电脑”<a class="heading-anchor" href="#windows-windows-protected-your-pc" aria-label="链接到此部分">#</a></h2>
+<p>点击<strong>更多信息 › 仍要运行</strong>。</p>
+<h2 id="api-errors">API 错误<a class="heading-anchor" href="#api-errors" aria-label="链接到此部分">#</a></h2>
+<table class="table">
+<thead>
+<tr>
+<th>状态码</th>
+<th>原因</th>
+<th>解决方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>401</td>
+<td>设置了 API 密钥</td>
+<td>发送 <code>Authorization: Bearer &lt;key&gt;</code></td>
+</tr>
+<tr>
+<td>404 <code>model_not_found</code></td>
+<td>未知的模型或别名</td>
+<td>使用 <code>GET /v1/models</code> 返回的名称</td>
+</tr>
+<tr>
+<td>415</td>
+<td>请求体未以 JSON 格式发送</td>
+<td>添加 <code>Content-Type: application/json</code></td>
+</tr>
+<tr>
+<td>421</td>
+<td>请求发往了其他主机名</td>
+<td>使用 <code>http://127.0.0.1:8765</code> 或 <code>http://localhost:8765</code></td>
+</tr>
+<tr>
+<td>503 <code>worker_unavailable</code></td>
+<td>模型运行时未在运行</td>
+<td>打开 Noelle，启动或重启运行时</td>
+</tr>
+</tbody>
+</table>
+<h2 id="mcp-noelle-s-api-server-is-not-running">MCP：“Noelle 的 API 服务器未在运行”<a class="heading-anchor" href="#mcp-noelle-s-api-server-is-not-running" aria-label="链接到此部分">#</a></h2>
+<p>在 Noelle 的 <strong>API</strong> 页面上启动服务器；MCP 工具 <code>chat</code>、<code>embed</code> 和知识库工具都依赖它。</p>
+
+      <nav class="pager" aria-label="上一页和下一页"><a class="prev" href="../../../zh/docs/terms/"><span>上一页</span><b>服务条款</b></a><a class="next" href="../../../zh/docs/changelog/"><span>下一页</span><b>更新日志</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../zh/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">你的本地 AI 模型实验室——在你自己的电脑上发现、运行、评估并提供开源模型。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">产品</h4><ul><li><a href="../../../zh/#features" data-i18n="footer.features">功能</a></li><li><a href="../../../zh/#how" data-i18n="footer.how">工作原理</a></li><li><a href="../../../zh/#privacy" data-i18n="footer.privacy">隐私</a></li><li><a href="../../../zh/#developers" data-i18n="footer.developers">开发者</a></li><li><a href="../../../zh/#download" data-i18n="footer.download">下载</a></li><li><a href="../../../zh/#faq" data-i18n="footer.faq">常见问题</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">文档</h4><ul><li><a href="../../../zh/docs/" data-i18n="footer.docsOverview">概览</a></li><li><a href="../../../zh/docs/install/" data-i18n="footer.install">安装</a></li><li><a href="../../../zh/docs/quickstart/" data-i18n="footer.quickstart">快速开始</a></li><li><a href="../../../zh/docs/mission/" data-i18n="footer.mission">Mission 模式</a></li><li><a href="../../../zh/docs/models/" data-i18n="footer.models">模型与构建</a></li><li><a href="../../../zh/docs/evaluation/" data-i18n="footer.evaluation">评估实验室</a></li><li><a href="../../../zh/docs/knowledge/" data-i18n="footer.knowledge">知识库</a></li><li><a href="../../../zh/docs/storage/" data-i18n="footer.storage">存储</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">开发者与参考</h4><ul><li><a href="../../../zh/docs/api/" data-i18n="footer.api">本地 API</a></li><li><a href="../../../zh/docs/mcp/" data-i18n="footer.mcp">MCP 服务器</a></li><li><a href="../../../zh/docs/cli/" data-i18n="footer.cli">命令行</a></li><li><a href="../../../zh/docs/privacy/" data-i18n="footer.privacySecurity">隐私与安全</a></li><li><a href="../../../zh/docs/terms/" data-i18n="footer.terms">服务条款</a></li><li><a href="../../../zh/docs/troubleshooting/" data-i18n="footer.troubleshooting">故障排除</a></li><li><a href="../../../zh/docs/changelog/" data-i18n="footer.changelog">更新日志</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT 许可证</span></span>
+        <span><a href="../../../zh/docs/privacy/" data-i18n="footer.privacyPolicy">隐私政策</a> ·
+          <a href="../../../zh/docs/terms/" data-i18n="footer.terms">服务条款</a> ·
+          <a href="../../../zh/docs/changelog/" data-i18n="footer.changelog">更新日志</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../zh/#download" data-link="source" data-i18n="footer.source">源代码</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle import __version__, paths
 from noelle.app import theme
@@ -38,15 +39,16 @@ from noelle.runtime.preflight import format_bytes
 from noelle.runtime.protocol import Command, Event
 
 LAYOUTS = {1: [(0, 0)], 2: [(0, 0), (0, 1)], 4: [(0, 0), (0, 1), (1, 0), (1, 1)]}
+# (shown name, metric key); markdown_report also uses the names as row labels.
 METRIC_ROWS = [
-    ("Status", "status"),
-    ("Time to first token", "ttft_ms"),
-    ("Generation speed", "tokens_per_second"),
-    ("Peak memory", "model_peak_bytes"),
-    ("Precision", "precision"),
-    ("Engine / device", "engine"),
-    ("Load time", "load_ms"),
-    ("Tokens generated", "completion_tokens"),
+    (tr("comparative_page.metric_status", "Status"), "status"),
+    (tr("comparative_page.metric_ttft", "Time to first token"), "ttft_ms"),
+    (tr("comparative_page.metric_speed", "Generation speed"), "tokens_per_second"),
+    (tr("comparative_page.metric_peak_memory", "Peak memory"), "model_peak_bytes"),
+    (tr("comparative_page.metric_precision", "Precision"), "precision"),
+    (tr("comparative_page.metric_engine_device", "Engine / device"), "engine"),
+    (tr("comparative_page.metric_load_time", "Load time"), "load_ms"),
+    (tr("comparative_page.metric_tokens_generated", "Tokens generated"), "completion_tokens"),
 ]
 
 
@@ -66,27 +68,29 @@ class ComparativePage(QWidget):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        titles.addWidget(label("COMPARE WORKSPACE", "eyebrow"))
-        titles.addWidget(label("Compare models", "h2"))
-        titles.addWidget(label("One prompt, several local models. Views run in order on a single GPU lane and swap "
-                               "weights when they don't all fit.", "muted", wrap=True))
+        titles.addWidget(label(tr("comparative.compare_workspace", "COMPARE WORKSPACE"), "eyebrow"))
+        titles.addWidget(label(tr("comparative.compare_models", "Compare models"), "h2"))
+        titles.addWidget(label(tr("comparative.one_prompt_several_local_models", "One prompt, several local models. Views run in order on a single GPU lane and swap "
+                               "weights when they don't all fit."), "muted", wrap=True))
         head.addLayout(titles, 1)
         self._layout_group = QButtonGroup(self)
-        for count, text in ((1, "1 view"), (2, "2 views"), (4, "4 views")):
+        for count, text in ((1, tr("comparative_page.one_view", "1 view")),
+                            (2, tr("comparative_page.two_views", "2 views")),
+                            (4, tr("comparative_page.four_views", "4 views"))):
             btn = button(text, {1: "square", 2: "columns", 4: "grid"}[count], "segment", checkable=True)
             btn.clicked.connect(lambda _=False, c=count: self.set_view_count(c))
             self._layout_group.addButton(btn, count)
             head.addWidget(btn)
         self._layout_group.button(2).setChecked(True)
         head.addSpacing(10)
-        self.export_btn = button("Export", "save", "ghost")
+        self.export_btn = button(tr("comparative.export", "Export"), "save", "ghost")
         menu = QMenu(self)
-        menu.addAction("Markdown report…", lambda: self.export("md"))
-        menu.addAction("JSON…", lambda: self.export("json"))
+        menu.addAction(tr("comparative.markdown_report", "Markdown report…"), lambda: self.export("md"))
+        menu.addAction(tr("comparative.json", "JSON…"), lambda: self.export("json"))
         self.export_btn.setMenu(menu)
         self.export_btn.setEnabled(False)
         head.addWidget(self.export_btn)
-        self.run_btn = button("Run all", "play", "primary")
+        self.run_btn = button(tr("comparative.run_all", "Run all"), "play", "primary")
         self.run_btn.setMinimumWidth(110)
         self.run_btn.clicked.connect(self._run_or_stop)
         head.addWidget(self.run_btn)
@@ -97,15 +101,17 @@ class ComparativePage(QWidget):
         prompt_layout.setContentsMargins(14, 12, 14, 12)
         prompt_layout.setSpacing(8)
         top = QHBoxLayout()
-        top.addWidget(label("System", "muted"))
+        top.addWidget(label(tr("comparative.system", "System"), "muted"))
         self.system_prompt = QLineEdit(str(ctx.settings.get("generation.system_prompt", "")))
         top.addWidget(self.system_prompt, 1)
-        self.broadcast = QCheckBox("Broadcast prompt and parameters to all views")
+        self.broadcast = QCheckBox(tr("comparative.broadcast_prompt_and_parameters_to", "Broadcast prompt and parameters to all views"))
         self.broadcast.setChecked(True)
         self.broadcast.toggled.connect(self._on_broadcast)
         top.addWidget(self.broadcast)
         prompt_layout.addLayout(top)
-        self.prompt = QPlainTextEdit("Explain what a KV cache is and why it matters for long prompts, in four sentences.")
+        self.prompt = QPlainTextEdit(tr("comparative_page.default_prompt",
+                                        "Explain what a KV cache is and why it matters for long prompts, in four "
+                                        "sentences."))
         self.prompt.setFixedHeight(58)
         prompt_layout.addWidget(self.prompt)
         defaults = {k: ctx.settings.get(f"generation.{k}") for k in
@@ -130,7 +136,7 @@ class ComparativePage(QWidget):
         table_host = QWidget()
         table_layout = QVBoxLayout(table_host)
         table_layout.setContentsMargins(0, 6, 0, 0)
-        table_layout.addWidget(label("BENCHMARK", "eyebrow"))
+        table_layout.addWidget(label(tr("comparative_page.benchmark_eyebrow", "BENCHMARK"), "eyebrow"))
         self.table = QTableWidget(len(METRIC_ROWS), 2)
         self.table.setVerticalHeaderLabels([name for name, _ in METRIC_ROWS])
         self.table.verticalHeader().setDefaultSectionSize(theme.TABLE_ROW_HEIGHT)
@@ -211,10 +217,10 @@ class ComparativePage(QWidget):
                 entry["prompt"] = pane.prompt.text().strip() or prompt
             views.append(entry)
         if not views:
-            self.ctx.toast("Pick a downloaded text model in at least one view.", "info")
+            self.ctx.toast(tr("comparative.pick_a_downloaded_text_model", "Pick a downloaded text model in at least one view."), "info")
             return
         if self.broadcast.isChecked() and not prompt:
-            self.ctx.toast("Write a prompt first.", "info")
+            self.ctx.toast(tr("comparative.write_a_prompt_first", "Write a prompt first."), "info")
             return
         payload = {"views": views, "prompt": prompt, "system_prompt": self.system_prompt.text().strip() or None,
                    "params": self.params.values()}
@@ -227,7 +233,7 @@ class ComparativePage(QWidget):
         handle.finished.connect(self._on_done)
         handle.failed.connect(self._on_failed)
         self._handle = handle
-        self.run_btn.setText("Stop")
+        self.run_btn.setText(tr("comparative.stop", "Stop"))
         theme.set_prop(self.run_btn, "variant", "danger")
 
     def _pane(self, view: Any) -> ComparisonPane | None:
@@ -242,23 +248,18 @@ class ComparativePage(QWidget):
             mode = payload.get("mode")
             total, usable = payload.get("total_bytes", 0), payload.get("usable_bytes", 0)
             if mode == "retain":
-                self.plan_banner.set_text(f"<b>Retain mode</b> — all selected models fit together "
-                                          f"({format_bytes(total)} of {format_bytes(usable)} usable on "
-                                          f"{payload.get('device')}). They stay loaded; views run one after another.")
+                self.plan_banner.set_text(tr("comparative.b_retain_mode_b_all", "<b>Retain mode</b> — all selected models fit together ({format_bytes} of {format_bytes_2} usable on {get}). They stay loaded; views run one after another.", format_bytes=format_bytes(total), format_bytes_2=format_bytes(usable), get=payload.get('device')))
             else:
-                self.plan_banner.set_text(f"<b>Hot-swap mode</b> — the selected models need {format_bytes(total)}, more "
-                                          f"than the {format_bytes(usable)} usable. Each view loads, runs, then frees "
-                                          "memory (gc + cache flush) before the next one.")
+                self.plan_banner.set_text(tr("comparative.b_hot_swap_mode_b", "<b>Hot-swap mode</b> — the selected models need {format_bytes}, more than the {format_bytes_2} usable. Each view loads, runs, then frees memory (gc + cache flush) before the next one.", format_bytes=format_bytes(total), format_bytes_2=format_bytes(usable)))
             self.plan_banner.show()
         elif event == Event.VIEW_STARTED:
             pane = self._pane(payload.get("view"))
             if pane:
-                pane.set_status("executing" if payload.get("reuse_loaded") else "loading",
-                                "Executing" if payload.get("reuse_loaded") else "Loading")
+                pane.set_status("executing" if payload.get("reuse_loaded") else "loading")
         elif event == Event.STATUS:
             pane = self._pane(payload.get("view"))
             if pane and payload.get("stage") == "load":
-                pane.set_status("loading", "Loading")
+                pane.set_status("loading")
                 pane.footer.setText(payload.get("message", ""))
             elif pane and payload.get("stage") == "evict":
                 pane.footer.setText(payload.get("message", ""))
@@ -266,7 +267,7 @@ class ComparativePage(QWidget):
             pane = self._pane(payload.get("view"))
             if pane:
                 if pane.status != "executing":
-                    pane.set_status("executing", "Executing")
+                    pane.set_status("executing")
                 pane.append(payload.get("text", ""))
         elif event == Event.VIEW_COMPLETE:
             pane = self._pane(payload.get("view"))
@@ -288,7 +289,7 @@ class ComparativePage(QWidget):
                 output=result.get("text", ""), status=result.get("status", ""), metrics=result.get("metrics") or {})
         self.export_btn.setEnabled(bool(run.get("results")))
         self._record_experiment(run)
-        self.ctx.toast(f"Benchmark finished in {summary.get('total_ms', 0) / 1000:.1f} s", "success")
+        self.ctx.toast(tr("comparative.benchmark_finished_in_value_1f", "Benchmark finished in {value:.1f} s", value=summary.get('total_ms', 0) / 1000), "success")
 
     def _record_experiment(self, run: dict[str, Any]) -> None:
         """Also keep the run in the Evaluation Lab history (with model provenance and hardware)."""
@@ -316,21 +317,21 @@ class ComparativePage(QWidget):
             if pane.status in ("queued", "loading", "executing"):
                 pane.set_status("cancelled" if payload.get("code") == "CANCELLED" else "error")
         if payload.get("code") != "CANCELLED":
-            self.plan_banner.set_text(f"<b>Benchmark failed:</b> {payload.get('message')}")
+            self.plan_banner.set_text(tr("comparative.b_benchmark_failed_b_get", "<b>Benchmark failed:</b> {get}", get=payload.get('message')))
             self.plan_banner.show()
         self.export_btn.setEnabled(bool(self._run and self._run.get("results")))
 
     def _finish_run(self) -> None:
         self._handle = None
         self.run_btn.setEnabled(True)
-        self.run_btn.setText("Run all")
+        self.run_btn.setText(tr("comparative.run_all", "Run all"))
         theme.set_prop(self.run_btn, "variant", "primary")
 
     # ----------------------------------------------------------------- table
     def _reset_table(self) -> None:
         panes = self.active_panes()
         self.table.setColumnCount(len(panes))
-        self.table.setHorizontalHeaderLabels([f"View {p.view}" for p in panes])
+        self.table.setHorizontalHeaderLabels([tr("comparison_pane.view_view", "View {view}", view=p.view) for p in panes])
         for row in range(self.table.rowCount()):
             for col in range(len(panes)):
                 self.table.setItem(row, col, QTableWidgetItem("—"))
@@ -342,7 +343,9 @@ class ComparativePage(QWidget):
         for pane in panes:
             result = results.get(pane.view)
             name = (result or {}).get("model_id") or (pane.model.currentText() if pane.selected_key() else "")
-            headers.append(f"View {pane.view}" + (f" · {name.split('/')[-1]}" if name else ""))
+            headers.append(tr("comparative_page.view_header_model", "View {view} · {model}", view=pane.view,
+                              model=name.split("/")[-1]) if name else
+                           tr("comparison_pane.view_view", "View {view}", view=pane.view))
         self.table.setHorizontalHeaderLabels(headers)
         best: dict[str, tuple[int, float]] = {}
         for col, pane in enumerate(panes):
@@ -361,7 +364,9 @@ class ComparativePage(QWidget):
                         current = best[key][1]
                         if (value > current) if higher_is_better else (value < current):
                             best[key] = (col, float(value))
-        tags = {"ttft_ms": "fastest", "tokens_per_second": "fastest", "model_peak_bytes": "lightest"}
+        tags = {"ttft_ms": tr("comparative_page.tag_fastest", "fastest"),
+                "tokens_per_second": tr("comparative_page.tag_fastest", "fastest"),
+                "model_peak_bytes": tr("comparative_page.tag_lightest", "lightest")}
         finished = sum(1 for r in results.values() if r.get("status") == "finished")
         if finished > 1:
             for key, tag in tags.items():
@@ -369,7 +374,7 @@ class ComparativePage(QWidget):
                     row = [k for _n, k in METRIC_ROWS].index(key)
                     item = self.table.item(row, best[key][0])
                     if item is not None:
-                        item.setText(f"{item.text()}  ({tag})")
+                        item.setText(tr("comparative_page.best_tag", "{value}  ({tag})", value=item.text(), tag=tag))
                         item.setForeground(QColor(theme.SUCCESS))
 
     @staticmethod
@@ -385,7 +390,10 @@ class ComparativePage(QWidget):
         if key == "engine":
             return f"{value} / {metrics.get('device', '?')}"
         if key == "status":
-            return str(value).capitalize()
+            return {"finished": tr("comparative_page.status_finished", "Finished"),
+                    "error": tr("comparative_page.status_error", "Error"),
+                    "cancelled": tr("comparative_page.status_cancelled", "Cancelled")}.get(str(value),
+                                                                                         str(value).capitalize())
         return str(value)
 
     # ---------------------------------------------------------------- export
@@ -412,13 +420,13 @@ class ComparativePage(QWidget):
         if not report.get("views"):
             return
         default = paths.exports_dir() / f"benchmark-{report['run_id']}.{kind}"
-        path, _ = QFileDialog.getSaveFileName(self, "Export benchmark", str(default),
+        path, _ = QFileDialog.getSaveFileName(self, tr("comparative.export_benchmark", "Export benchmark"), str(default),
                                               "Markdown (*.md)" if kind == "md" else "JSON (*.json)")
         if not path:
             return
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(report, indent=2, ensure_ascii=False) if kind == "json" else markdown_report(report))
-        self.ctx.toast(f"Saved {path}", "success")
+        self.ctx.toast(tr("comparative.saved_path", "Saved {path}", path=path), "success")
 
     def shutdown(self) -> None:
         if self._handle is not None:
@@ -427,15 +435,19 @@ class ComparativePage(QWidget):
 
 def markdown_report(report: dict[str, Any]) -> str:
     views = report.get("views") or []
-    lines = [f"# Noelle benchmark {report.get('run_id')}", "",
-             f"- Date: {report.get('created_at')}", f"- Hardware: {report['hardware'].get('gpu')} "
-             f"({format_bytes(report['hardware'].get('usable_bytes'))} usable)",
-             f"- Queue mode: {(report.get('queue_plan') or {}).get('mode', '?')}", "",
-             "## Prompt", "", f"> {report.get('prompt')}", ""]
+    lines = [tr("comparative_page.report_title", "# Noelle benchmark {run_id}", run_id=report.get("run_id")), "",
+             tr("comparative_page.report_date", "- Date: {date}", date=report.get("created_at")),
+             tr("comparative_page.report_hardware", "- Hardware: {gpu} ({usable} usable)",
+                gpu=report["hardware"].get("gpu"), usable=format_bytes(report["hardware"].get("usable_bytes"))),
+             tr("comparative_page.report_queue_mode", "- Queue mode: {mode}",
+                mode=(report.get("queue_plan") or {}).get("mode", "?")), "",
+             tr("comparative_page.report_prompt_heading", "## Prompt"), "", f"> {report.get('prompt')}", ""]
     if report.get("system_prompt"):
-        lines += [f"System: *{report['system_prompt']}*", ""]
-    lines += ["## Results", "", "| Metric | " + " | ".join(f"View {v['view']} ({v.get('model_id', '').split('/')[-1]})"
-                                                          for v in views) + " |",
+        lines += [tr("comparative_page.report_system", "System: *{system}*", system=report["system_prompt"]), ""]
+    columns = [tr("comparative_page.report_view_column", "View {view} ({model})", view=v["view"],
+                  model=v.get("model_id", "").split("/")[-1]) for v in views]
+    lines += [tr("comparative_page.report_results_heading", "## Results"), "",
+              "| " + tr("comparative_page.report_metric", "Metric") + " | " + " | ".join(columns) + " |",
               "|---|" + "---|" * len(views)]
     for name, key in METRIC_ROWS:
         cells = []
@@ -444,8 +456,10 @@ def markdown_report(report: dict[str, Any]) -> str:
             value = v.get("status") if key == "status" else metrics.get(key)
             cells.append(ComparativePage._format(key, value, metrics))
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
-    lines += ["", "## Outputs", ""]
+    lines += ["", tr("comparative_page.report_outputs_heading", "## Outputs"), ""]
     for v in views:
-        lines += [f"### View {v['view']} — {v.get('model_id')}", "", v.get("text") or f"*{v.get('status')}*", ""]
-    lines += ["## Parameters", "", "```json", json.dumps(report.get("params"), indent=2), "```", ""]
+        lines += [tr("comparative_page.report_view_heading", "### View {view} — {model}", view=v["view"],
+                     model=v.get("model_id")), "", v.get("text") or f"*{v.get('status')}*", ""]
+    lines += [tr("comparative_page.report_parameters_heading", "## Parameters"), "", "```json",
+              json.dumps(report.get("params"), indent=2), "```", ""]
     return "\n".join(lines)

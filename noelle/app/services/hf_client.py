@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable
 
+from noelle.app.i18n import tr
 from noelle.runtime import tasks
 from noelle.runtime.preflight import params_from_safetensors, parse_param_count
 
@@ -109,7 +110,7 @@ def set_token(token: str) -> None:
     """Store the token and verify it can be read back (a null backend must not look like success)."""
     token = token.strip()
     if not token:
-        raise ValueError("The access token is empty.")
+        raise ValueError(tr("hf_client.token_empty", "The access token is empty."))
     _ensure_backend()
     import keyring
 
@@ -121,10 +122,11 @@ def set_token(token: str) -> None:
         raise
     if stored != token:
         _reset_backend_cache()
-        raise RuntimeError(
+        raise RuntimeError(tr(
+            "hf_client.token_not_kept",
             "The operating system credential store did not keep the token. "
             "On Linux, make sure a Secret Service (GNOME Keyring/KWallet) is running; "
-            "on Windows/macOS, check that the app is allowed to use the credential store.")
+            "on Windows/macOS, check that the app is allowed to use the credential store."))
 
 
 def clear_token() -> bool:

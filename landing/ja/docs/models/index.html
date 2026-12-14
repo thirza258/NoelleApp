@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>モデルとビルド — Noelle ドキュメント</title>
+  <meta name="description" content="互換性スコアを理解し、実行オプションとランタイムプロファイルを選び、4-bit 版をビルドし、独自のコードの実行を許可するリポジトリを決めます。">
+  <link rel="canonical" href="https://noelle.nevatal.id/ja/docs/models/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/models/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/models/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/models/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/models/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/models/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/models/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/models/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="モデルとビルド — Noelle ドキュメント">
+  <meta property="og:description" content="互換性スコアを理解し、実行オプションとランタイムプロファイルを選び、4-bit 版をビルドし、独自のコードの実行を許可するリポジトリを決めます。">
+  <meta property="og:url" content="https://noelle.nevatal.id/ja/docs/models/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../ja/" aria-label="Noelle ホーム" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="メイン" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../ja/#features" data-i18n="nav.features">機能</a>
+        <a href="../../../ja/docs/" aria-current="page" data-i18n="nav.docs">ドキュメント</a>
+        <a href="../../../ja/docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a>
+        <a href="../../../ja/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../ja/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">言語</span><select data-language-switch aria-label="言語" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja" selected>日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="メニュー" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="ライトとダークを切り替え" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../ja/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">ダウンロード</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="ドキュメント"><h4 data-i18n="docs.section.getStarted">はじめに</h4><ul><li><a href="../../../ja/docs/">概要</a></li><li><a href="../../../ja/docs/install/">インストール</a></li><li><a href="../../../ja/docs/quickstart/">クイックスタート</a></li></ul><h4 data-i18n="docs.section.using">Noelle の使い方</h4><ul><li><a href="../../../ja/docs/mission/">Mission モード</a></li><li><a href="../../../ja/docs/models/" aria-current="page">モデルとビルド</a></li><li><a href="../../../ja/docs/evaluation/">評価ラボ</a></li><li><a href="../../../ja/docs/knowledge/">ナレッジ</a></li><li><a href="../../../ja/docs/storage/">ストレージ</a></li></ul><h4 data-i18n="docs.section.developers">開発者向け</h4><ul><li><a href="../../../ja/docs/api/">ローカル API</a></li><li><a href="../../../ja/docs/mcp/">MCP サーバー</a></li><li><a href="../../../ja/docs/cli/">コマンドライン</a></li></ul><h4 data-i18n="docs.section.reference">リファレンス</h4><ul><li><a href="../../../ja/docs/privacy/">プライバシーとセキュリティ</a></li><li><a href="../../../ja/docs/terms/">利用規約</a></li><li><a href="../../../ja/docs/troubleshooting/">トラブルシューティング</a></li><li><a href="../../../ja/docs/changelog/">変更履歴</a></li></ul></aside>
+    <article class="prose">
+      <h1>モデルとビルド</h1>
+      <p class="page-lead">互換性スコアを理解し、実行オプションとランタイムプロファイルを選び、4-bit 版をビルドし、独自のコードの実行を許可するリポジトリを決めます。</p>
+<h2 id="the-compatibility-score">互換性スコア<a class="heading-anchor" href="#the-compatibility-score" aria-label="このセクションへのリンク">#</a></h2>
+<p>すべてのモデルには、お使いのコンピューター向けに <strong>0〜100</strong> のスコアが付けられます。ワークスペースの <strong>Analysis</strong> タブで、その内訳を確認できます。</p>
+<table class="table">
+<thead>
+<tr>
+<th>項目</th>
+<th>配点</th>
+<th>チェック内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>メモリ適合</strong></td>
+<td>40</td>
+<td>推奨ビルドが、使用可能なメモリに余裕をもって収まるか</td>
+</tr>
+<tr>
+<td><strong>ランタイム</strong></td>
+<td>20</td>
+<td>このモデルとファイル形式に対応するエンジンが、お使いのデバイスで動作するか</td>
+</tr>
+<tr>
+<td><strong>精度</strong></td>
+<td>15</td>
+<td>推奨される精度がすぐに使えるか、一度限りのビルドやオプションのコンポーネントが必要か</td>
+</tr>
+<tr>
+<td><strong>コンテキスト</strong></td>
+<td>10</td>
+<td>モデルが扱える会話やドキュメントの長さ</td>
+</tr>
+<tr>
+<td><strong>信頼とアクセス</strong></td>
+<td>15</td>
+<td>独自の Python コードを実行するか、ゲート付きか、ライセンスがないか</td>
+</tr>
+</tbody>
+</table>
+<p>お使いのデバイスでまったく実行できないモデルは、他の特性にかかわらず低いスコアに制限されます。</p>
+<h2 id="how-should-i-run-this">どの方法で実行すればよいですか？<a class="heading-anchor" href="#how-should-i-run-this" aria-label="このセクションへのリンク">#</a></h2>
+<p>Analysis タブには、モデルを実行するすべての方法が一覧表示されます。</p>
+<table class="table">
+<thead>
+<tr>
+<th>ビルド</th>
+<th>エンジン</th>
+<th>対応環境</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FP16 / BF16</td>
+<td>Transformers</td>
+<td>NVIDIA、Apple Silicon（CPU では FP32）</td>
+</tr>
+<tr>
+<td>8-bit、4-bit NF4</td>
+<td>Transformers + bitsandbytes</td>
+<td>NVIDIA のみ</td>
+</tr>
+<tr>
+<td>4-bit AWQ、4-bit GPTQ</td>
+<td>Transformers</td>
+<td>NVIDIA のみ（ローカルでビルド）</td>
+</tr>
+<tr>
+<td>4-bit MLX</td>
+<td>MLX</td>
+<td>Apple Silicon（ローカルでビルド）</td>
+</tr>
+<tr>
+<td>GGUF Q4_K_M およびその他の GGUF ファイル</td>
+<td>llama.cpp</td>
+<td>すべての環境</td>
+</tr>
+</tbody>
+</table>
+<p>それぞれについて、必要なメモリ、収まるかどうか、期待される品質（基準、ほぼ劣化なし、わずかな劣化、目立つ劣化）、速度が表示されます。このマシンで<strong>実測した</strong>速度（比較または評価ラボで計測したもの）があれば、推定値の代わりにそれが表示されます。各行には、そのビルドが<strong>準備完了</strong>か、<strong>一度限りのビルド</strong>が必要か、<strong>オプションのコンポーネント</strong>が必要か、<strong>このデバイスでは実行不可</strong>かが、理由とともに示されます。</p>
+<h2 id="runtime-profiles">ランタイムプロファイル<a class="heading-anchor" href="#runtime-profiles" aria-label="このセクションへのリンク">#</a></h2>
+<p><strong>プロファイル</strong>メニューを使うと、ビルドが自動的に選ばれます。</p>
+<table class="table">
+<thead>
+<tr>
+<th>プロファイル</th>
+<th>選ばれるビルド</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>バランス</strong></td>
+<td>十分な余裕をもって収まる場合はフル精度、それ以外の場合はお使いのデバイスに最適な 4-bit ビルド</td>
+</tr>
+<tr>
+<td><strong>品質</strong></td>
+<td>収まる範囲で最も精度の高いビルド</td>
+</tr>
+<tr>
+<td><strong>速度</strong></td>
+<td>お使いのデバイスで最も高速なエンジンを使う、最も小さい重み</td>
+</tr>
+<tr>
+<td><strong>低メモリ</strong></td>
+<td>メモリ使用量が最も少ないビルド</td>
+</tr>
+<tr>
+<td><strong>最大コンテキスト</strong></td>
+<td>可能な限り長いコンテキストが収まるよう、小さな重みを使うビルド</td>
+</tr>
+</tbody>
+</table>
+<h2 id="building-4-bit-versions">4-bit 版のビルド<a class="heading-anchor" href="#building-4-bit-versions" aria-label="このセクションへのリンク">#</a></h2>
+<p><strong>最適化</strong>タブを開くと、ローカルに 4-bit のコピーをビルドできます。Apple Silicon では <strong>4-bit MLX</strong>、llama.cpp ツールでは <strong>GGUF Q4_K_M</strong>、NVIDIA GPU では <strong>AWQ</strong>、<strong>GPTQ</strong>、<strong>NF4</strong> を作成できます。新しいビルドは<strong>ビルド</strong>メニューと、他のすべてのページに表示されます。</p>
+<p>GGUF には公式の llama.cpp ツールが必要です。初めて必要になったときに Noelle がダウンロードを提案し、バージョン、サイズ、入手元を表示して事前に確認したうえで、公開されているチェックサムを検証します。ツールは<strong>設定 › コンポーネント</strong>でも管理できます。</p>
+<h2 id="lora-adapters">LoRA アダプター<a class="heading-anchor" href="#lora-adapters" aria-label="このセクションへのリンク">#</a></h2>
+<p>テキストモデルの場合、最適化タブで、読み込んだモデルに LoRA アダプターを適用し、ベースの重みを再読み込みせずにアダプターを切り替えることができます。</p>
+<h2 id="repositories-that-run-their-own-code">独自のコードを実行するリポジトリ<a class="heading-anchor" href="#repositories-that-run-their-own-code" aria-label="このセクションへのリンク">#</a></h2>
+<p>一部のリポジトリには、モデルの読み込み時に実行される Python ファイルが含まれています。Noelle はそれらのファイルを一覧表示し、あなたが判断するまで実行をブロックします。</p>
+<ul>
+<li><strong>今回のみ許可</strong> — このセッションに限り許可します。</li>
+<li><strong>リポジトリを信頼</strong> — このリポジトリを記憶します。</li>
+<li><strong>発行元を信頼</strong> — この組織のすべてのリポジトリを記憶します。</li>
+</ul>
+<p>選択した内容は、モデルが実行されるすべての場所に適用されます。ワークスペース、比較、評価ラボ、Mission モード、コマンドライン、API が対象です。<strong>ファイルを確認</strong>をクリックすると huggingface.co でコードが開き、<strong>取り消す</strong>をクリックすると信頼を取り消せます。</p>
+
+      <nav class="pager" aria-label="前後のページ"><a class="prev" href="../../../ja/docs/mission/"><span>前へ</span><b>Mission モード</b></a><a class="next" href="../../../ja/docs/evaluation/"><span>次へ</span><b>評価ラボ</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../ja/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">あなたのローカル AI モデルラボ — オープンモデルを見つけ、実行し、評価して、自分のコンピューターで提供します。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">製品</h4><ul><li><a href="../../../ja/#features" data-i18n="footer.features">機能</a></li><li><a href="../../../ja/#how" data-i18n="footer.how">仕組み</a></li><li><a href="../../../ja/#privacy" data-i18n="footer.privacy">プライバシー</a></li><li><a href="../../../ja/#developers" data-i18n="footer.developers">開発者</a></li><li><a href="../../../ja/#download" data-i18n="footer.download">ダウンロード</a></li><li><a href="../../../ja/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">ドキュメント</h4><ul><li><a href="../../../ja/docs/" data-i18n="footer.docsOverview">概要</a></li><li><a href="../../../ja/docs/install/" data-i18n="footer.install">インストール</a></li><li><a href="../../../ja/docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a></li><li><a href="../../../ja/docs/mission/" data-i18n="footer.mission">Mission モード</a></li><li><a href="../../../ja/docs/models/" data-i18n="footer.models">モデルとビルド</a></li><li><a href="../../../ja/docs/evaluation/" data-i18n="footer.evaluation">評価ラボ</a></li><li><a href="../../../ja/docs/knowledge/" data-i18n="footer.knowledge">ナレッジ</a></li><li><a href="../../../ja/docs/storage/" data-i18n="footer.storage">ストレージ</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">開発者とリファレンス</h4><ul><li><a href="../../../ja/docs/api/" data-i18n="footer.api">ローカル API</a></li><li><a href="../../../ja/docs/mcp/" data-i18n="footer.mcp">MCP サーバー</a></li><li><a href="../../../ja/docs/cli/" data-i18n="footer.cli">コマンドライン</a></li><li><a href="../../../ja/docs/privacy/" data-i18n="footer.privacySecurity">プライバシーとセキュリティ</a></li><li><a href="../../../ja/docs/terms/" data-i18n="footer.terms">利用規約</a></li><li><a href="../../../ja/docs/troubleshooting/" data-i18n="footer.troubleshooting">トラブルシューティング</a></li><li><a href="../../../ja/docs/changelog/" data-i18n="footer.changelog">変更履歴</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT ライセンス</span></span>
+        <span><a href="../../../ja/docs/privacy/" data-i18n="footer.privacyPolicy">プライバシーポリシー</a> ·
+          <a href="../../../ja/docs/terms/" data-i18n="footer.terms">利用規約</a> ·
+          <a href="../../../ja/docs/changelog/" data-i18n="footer.changelog">変更履歴</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../ja/#download" data-link="source" data-i18n="footer.source">ソースコード</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -33,6 +33,7 @@ from noelle.runtime.client import PACKAGE_PARENT, worker_command
 from noelle.runtime.downloader import RepoFile, select_files
 from noelle.storage import atomic
 
+from noelle.app.i18n import tr
 from noelle.app.services import hf_client
 from noelle.app.services.model_registry import ModelRecord, ModelRegistry
 
@@ -356,10 +357,11 @@ class DownloadManager(QObject):
         ``files[0]`` is the model (its first part, for split files); the rest are its other parts and
         an optional vision projector."""
         if "/" not in repo_id or repo_id.count("/") != 1 or ".." in repo_id or repo_id.startswith("/"):
-            raise ValueError(f"{repo_id!r} is not a Hugging Face repository id.")
+            raise ValueError(tr("download_manager.not_a_repo_id", "{repo} is not a Hugging Face repository id.",
+                                repo=repr(repo_id)))
         names = [name for name in files if isinstance(name, str) and name.endswith(".gguf")]
         if not names or len(names) != len(files) or any(_unsafe_repo_file(name) for name in names):
-            raise ValueError("Choose a .gguf file to download.")
+            raise ValueError(tr("download_manager.choose_gguf_file", "Choose a .gguf file to download."))
         publisher, name = repo_id.split("/")
         folder = self.lmstudio_dir() / publisher / name
         sizes = {str(s.get("name")): s.get("size") for s in (getattr(summary, "siblings", None) or [])
@@ -543,10 +545,17 @@ class DownloadManager(QObject):
         margin = min(max(DISK_MARGIN_BYTES, int(total * DISK_MARGIN_RATIO)), DISK_MARGIN_MAX_BYTES)
         if needed + others + margin <= free:
             return None
-        pending = f" plus {_format_gb(others)} for downloads already running" if others else ""
-        return (f"Not enough disk space to download {job.display_name}: it needs about {_format_gb(needed)}{pending}, "
-                f"and Noelle keeps {_format_gb(margin)} free, but only {_format_gb(free)} is free on "
-                f"{target}. Free some space, then press Resume.")
+        if others:
+            return tr("download_manager.disk_space_with_running",
+                      "Not enough disk space to download {name}: it needs about {needed} plus {running} for downloads "
+                      "already running, and Noelle keeps {margin} free, but only {free} is free on {target}. Free "
+                      "some space, then press Resume.", name=job.display_name, needed=_format_gb(needed),
+                      running=_format_gb(others), margin=_format_gb(margin), free=_format_gb(free), target=target)
+        return tr("download_manager.disk_space",
+                  "Not enough disk space to download {name}: it needs about {needed}, and Noelle keeps {margin} free, "
+                  "but only {free} is free on {target}. Free some space, then press Resume.",
+                  name=job.display_name, needed=_format_gb(needed), margin=_format_gb(margin), free=_format_gb(free),
+                  target=target)
 
     def _refuse_disk_full(self, job: DownloadJob, message: str) -> None:
         if job.repo_id in self._processes:  # planned too big while running: stop the child first
@@ -617,7 +626,8 @@ class DownloadManager(QObject):
                               summary=SimpleNamespace(**{k: summary.get(k) for k in _SUMMARY_FIELDS})
                               if isinstance(summary, dict) else None)
             job.estimate_bytes = _positive_int(item.get("remaining_bytes")) or 0
-            job.log.append("Unfinished when Noelle last closed. Press Resume to continue.")
+            job.log.append(tr("download_manager.unfinished_resume",
+                              "Unfinished when Noelle last closed. Press Resume to continue."))
             self.jobs[repo_id] = job
             restored.append(repo_id)
         if restored:
@@ -811,8 +821,9 @@ class DownloadManager(QObject):
                     entry.verified = event.get("ok") if isinstance(event.get("ok"), bool) else None
             elif kind == "retry":
                 job.retries += 1
-                job.log.append(f"retry {_text(event.get('attempt'))} for {_text(event.get('file'))}: "
-                               f"{_text(event.get('error'))}")
+                job.log.append(tr("download_manager.log_retry", "retry {attempt} for {file}: {error}",
+                                  attempt=_text(event.get('attempt')), file=_text(event.get('file')),
+                                  error=_text(event.get('error'))))
                 log.warning("%s: retry %s for %s: %s", repo_id, _text(event.get("attempt")),
                             _text(event.get("file")), _text(event.get("error")))
             elif kind == "file_error":
@@ -828,7 +839,8 @@ class DownloadManager(QObject):
                          repo_id, job.total_bytes, len(job.files))
                 self._register(job, event)
             else:  # error
-                job.error = _text(event.get("message")) or "The download failed."
+                job.error = _text(event.get("message")) or tr("download_manager.download_failed",
+                                                              "The download failed.")
                 job.error_code = _text(event.get("code"))
                 job.error_url = _text(event.get("url"))
                 job.status = "error"
@@ -859,8 +871,9 @@ class DownloadManager(QObject):
             return
         job.status = "error"
         job.error_code = "PROCESS_START"
-        job.error = ("The download helper could not start. The installed Python runtime may be missing or "
-                     "inaccessible. Reinstall Noelle or select a valid runtime Python in Settings."
+        job.error = (tr("download_manager.helper_could_not_start",
+                        "The download helper could not start. The installed Python runtime may be missing or "
+                        "inaccessible. Reinstall Noelle or select a valid runtime Python in Settings.")
                      + (f" ({detail})" if detail else ""))
         job.finished_at = time.time()
         log.error("Download helper for %s failed to start: %s", repo_id, detail or "(no detail)")
@@ -920,8 +933,10 @@ class DownloadManager(QObject):
             log.info("registered %s in the library (%s, %d bytes)", job.repo_id, record.precision, record.size_bytes)
         except Exception:  # noqa: BLE001 - the files are downloaded; a registry failure must be reported, not crash
             log.exception("The download of %s finished but could not be added to the library", job.repo_id)
-            job.log.append("Download finished, but saving it to the library failed. Run 'Rescan' in Storage.")
-            job.error = "Downloaded, but could not be saved to the library. Run Rescan in Storage."
+            job.log.append(tr("download_manager.log_library_save_failed",
+                              "Download finished, but saving it to the library failed. Run 'Rescan' in Storage."))
+            job.error = tr("download_manager.library_save_failed",
+                           "Downloaded, but could not be saved to the library. Run Rescan in Storage.")
             job.error_code = "REGISTRY_WRITE"
             job.status = "error"
 
@@ -948,9 +963,12 @@ class DownloadManager(QObject):
             job.path = job.path or job.local_dir
             log.info("registered %s in the library as %s", job.display_name, ", ".join(added))
             return
-        job.log.append("Download finished, but it was not added to the library. "
-                       "Use Storage › Maintenance › Find Ollama / LM Studio models.")
-        job.error = "Downloaded, but it could not be added to the library. Use Find Ollama / LM Studio models in Storage."
+        job.log.append(tr("download_manager.log_not_added_external",
+                          "Download finished, but it was not added to the library. "
+                          "Use Storage › Maintenance › Find Ollama / LM Studio models."))
+        job.error = tr("download_manager.not_added_external",
+                       "Downloaded, but it could not be added to the library. Use Find Ollama / LM Studio models in "
+                       "Storage.")
         job.error_code = "REGISTRY_WRITE"
         job.status = "error"
 
@@ -975,8 +993,10 @@ class DownloadManager(QObject):
             job.status = "error" if exit_code != 0 else "done"
             job.finished_at = job.finished_at or time.time()
             if exit_code != 0 and not job.error:
-                job.error = "The download process stopped unexpectedly." + (
-                    f" Last output: {job.log[-1]}" if job.log else "")
+                job.error = tr("download_manager.process_stopped_last_output",
+                               "The download process stopped unexpectedly. Last output: {output}",
+                               output=job.log[-1]) if job.log else tr("download_manager.process_stopped",
+                                                                      "The download process stopped unexpectedly.")
                 job.error_code = "PROCESS_EXIT"
         if job is not None:
             job.speed_bps = 0.0

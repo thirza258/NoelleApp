@@ -20,6 +20,8 @@ from enum import Enum
 from typing import Any, Callable
 from urllib.parse import urlsplit, urlunsplit
 
+from noelle.app.i18n import tr
+
 # Endpoints of well-known providers, used when a provider object does not expose its base URL
 # (or is not registered in this process). Unknown providers fall back to their id.
 KNOWN_DESTINATIONS: dict[str, str] = {
@@ -67,6 +69,20 @@ class AttachmentSummary:
         text = f"{self.kind} {format_size(self.size_bytes)}"
         return f"{text} ({self.source})" if self.source else text
 
+    def display(self) -> str:
+        """:meth:`describe` with the kind in the UI language (``describe`` stays English for ``to_dict``)."""
+        translate = _KIND_TEXT.get(self.kind)
+        text = f"{translate() if translate is not None else self.kind} {format_size(self.size_bytes)}"
+        return f"{text} ({self.source})" if self.source else text
+
+
+#: UI-language names of the attachment kinds, translated on use (never at import).
+_KIND_TEXT: dict[str, Callable[[], str]] = {
+    "image": lambda: tr("consent.kind_image", "image"),
+    "audio": lambda: tr("consent.kind_audio", "audio"),
+    "data": lambda: tr("consent.kind_data", "data"),
+}
+
 
 @dataclass(frozen=True)
 class DispatchPreview:
@@ -106,7 +122,10 @@ class DispatchPreview:
         return self.text_bytes + sum(item.size_bytes for item in self.attachments)
 
     def attachment_summary(self) -> str:
-        return ", ".join(item.describe() for item in self.attachments) if self.attachments else "none"
+        """The attachments for the review dialog, in the UI language."""
+        if not self.attachments:
+            return tr("consent.no_attachments", "none")
+        return ", ".join(item.display() for item in self.attachments)
 
     def destination_label(self) -> str:
         return self.destination_host or self.provider_id

@@ -19,6 +19,7 @@ from noelle.app.context import AppContext
 from noelle.app.services.task_runner import runner
 from noelle.app.ui.widgets.common import Banner, EmptyState, button, label
 from noelle.runtime.client import build_worker_env
+from noelle.app.i18n import tr
 
 log = logging.getLogger("noelle.notebook")
 
@@ -64,24 +65,24 @@ class NotebookPanel(QWidget):
         root.setSpacing(10)
         head = QHBoxLayout()
         titles = QVBoxLayout()
-        titles.addWidget(label("Notebook", "h2"))
-        titles.addWidget(label("A live Python kernel for cell-by-cell experiments. It runs in its own process with "
-                               "its own copy of the model.", "muted", wrap=True))
+        titles.addWidget(label(tr("jupyter_bridge.notebook", "Notebook"), "h2"))
+        titles.addWidget(label(tr("jupyter_bridge.a_live_python_kernel_for", "A live Python kernel for cell-by-cell experiments. It runs in its own process with "
+                               "its own copy of the model."), "muted", wrap=True))
         head.addLayout(titles, 1)
-        self.start_btn = button("Start kernel", "play", "primary")
+        self.start_btn = button(tr("jupyter_bridge.start_kernel", "Start kernel"), "play", "primary")
         self.start_btn.clicked.connect(self.start_kernel)
         head.addWidget(self.start_btn)
-        self.snippet_btn = button("Insert load snippet", "code", "ghost")
+        self.snippet_btn = button(tr("jupyter_bridge.insert_load_snippet", "Insert load snippet"), "code", "ghost")
         self.snippet_btn.clicked.connect(self.insert_snippet)
         self.snippet_btn.setEnabled(False)
         head.addWidget(self.snippet_btn)
-        self.stop_btn = button("Stop", "stop", "ghost")
+        self.stop_btn = button(tr("jupyter_bridge.stop", "Stop"), "stop", "ghost")
         self.stop_btn.clicked.connect(self.shutdown)
         self.stop_btn.setEnabled(False)
         head.addWidget(self.stop_btn)
         root.addLayout(head)
-        self.memory_note = Banner("info", "Loading the model in the notebook uses extra memory on top of the runtime. "
-                                          "Unload it from the runtime first if memory is tight.")
+        self.memory_note = Banner("info", tr("jupyter_bridge.loading_the_model_in_the", "Loading the model in the notebook uses extra memory on top of the runtime. "
+                                          "Unload it from the runtime first if memory is tight."))
         root.addWidget(self.memory_note)
         self.error_banner = Banner("danger", "")
         self.error_banner.hide()
@@ -90,8 +91,8 @@ class NotebookPanel(QWidget):
         root.addLayout(self.body, 1)
         if not jupyter_available():
             self.start_btn.setEnabled(False)
-            self.body.addWidget(EmptyState("terminal", "Jupyter is not installed",
-                                           'Install the extra with: pip install "noelle[jupyter]"'))
+            self.body.addWidget(EmptyState("terminal", tr("jupyter_bridge.jupyter_is_not_installed", "Jupyter is not installed"),
+                                           tr("jupyter_bridge.install_the_extra_with_pip", 'Install the extra with: pip install "noelle[jupyter]"')))
 
     def _snippet(self) -> str:
         payload = self.page.worker_payload() if self.page.summary else {}
@@ -111,7 +112,8 @@ class NotebookPanel(QWidget):
         try:
             from qtconsole.manager import QtKernelManager
         except Exception as exc:  # noqa: BLE001 - a broken optional dependency must not crash the page
-            self._kernel_failed(None, f"Jupyter could not be imported: {exc}")
+            self._kernel_failed(None, tr("jupyter_bridge.jupyter_could_not_be_imported",
+                                         "Jupyter could not be imported: {exc}", exc=exc))
             return
         env = build_worker_env(None, hf_home=self.ctx.settings.get("storage.hf_home"), offline=True)
         env["NOELLE_HOME"] = os.environ.get("NOELLE_HOME", env.get("NOELLE_HOME", ""))
@@ -122,7 +124,7 @@ class NotebookPanel(QWidget):
         self._pending_manager = manager
         self.error_banner.hide()
         self.start_btn.setEnabled(False)
-        self.start_btn.setText("Starting kernel…")
+        self.start_btn.setText(tr("jupyter_bridge.starting_kernel", "Starting kernel…"))
         runner().submit(_start_kernel_blocking, manager, env,
                         on_result=lambda _value: self._kernel_started(manager),
                         on_error=lambda message: self._kernel_failed(manager, message))
@@ -148,10 +150,12 @@ class NotebookPanel(QWidget):
         self.kernel_manager, self.kernel_client, self.console = manager, client, console
         self.body.addWidget(console, 1)
         self.start_btn.setEnabled(False)
-        self.start_btn.setText("Start kernel")
+        self.start_btn.setText(tr("jupyter_bridge.start_kernel", "Start kernel"))
         self.snippet_btn.setEnabled(True)
         self.stop_btn.setEnabled(True)
-        console._append_plain_text("Kernel ready. 'Insert load snippet' loads the current model.\n", before_prompt=True)
+        console._append_plain_text(tr("jupyter_bridge.kernel_ready",
+                                      "Kernel ready. 'Insert load snippet' loads the current model.") + "\n",
+                                   before_prompt=True)
 
     def _kernel_failed(self, manager: Any, message: str) -> None:
         self._starting = False
@@ -161,12 +165,11 @@ class NotebookPanel(QWidget):
         if self._disposed:
             return
         self.start_btn.setEnabled(jupyter_available())
-        self.start_btn.setText("Start kernel")
+        self.start_btn.setText(tr("jupyter_bridge.start_kernel", "Start kernel"))
         self.error_banner.set_text(
-            f"<b>The notebook kernel could not start.</b> {message} "
-            'Install the Jupyter extra with: <code>pip install "noelle[jupyter]"</code>')
+            tr("jupyter_bridge.b_the_notebook_kernel_could", "<b>The notebook kernel could not start.</b> {message} Install the Jupyter extra with: <code>pip install \"noelle[jupyter]\"</code>", message=message))
         self.error_banner.show()
-        self.ctx.toast("The notebook kernel could not start.", "error")
+        self.ctx.toast(tr("jupyter_bridge.the_notebook_kernel_could_not", "The notebook kernel could not start."), "error")
 
     def insert_snippet(self) -> None:
         if self.console is not None:

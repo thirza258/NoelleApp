@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>評価ラボ — Noelle ドキュメント</title>
+  <meta name="description" content="組み込みまたは独自のデータセットでローカルモデルを比較し、再現可能な履歴を残し、精度と速度の基準で CI をゲートします。">
+  <link rel="canonical" href="https://noelle.nevatal.id/ja/docs/evaluation/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/evaluation/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/evaluation/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/evaluation/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/evaluation/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/evaluation/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/evaluation/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/evaluation/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="評価ラボ — Noelle ドキュメント">
+  <meta property="og:description" content="組み込みまたは独自のデータセットでローカルモデルを比較し、再現可能な履歴を残し、精度と速度の基準で CI をゲートします。">
+  <meta property="og:url" content="https://noelle.nevatal.id/ja/docs/evaluation/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../ja/" aria-label="Noelle ホーム" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="メイン" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../ja/#features" data-i18n="nav.features">機能</a>
+        <a href="../../../ja/docs/" aria-current="page" data-i18n="nav.docs">ドキュメント</a>
+        <a href="../../../ja/docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a>
+        <a href="../../../ja/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../ja/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">言語</span><select data-language-switch aria-label="言語" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja" selected>日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="メニュー" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="ライトとダークを切り替え" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../ja/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">ダウンロード</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="ドキュメント"><h4 data-i18n="docs.section.getStarted">はじめに</h4><ul><li><a href="../../../ja/docs/">概要</a></li><li><a href="../../../ja/docs/install/">インストール</a></li><li><a href="../../../ja/docs/quickstart/">クイックスタート</a></li></ul><h4 data-i18n="docs.section.using">Noelle の使い方</h4><ul><li><a href="../../../ja/docs/mission/">Mission モード</a></li><li><a href="../../../ja/docs/models/">モデルとビルド</a></li><li><a href="../../../ja/docs/evaluation/" aria-current="page">評価ラボ</a></li><li><a href="../../../ja/docs/knowledge/">ナレッジ</a></li><li><a href="../../../ja/docs/storage/">ストレージ</a></li></ul><h4 data-i18n="docs.section.developers">開発者向け</h4><ul><li><a href="../../../ja/docs/api/">ローカル API</a></li><li><a href="../../../ja/docs/mcp/">MCP サーバー</a></li><li><a href="../../../ja/docs/cli/">コマンドライン</a></li></ul><h4 data-i18n="docs.section.reference">リファレンス</h4><ul><li><a href="../../../ja/docs/privacy/">プライバシーとセキュリティ</a></li><li><a href="../../../ja/docs/terms/">利用規約</a></li><li><a href="../../../ja/docs/troubleshooting/">トラブルシューティング</a></li><li><a href="../../../ja/docs/changelog/">変更履歴</a></li></ul></aside>
+    <article class="prose">
+      <h1>評価ラボ</h1>
+      <p class="page-lead">組み込みまたは独自のデータセットでローカルモデルを比較し、再現可能な履歴を残し、精度と速度の基準で CI をゲートします。</p>
+<p>評価ラボは、<em>自分の作業に最適なモデルはどれか？</em> という問いに、あなた自身のマシンで計測した数値で答えます。</p>
+<h2 id="run-an-evaluation">評価を実行する<a class="heading-anchor" href="#run-an-evaluation" aria-label="このセクションへのリンク">#</a></h2>
+<ol>
+<li><strong>評価</strong>を開き、比較するモデル（ダウンロード済みのテキストモデルとローカルビルド）にチェックを入れます。</li>
+<li>データセットを選ぶか、アップロードアイコンをクリックして独自のデータセットをインポートします。</li>
+<li>再現性のある回答を得るために <strong>温度 0</strong> のままにして、<strong>評価を実行</strong>をクリックします。</li>
+</ol>
+<p>モデルは GPU 上で 1 つずつ順番に実行され、それぞれ 1 回だけ読み込まれます。すべてのモデルが同時にメモリに収まらない場合、Noelle は次のモデルを読み込む前に各モデルをアンロードします。リーダーボードはリアルタイムで更新されます。モデルをクリックすると、各ケースの出力、スコア、所要時間を確認できます。</p>
+<h2 id="built-in-datasets">組み込みデータセット<a class="heading-anchor" href="#built-in-datasets" aria-label="このセクションへのリンク">#</a></h2>
+<table class="table">
+<thead>
+<tr>
+<th>データセット</th>
+<th>チェック内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>reasoning-math</code></td>
+<td>短い算数の文章題（数値で回答）</td>
+</tr>
+<tr>
+<td><code>json-output</code></td>
+<td>正しいキー、型、値を持つ有効な JSON</td>
+</tr>
+<tr>
+<td><code>instruction-following</code></td>
+<td>書式のルール：1 単語のみ、すべて大文字、リスト、数値の範囲</td>
+</tr>
+<tr>
+<td><code>sentiment</code></td>
+<td>ポジティブ / ネガティブ / ニュートラルの分類</td>
+</tr>
+<tr>
+<td><code>coding-python</code></td>
+<td>小さな Python 関数。静的にチェックされ、生成されたコードが実行されることはありません</td>
+</tr>
+<tr>
+<td><code>indonesian-qa</code></td>
+<td>インドネシア語による一般知識の質問</td>
+</tr>
+<tr>
+<td><code>translation-en-id</code></td>
+<td>英語 → インドネシア語の翻訳</td>
+</tr>
+<tr>
+<td><code>chat-latency</code></td>
+<td>日常的なプロンプト（所要時間のみ計測）</td>
+</tr>
+</tbody>
+</table>
+<h2 id="your-own-datasets">独自のデータセット<a class="heading-anchor" href="#your-own-datasets" aria-label="このセクションへのリンク">#</a></h2>
+<p>データセットは JSONL ファイルです。最初の行に任意でデータセットの説明を書き、その後に 1 行に 1 ケースずつ記述します。</p>
+<pre><code class="language-json">{&quot;_dataset&quot;: {&quot;name&quot;: &quot;support&quot;, &quot;title&quot;: &quot;Support tickets&quot;, &quot;description&quot;: &quot;Routing questions&quot;}}
+{&quot;id&quot;: &quot;t1&quot;, &quot;prompt&quot;: &quot;Customer: my card was charged twice. Which team? Answer billing, tech or sales.&quot;, &quot;expected&quot;: &quot;billing&quot;, &quot;scorer&quot;: &quot;choice&quot;, &quot;choices&quot;: [&quot;billing&quot;, &quot;tech&quot;, &quot;sales&quot;]}
+{&quot;id&quot;: &quot;t2&quot;, &quot;prompt&quot;: &quot;What is 12 x 8? Answer with just the number.&quot;, &quot;expected&quot;: 96, &quot;scorer&quot;: &quot;numeric&quot;}
+</code></pre>
+<table class="table">
+<thead>
+<tr>
+<th>スコアラー</th>
+<th>合格条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exact</code></td>
+<td>回答が <code>expected</code> と一致する（大文字・小文字と句読点は無視）</td>
+</tr>
+<tr>
+<td><code>contains</code> / <code>contains_all</code></td>
+<td><code>expected</code> のフレーズのいずれか / すべてが含まれる</td>
+</tr>
+<tr>
+<td><code>regex</code></td>
+<td><code>expected</code> のすべてのパターンに一致し、<code>forbid</code> のパターンにはどれも一致しない</td>
+</tr>
+<tr>
+<td><code>numeric</code></td>
+<td>回答に含まれる最後の数値が <code>expected</code> と等しい（<code>tolerance</code> は任意）</td>
+</tr>
+<tr>
+<td><code>choice</code></td>
+<td><code>choices</code> のうち最初に言及されたものが <code>expected</code> である</td>
+</tr>
+<tr>
+<td><code>json</code></td>
+<td>回答が JSON であり、<code>required</code>、<code>types</code>、<code>equals</code>、<code>patterns</code>、<code>items</code>、<code>value</code> のチェックに合格する</td>
+</tr>
+<tr>
+<td><code>none</code></td>
+<td>採点なし（所要時間のみ）</td>
+</tr>
+</tbody>
+</table>
+<p>各ケースでは、<code>prompt</code> の代わりに <code>messages</code> を使ったり、<code>system</code> プロンプト、<code>tags</code>、ケースごとの <code>max_new_tokens</code> を指定したりすることもできます。</p>
+<h2 id="history-and-the-performance-matrix">履歴とパフォーマンスマトリックス<a class="heading-anchor" href="#history-and-the-performance-matrix" aria-label="このセクションへのリンク">#</a></h2>
+<p>すべての実行は、データセットのフィンガープリント、生成設定、ハードウェア、各モデルの正確なリビジョンとともに<strong>実験</strong>として保存されます。過去の実行は<strong>履歴</strong>から開き、JSON または Markdown としてエクスポートできます。<strong>パフォーマンスマトリックス</strong>は完了したすべての実行を集計し、モデル、ビルド、デバイスごとに速度の中央値、最初のトークンまでの時間、ピークメモリ、精度を表示します。比較での実行も履歴に表示されます。</p>
+<h2 id="compare">比較<a class="heading-anchor" href="#compare" aria-label="このセクションへのリンク">#</a></h2>
+<p>データセットを使わずに手早く確認したい場合は、<strong>比較</strong>で 1 つのプロンプトを最大 4 つのモデルで並べて実行し、最初のトークンまでの時間、1 秒あたりのトークン数、ピークメモリ、読み込み時間を確認できます。</p>
+<h2 id="from-the-command-line-and-in-ci">コマンドラインと CI での利用<a class="heading-anchor" href="#from-the-command-line-and-in-ci" aria-label="このセクションへのリンク">#</a></h2>
+<pre><code class="language-bash">noelle eval --list-datasets
+noelle eval -m HuggingFaceTB/SmolLM2-360M-Instruct -d builtin:sentiment -d ./support.jsonl \
+    -t &quot;accuracy&gt;=0.7&quot; -t &quot;tok_s&gt;=20&quot; --json results.json --markdown report.md
+noelle eval --recipe nightly.yaml --baseline last-week.json --max-regression 0.1
+</code></pre>
+<p><code>noelle eval</code> は、しきい値またはベースラインとの比較のチェックに失敗すると終了コード <strong>1</strong> を返すため、CI パイプラインのゲートとして使えます。レシピには、実行全体の設定をまとめて記述できます。</p>
+<pre><code class="language-yaml">name: nightly
+models: [HuggingFaceTB/SmolLM2-360M-Instruct, local/SmolLM2-360M-Instruct-mlx-4bit]
+datasets: [builtin:instruction-following, ./support.jsonl]
+params: {max_new_tokens: 256, temperature: 0}
+thresholds: [accuracy&gt;=0.7, tok_s&gt;=25]
+</code></pre>
+
+      <nav class="pager" aria-label="前後のページ"><a class="prev" href="../../../ja/docs/models/"><span>前へ</span><b>モデルとビルド</b></a><a class="next" href="../../../ja/docs/knowledge/"><span>次へ</span><b>ナレッジ</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../ja/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">あなたのローカル AI モデルラボ — オープンモデルを見つけ、実行し、評価して、自分のコンピューターで提供します。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">製品</h4><ul><li><a href="../../../ja/#features" data-i18n="footer.features">機能</a></li><li><a href="../../../ja/#how" data-i18n="footer.how">仕組み</a></li><li><a href="../../../ja/#privacy" data-i18n="footer.privacy">プライバシー</a></li><li><a href="../../../ja/#developers" data-i18n="footer.developers">開発者</a></li><li><a href="../../../ja/#download" data-i18n="footer.download">ダウンロード</a></li><li><a href="../../../ja/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">ドキュメント</h4><ul><li><a href="../../../ja/docs/" data-i18n="footer.docsOverview">概要</a></li><li><a href="../../../ja/docs/install/" data-i18n="footer.install">インストール</a></li><li><a href="../../../ja/docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a></li><li><a href="../../../ja/docs/mission/" data-i18n="footer.mission">Mission モード</a></li><li><a href="../../../ja/docs/models/" data-i18n="footer.models">モデルとビルド</a></li><li><a href="../../../ja/docs/evaluation/" data-i18n="footer.evaluation">評価ラボ</a></li><li><a href="../../../ja/docs/knowledge/" data-i18n="footer.knowledge">ナレッジ</a></li><li><a href="../../../ja/docs/storage/" data-i18n="footer.storage">ストレージ</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">開発者とリファレンス</h4><ul><li><a href="../../../ja/docs/api/" data-i18n="footer.api">ローカル API</a></li><li><a href="../../../ja/docs/mcp/" data-i18n="footer.mcp">MCP サーバー</a></li><li><a href="../../../ja/docs/cli/" data-i18n="footer.cli">コマンドライン</a></li><li><a href="../../../ja/docs/privacy/" data-i18n="footer.privacySecurity">プライバシーとセキュリティ</a></li><li><a href="../../../ja/docs/terms/" data-i18n="footer.terms">利用規約</a></li><li><a href="../../../ja/docs/troubleshooting/" data-i18n="footer.troubleshooting">トラブルシューティング</a></li><li><a href="../../../ja/docs/changelog/" data-i18n="footer.changelog">変更履歴</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT ライセンス</span></span>
+        <span><a href="../../../ja/docs/privacy/" data-i18n="footer.privacyPolicy">プライバシーポリシー</a> ·
+          <a href="../../../ja/docs/terms/" data-i18n="footer.terms">利用規約</a> ·
+          <a href="../../../ja/docs/changelog/" data-i18n="footer.changelog">変更履歴</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../ja/#download" data-link="source" data-i18n="footer.source">ソースコード</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -27,6 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from noelle.app.i18n import tr
 from noelle.runtime import tasks
 
 RUNNABLE = "RUNNABLE"
@@ -169,13 +170,13 @@ class RunnabilityResult:
     @property
     def label(self) -> str:
         return {
-            RUNNABLE: "Runs in Noelle",
-            NEEDS_COMPONENT: "Needs a component",
-            NEEDS_NEWER_RUNTIME: "Needs newer runtime",
-            REMOTE_CODE: "Needs remote-code consent",
-            UNSUPPORTED_LIBRARY: "Not supported in Noelle",
-            GATED_NO_ACCESS: "Gated — access not approved",
-            UNKNOWN: "Runnability unknown",
+            RUNNABLE: tr("runnability.label_runnable", "Runs in Noelle"),
+            NEEDS_COMPONENT: tr("runnability.label_needs_component", "Needs a component"),
+            NEEDS_NEWER_RUNTIME: tr("runnability.label_needs_newer_runtime", "Needs newer runtime"),
+            REMOTE_CODE: tr("runnability.label_remote_code", "Needs remote-code consent"),
+            UNSUPPORTED_LIBRARY: tr("runnability.label_unsupported_library", "Not supported in Noelle"),
+            GATED_NO_ACCESS: tr("runnability.label_gated_no_access", "Gated — access not approved"),
+            UNKNOWN: tr("runnability.label_unknown", "Runnability unknown"),
         }.get(self.verdict, self.verdict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -212,7 +213,19 @@ def native_engine(family: str | None, library: str | None = None, model_type: st
 
 
 def license_notice(engine: str | None) -> str | None:
-    return LICENSE_NOTICES.get(engine or "")
+    """The engine's licence notice for display (translated in the desktop app; the table stays English)."""
+    key = engine or ""
+    if key not in LICENSE_NOTICES:
+        return None
+    return {
+        "omnivoice": tr("runnability.license_omnivoice",
+                        "License: OmniVoice's model weights are CC-BY-NC — non-commercial use only "
+                        "(the OmniVoice code is Apache-2.0)."),
+        "stable-audio": tr("runnability.license_stable_audio",
+                           "License: Stable Audio 3 is released under the Stability AI Community License and "
+                           "includes Gemma components under the Gemma Terms of Use; check stability.ai/license "
+                           "before any commercial use."),
+    }.get(key, LICENSE_NOTICES[key])
 
 
 def isolated_environment_ready(engine: str) -> bool:
@@ -288,33 +301,46 @@ def _component(engine: str, family: str | None, facts: RuntimeFacts | None, back
         if isolated_environment_ready(engine):
             return _result(RUNNABLE, family, engine=engine, library=library, model_type=model_type, gated=gated)
         return _result(NEEDS_COMPONENT, family, engine=engine, library=library, model_type=model_type,
-                       reason="OmniVoice runs in its own runtime environment (its model card pins PyTorch 2.8), "
-                              "which has not been created yet." if engine == "omnivoice" else
-                              f"The '{engine}' engine runs in its own runtime environment, which has not been "
-                              "created yet.",
-                       hint=f"Use 'Fix runtime environment…' to build the isolated '{profile}' environment "
-                            f"(or run: noelle env create {profile} --profile {profile}); Noelle's own Python "
-                            "stays untouched. Then load the model again.",
+                       reason=tr("runnability.omnivoice_env_missing",
+                                 "OmniVoice runs in its own runtime environment (its model card pins PyTorch 2.8), "
+                                 "which has not been created yet.") if engine == "omnivoice" else
+                              tr("runnability.engine_env_missing",
+                                 "The '{engine}' engine runs in its own runtime environment, which has not been "
+                                 "created yet.", engine=engine),
+                       hint=tr("runnability.fix_isolated_env_hint",
+                               "Use 'Fix runtime environment…' to build the isolated '{profile}' environment "
+                               "(or run: noelle env create {profile} --profile {profile}); Noelle's own Python "
+                               "stays untouched. Then load the model again.", profile=profile),
                        gated=gated)
     available = _backend_available(engine, facts, backends)
-    if engine == "llama.cpp":
-        detail = "the llama.cpp tools"
-    elif engine == "mlx":
-        detail = "the MLX runtime"
-    elif engine == "diffusion-single-file":
-        detail = "the diffusers package"
-    elif engine == "stable-audio":
-        detail = "Stability AI's 'stable-audio-3' package"
-    else:
-        detail = f"the '{engine}' package"
     if available is False:
-        hint = ("Use 'Fix runtime environment…' to build a 'stable-audio' runtime environment, then load the "
-                "model again." if engine == "stable-audio" else
-                "Install the component from Noelle's component dialog, then load the model again.")
+        hint = (tr("runnability.fix_stable_audio_env_hint",
+                   "Use 'Fix runtime environment…' to build a 'stable-audio' runtime environment, then load the "
+                   "model again.") if engine == "stable-audio" else
+                tr("runnability.install_component_hint",
+                   "Install the component from Noelle's component dialog, then load the model again."))
         return _result(NEEDS_COMPONENT, family, engine=engine, library=library, model_type=model_type,
-                       reason=f"Loading this model needs {detail}, which is not installed in the runtime.",
-                       hint=hint, gated=gated)
+                       reason=_missing_component_reason(engine), hint=hint, gated=gated)
     return _result(RUNNABLE, family, engine=engine, library=library, model_type=model_type, gated=gated)
+
+
+def _missing_component_reason(engine: str) -> str:
+    if engine == "llama.cpp":
+        return tr("runnability.needs_llama_tools",
+                  "Loading this model needs the llama.cpp tools, which is not installed in the runtime.")
+    if engine == "mlx":
+        return tr("runnability.needs_mlx_runtime",
+                  "Loading this model needs the MLX runtime, which is not installed in the runtime.")
+    if engine == "diffusion-single-file":
+        return tr("runnability.needs_diffusers",
+                  "Loading this model needs the diffusers package, which is not installed in the runtime.")
+    if engine == "stable-audio":
+        return tr("runnability.needs_stable_audio",
+                  "Loading this model needs Stability AI's 'stable-audio-3' package, which is not installed in the "
+                  "runtime.")
+    return tr("runnability.needs_engine_package",
+              "Loading this model needs the '{engine}' package, which is not installed in the runtime.",
+              engine=engine)
 
 
 def assess(*, family: str | None, library: str | None = None, files: Iterable[Any] = (), config: Any = None,
@@ -345,20 +371,26 @@ def _assess(*, family: str | None, library: str | None, files: Iterable[Any], co
 
     if gated and has_access is False:
         return _result(GATED_NO_ACCESS, family, library=lib, model_type=model_type,
-                       reason="This gated model's licence has not been accepted for your account.",
-                       hint="Open the model page on huggingface.co, accept the licence, then try again.",
+                       reason=tr("runnability.gated_not_accepted",
+                                 "This gated model's licence has not been accepted for your account."),
+                       hint=tr("runnability.gated_hint",
+                               "Open the model page on huggingface.co, accept the licence, then try again."),
                        gated=True)
 
     if family is None:
         return _result(UNSUPPORTED_LIBRARY, family, library=lib, model_type=model_type, gated=gated,
-                       reason="Noelle has no playground or engine for this task family.")
+                       reason=tr("runnability.no_engine_for_family",
+                                 "Noelle has no playground or engine for this task family."))
 
     allowed = _LIBRARY_ENGINES.get(family, {})
     engine = allowed.get(lib or "")
     if lib and engine is None:
         return _result(UNSUPPORTED_LIBRARY, family, library=lib, model_type=model_type, gated=gated,
-                       reason=f"This model is published for the '{lib}' library, which Noelle has no engine for.",
-                       hint="You can still download it, but Noelle cannot run it yet.")
+                       reason=tr("runnability.library_no_engine",
+                                 "This model is published for the '{library}' library, which Noelle has no engine "
+                                 "for.", library=lib),
+                       hint=tr("runnability.can_download_not_run",
+                               "You can still download it, but Noelle cannot run it yet."))
     if engine is None and lib is None and model_type:
         # A snapshot registered without its library_name (e.g. OmniVoice: model_type "omnivoice").
         engine = _MODEL_TYPE_ENGINES.get(family, {}).get(model_type)
@@ -380,19 +412,22 @@ def _assess(*, family: str | None, library: str | None, files: Iterable[Any], co
         if engine == "faster-whisper" and names and not any(
                 name.lower().endswith((".bin", ".ct2", ".safetensors")) for name in names):
             return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, model_type=model_type,
-                           gated=gated, reason="No CTranslate2/faster-whisper model file was found.")
+                           gated=gated, reason=tr("runnability.no_ct2_file",
+                                                  "No CTranslate2/faster-whisper model file was found."))
         return _component(engine, family, facts, backends, library=lib, model_type=model_type, gated=gated)
 
     if family == tasks.DIFFUSION:
         if not has_index:
             if not names:
                 return _result(UNKNOWN, family, library=lib, model_type=model_type, gated=gated,
-                               reason="The repository's file layout is not known yet.")
+                               reason=tr("runnability.layout_unknown",
+                                         "The repository's file layout is not known yet."))
             if any(name.lower().endswith((".safetensors", ".ckpt")) for name in names):
                 return _component("diffusion-single-file", family, facts, backends, library=lib,
                                   model_type=model_type, gated=gated)
             return _result(UNSUPPORTED_LIBRARY, family, library=lib, model_type=model_type, gated=gated,
-                           reason="This is not a diffusers pipeline: no model_index.json or checkpoint file.")
+                           reason=tr("runnability.not_diffusers",
+                                     "This is not a diffusers pipeline: no model_index.json or checkpoint file."))
         return _component("diffusers", family, facts, backends, library=lib, model_type=model_type, gated=gated)
 
     if family == tasks.EMBEDDING:
@@ -402,30 +437,39 @@ def _assess(*, family: str | None, library: str | None, files: Iterable[Any], co
         if not has_config:
             if not names:
                 return _result(UNKNOWN, family, library=lib, model_type=model_type, gated=gated,
-                               reason="The repository's file layout is not known yet.")
+                               reason=tr("runnability.layout_unknown",
+                                         "The repository's file layout is not known yet."))
             return _result(UNSUPPORTED_LIBRARY, family, library=lib, model_type=model_type, gated=gated,
-                           reason="This is not a sentence-transformers repository (no modules.json/config.json).",
-                           hint="ONNX-only, Model2Vec and multi-vector embedding layouts are not supported yet.")
+                           reason=tr("runnability.not_sentence_transformers",
+                                     "This is not a sentence-transformers repository (no modules.json/config.json)."),
+                           hint=tr("runnability.embedding_layouts_hint",
+                                   "ONNX-only, Model2Vec and multi-vector embedding layouts are not supported yet."))
         engine = engine or "sentence-transformers"
 
     elif family in _LAYOUT_FAMILIES:
         if not has_config:
             if not names:
                 return _result(UNKNOWN, family, library=lib, model_type=model_type, gated=gated,
-                               reason="The repository's file layout is not known yet.")
+                               reason=tr("runnability.layout_unknown",
+                                         "The repository's file layout is not known yet."))
             return _result(UNSUPPORTED_LIBRARY, family, library=lib, model_type=model_type, gated=gated,
-                           reason="This repository is not a transformers checkpoint (no config.json).",
-                           hint="PyTorch/transformers checkpoints, GGUF and MLX repositories are supported.")
+                           reason=tr("runnability.not_transformers_checkpoint",
+                                     "This repository is not a transformers checkpoint (no config.json)."),
+                           hint=tr("runnability.supported_layouts_hint",
+                                   "PyTorch/transformers checkpoints, GGUF and MLX repositories are supported."))
         engine = engine or "transformers"
 
     if engine not in ("transformers", "sentence-transformers"):
         return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, model_type=model_type, gated=gated,
-                       reason="Noelle has no engine for this repository layout.")
+                       reason=tr("runnability.no_engine_for_layout",
+                                 "Noelle has no engine for this repository layout."))
 
     if remote_code:
         return _result(REMOTE_CODE, family, engine=engine, library=lib, model_type=model_type, gated=gated,
-                       reason="This repository ships custom Python code (auto_map).",
-                       hint="Review the repository, then allow remote code for this model.")
+                       reason=tr("runnability.ships_custom_code",
+                                 "This repository ships custom Python code (auto_map)."),
+                       hint=tr("runnability.allow_remote_code_hint",
+                               "Review the repository, then allow remote code for this model."))
 
     if not model_type:
         # A quantization_config without a model_type is still a transformers checkpoint
@@ -434,9 +478,11 @@ def _assess(*, family: str | None, library: str | None, files: Iterable[Any], co
             return _component("transformers", family, facts, backends, library=lib, model_type=None,
                               gated=gated)
         return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, gated=gated,
-                       reason="The config has no model_type, so this is not a standard transformers checkpoint.",
-                       hint="Repositories that need their own package (such as Kokoro) are recognised by their "
-                            "Hugging Face library name, which this copy does not declare.")
+                       reason=tr("runnability.no_model_type",
+                                 "The config has no model_type, so this is not a standard transformers checkpoint."),
+                       hint=tr("runnability.no_model_type_hint",
+                               "Repositories that need their own package (such as Kokoro) are recognised by their "
+                               "Hugging Face library name, which this copy does not declare."))
 
     family_types = set(facts.model_types.get(family, ())) if facts is not None else set()
     all_types = set(facts.all_model_types) if facts is not None else set()
@@ -446,27 +492,34 @@ def _assess(*, family: str | None, library: str | None, files: Iterable[Any], co
 
     if facts is None or (not family_types and not all_types):
         return _result(UNKNOWN, family, engine=engine, library=lib, model_type=model_type, gated=gated,
-                       reason="The runtime has not reported which model types it supports yet.")
+                       reason=tr("runnability.types_not_reported",
+                                 "The runtime has not reported which model types it supports yet."))
 
     if model_type in family_types:
         return _component(engine, family, facts, backends, library=lib, model_type=model_type, gated=gated)
 
     if model_type in all_types:
         return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, model_type=model_type, gated=gated,
-                       reason=f"'{model_type}' is a transformers model type, but not one this task's loader "
-                              "can run.",
-                       hint="The repository's pipeline tag may not match its actual architecture.")
+                       reason=tr("runnability.type_not_for_task",
+                                 "'{model_type}' is a transformers model type, but not one this task's loader "
+                                 "can run.", model_type=model_type),
+                       hint=tr("runnability.pipeline_tag_mismatch_hint",
+                               "The repository's pipeline tag may not match its actual architecture."))
 
     if lib in ("transformers", "sentence-transformers"):
-        version = facts.versions.get("transformers", "bundled")
+        version = facts.versions["transformers"] if "transformers" in facts.versions else tr("runnability.bundled",
+                                                                                            "bundled")
         return _result(NEEDS_NEWER_RUNTIME, family, engine=engine, library=lib, model_type=model_type, gated=gated,
-                       reason=f"The model type '{model_type}' is not supported by the bundled transformers "
-                              f"({version}).",
-                       hint="A newer version of Noelle may support it.")
+                       reason=tr("runnability.type_needs_newer_transformers",
+                                 "The model type '{model_type}' is not supported by the bundled transformers "
+                                 "({version}).", model_type=model_type, version=version),
+                       hint=tr("runnability.newer_noelle_hint", "A newer version of Noelle may support it."))
     return _result(UNSUPPORTED_LIBRARY, family, engine=engine, library=lib, model_type=model_type, gated=gated,
-                   reason=f"'{model_type}' is not a transformers model type; this repository needs its own "
-                          "library.",
-                   hint="A future transformers release might add it, but Noelle cannot run it today.")
+                   reason=tr("runnability.not_a_transformers_type",
+                             "'{model_type}' is not a transformers model type; this repository needs its own "
+                             "library.", model_type=model_type),
+                   hint=tr("runnability.future_transformers_hint",
+                           "A future transformers release might add it, but Noelle cannot run it today."))
 
 
 # ---------------------------------------------------------------------------

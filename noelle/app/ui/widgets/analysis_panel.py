@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app import theme
 from noelle.app.ui.widgets.common import FlowLayout, Panel, Pill, button, clear_layout, label
@@ -33,13 +34,31 @@ from noelle.runtime import advisor
 from noelle.runtime.advisor import BUILD, INSTALL, READY, UNSUPPORTED, Assessment, RunOption
 from noelle.runtime.preflight import format_bytes, format_params
 
-STATUS_TEXT = {READY: "Ready", BUILD: "Build in Optimize", INSTALL: "Needs install", UNSUPPORTED: "Not on this device"}
+STATUS_TEXT = {READY: tr("analysis_panel.status_ready", "Ready"),
+               BUILD: tr("analysis_panel.status_build", "Build in Optimize"),
+               INSTALL: tr("analysis_panel.status_install", "Needs install"),
+               UNSUPPORTED: tr("analysis_panel.status_unsupported", "Not on this device")}
 STATUS_LEVEL = {READY: "green", BUILD: "info", INSTALL: "yellow", UNSUPPORTED: "unknown"}
-ACTION_TEXT = {"load": "Load this build", "use": "Use local build", "quantize": "Build in Optimize",
-               "install": "How to install…"}
+ACTION_TEXT = {"load": tr("analysis_panel.action_load", "Load this build"),
+               "use": tr("analysis_panel.action_use", "Use local build"),
+               "quantize": tr("analysis_panel.action_quantize", "Build in Optimize"),
+               "install": tr("analysis_panel.action_install", "How to install…")}
 RUNTIME_LABEL = {"transformers": "Transformers", "mlx": "MLX", "llama.cpp": "llama.cpp", "diffusers": "Diffusers",
                  "sentence-transformers": "Sentence Transformers"}
-DEVICE_LABEL = {"mps": "Apple GPU (Metal)", "cuda": "NVIDIA GPU (CUDA)", "cpu": "CPU"}
+DEVICE_LABEL = {"mps": tr("analysis_panel.device_mps", "Apple GPU (Metal)"),
+                "cuda": tr("analysis_panel.device_cuda", "NVIDIA GPU (CUDA)"), "cpu": "CPU"}
+
+
+def profile_label(profile: str) -> str:
+    """Display name of a runtime profile; the ids in ``advisor.PROFILES`` stay English."""
+    labels = {
+        "balanced": tr("analysis_panel.profile_balanced", "Balanced"),
+        "quality": tr("analysis_panel.profile_quality", "Quality"),
+        "fast": tr("analysis_panel.profile_fast", "Fast"),
+        "low_memory": tr("analysis_panel.profile_low_memory", "Low memory"),
+        "max_context": tr("analysis_panel.profile_max_context", "Max context"),
+    }
+    return labels.get(profile) or advisor.PROFILES.get(profile, profile)
 
 
 def level_color(level: str) -> str:
@@ -57,7 +76,7 @@ class ScoreDial(QWidget):
 
     def set_score(self, score: int | None, level: str) -> None:
         self._score, self._level = score, level
-        self.setToolTip("" if score is None else f"Compatibility {score} / 100")
+        self.setToolTip("" if score is None else tr("analysis.compatibility_score_100", "Compatibility {score} / 100", score=score))
         self.update()
 
     def paintEvent(self, _event: Any) -> None:  # noqa: N802
@@ -92,10 +111,11 @@ class ScoreDial(QWidget):
 def _recommended_text(a: Assessment) -> str:
     option = a.recommended
     if option is None:
-        return "No build of this model fits on this machine."
+        return tr("analysis_panel.no_build_fits", "No build of this model fits on this machine.")
     runtime = RUNTIME_LABEL.get(option.runtime, option.runtime)
     memory = f" · ~{format_bytes(option.memory_bytes)}" if option.memory_bytes else ""
-    return f"{option.label} with {runtime}{memory}"
+    return tr("analysis_panel.label_with_runtime", "{label} with {runtime}{memory}", label=option.label,
+              runtime=runtime, memory=memory)
 
 
 class AnalysisSummary(QFrame):
@@ -113,11 +133,11 @@ class AnalysisSummary(QFrame):
         row.addWidget(self.dial, 0, Qt.AlignmentFlag.AlignTop)
         col = QVBoxLayout()
         col.setSpacing(3)
-        self.grade = label("Analysing…", "h3")
+        self.grade = label(tr("analysis.analysing", "Analysing…"), "h3")
         self.verdict = label("", "muted", wrap=True)
         self.recommended = label("", wrap=True)
         self.speed = label("", "faint", wrap=True)
-        details = button("Full analysis", None, "link")
+        details = button(tr("analysis.full_analysis", "Full analysis"), None, "link")
         details.clicked.connect(self.details_requested)
         for widget in (self.grade, self.verdict, self.recommended, self.speed, details):
             col.addWidget(widget)
@@ -126,14 +146,14 @@ class AnalysisSummary(QFrame):
     def set_assessment(self, a: Assessment | None) -> None:
         if a is None:
             self.dial.set_score(None, "unknown")
-            self.grade.setText("Analysing…")
+            self.grade.setText(tr("analysis.analysing", "Analysing…"))
             for widget in (self.verdict, self.recommended, self.speed):
                 widget.setText("")
             return
         self.dial.set_score(a.score, a.level)
-        self.grade.setText(f"{a.grade} fit")
+        self.grade.setText(tr("analysis_panel.grade_fit", "{grade} fit", grade=a.grade))
         self.verdict.setText(f"{a.compatibility.label} · {a.hardware.name or DEVICE_LABEL.get(a.hardware.device, '')}")
-        self.recommended.setText(f"<b>Run as:</b> {_recommended_text(a)}")
+        self.recommended.setText(tr("analysis.b_run_as_b_recommended", "<b>Run as:</b> {recommended_text}", recommended_text=_recommended_text(a)))
         self.speed.setText(a.speed_text())
 
 
@@ -165,7 +185,7 @@ class AnalysisPanel(QWidget):
         head.addWidget(self.dial, 0, Qt.AlignmentFlag.AlignTop)
         titles = QVBoxLayout()
         titles.setSpacing(4)
-        titles.addWidget(label("NOELLE ANALYSIS", "eyebrow"))
+        titles.addWidget(label(tr("analysis.noelle_analysis", "NOELLE ANALYSIS"), "eyebrow"))
         self.title = label("", "h2", wrap=True)
         self.subtitle = label("", "muted", wrap=True)
         self.hardware = label("", "faint", wrap=True)
@@ -175,14 +195,14 @@ class AnalysisPanel(QWidget):
         root.addLayout(head)
 
         # profiles
-        root.addWidget(label("RUNTIME PROFILE", "eyebrow"))
+        root.addWidget(label(tr("analysis.runtime_profile", "RUNTIME PROFILE"), "eyebrow"))
         chips_host = QWidget()
         chips = FlowLayout(chips_host, spacing=6)
         self._profiles = QButtonGroup(self)
         self._profiles.setExclusive(True)
         self._profile_buttons: dict[str, Any] = {}
-        for key, text in advisor.PROFILES.items():
-            chip = button(text, None, "chip", checkable=True, tooltip=advisor.PROFILE_HINTS[key])
+        for key in advisor.PROFILES:
+            chip = button(profile_label(key), None, "chip", checkable=True, tooltip=advisor.profile_hint(key))
             chip.clicked.connect(lambda _=False, k=key: self._on_profile(k))
             self._profiles.addButton(chip)
             self._profile_buttons[key] = chip
@@ -196,7 +216,7 @@ class AnalysisPanel(QWidget):
         rec = QVBoxLayout(self.recommend_panel)
         rec.setContentsMargins(16, 14, 16, 14)
         rec.setSpacing(6)
-        rec.addWidget(label("RECOMMENDED", "eyebrow"))
+        rec.addWidget(label(tr("analysis_panel.recommended", "RECOMMENDED"), "eyebrow"))
         rec_row = QHBoxLayout()
         self.rec_title = label("", "h3", wrap=True)
         rec_row.addWidget(self.rec_title, 1)
@@ -216,7 +236,7 @@ class AnalysisPanel(QWidget):
         root.addWidget(self.recommend_panel)
 
         # breakdown
-        root.addWidget(label("SCORE BREAKDOWN", "eyebrow"))
+        root.addWidget(label(tr("analysis.score_breakdown", "SCORE BREAKDOWN"), "eyebrow"))
         self.breakdown = QGridLayout()
         self.breakdown.setHorizontalSpacing(12)
         self.breakdown.setVerticalSpacing(8)
@@ -226,9 +246,9 @@ class AnalysisPanel(QWidget):
         root.addWidget(self.cap_note)
 
         # options
-        root.addWidget(label("HOW SHOULD I RUN THIS?", "eyebrow"))
+        root.addWidget(label(tr("analysis.how_should_i_run_this", "HOW SHOULD I RUN THIS?"), "eyebrow"))
         self.options = QTableWidget(0, 7)
-        self.options.setHorizontalHeaderLabels(["Build", "Runtime", "Memory", "Fits", "Quality", "Speed", "Status"])
+        self.options.setHorizontalHeaderLabels([tr("analysis.build", "Build"), tr("analysis.runtime", "Runtime"), tr("analysis.memory", "Memory"), tr("analysis.fits", "Fits"), tr("analysis.quality", "Quality"), tr("analysis.speed", "Speed"), tr("analysis.status", "Status")])
         self.options.verticalHeader().setVisible(False)
         self.options.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.options.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -236,21 +256,21 @@ class AnalysisPanel(QWidget):
         self.options.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.options.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         self.options.cellDoubleClicked.connect(self._on_option_activated)
-        self.options.setToolTip("Double-click a row to use that build.")
+        self.options.setToolTip(tr("analysis.double_click_a_row_to", "Double-click a row to use that build."))
         root.addWidget(self.options)
-        self.options_note = label("Speeds marked “estimate” come from memory bandwidth; measured numbers come from "
-                                  "your own Compare and Evaluation Lab runs.", "faint", wrap=True)
+        self.options_note = label(tr("analysis.speeds_marked_estimate_come_from", "Speeds marked “estimate” come from memory bandwidth; measured numbers come from "
+                                  "your own Compare and Evaluation Lab runs."), "faint", wrap=True)
         root.addWidget(self.options_note)
 
         # capabilities
-        root.addWidget(label("CAPABILITIES", "eyebrow"))
+        root.addWidget(label(tr("analysis_panel.capabilities", "CAPABILITIES"), "eyebrow"))
         self.facts = QFormLayout()
         self.facts.setHorizontalSpacing(16)
         self.facts.setVerticalSpacing(6)
         root.addLayout(self.facts)
 
         # notes
-        self.notes_title = label("NOTES", "eyebrow")
+        self.notes_title = label(tr("analysis_panel.notes", "NOTES"), "eyebrow")
         root.addWidget(self.notes_title)
         self.notes = QVBoxLayout()
         self.notes.setSpacing(4)
@@ -266,13 +286,13 @@ class AnalysisPanel(QWidget):
     def set_profile(self, profile: str) -> None:
         chip = self._profile_buttons.get(profile) or self._profile_buttons["balanced"]
         chip.setChecked(True)
-        self.profile_hint.setText(advisor.PROFILE_HINTS.get(profile, ""))
+        self.profile_hint.setText(advisor.profile_hint(profile))
 
     def set_assessment(self, a: Assessment | None) -> None:
         self._assessment = a
         if a is None:
             self.dial.set_score(None, "unknown")
-            self.title.setText("Analysing…")
+            self.title.setText(tr("analysis.analysing", "Analysing…"))
             return
         self.set_profile(a.profile)
         self.dial.set_score(a.score, a.level)
@@ -280,8 +300,7 @@ class AnalysisPanel(QWidget):
         self.subtitle.setText(f"{a.compatibility.label}. {a.compatibility.detail}")
         hw = a.hardware
         backends = [advisor_name for advisor_name, ok in sorted(hw.backends.items()) if ok]
-        self.hardware.setText(f"On {hw.name or DEVICE_LABEL.get(hw.device, hw.device)} · "
-                              f"{format_bytes(hw.usable_bytes)} usable · engines: {', '.join(backends) or 'none'}")
+        self.hardware.setText(tr("analysis.on_value_format_bytes_usable", "On {value} · {format_bytes} usable · engines: {value_2}", value=hw.name or DEVICE_LABEL.get(hw.device, hw.device), format_bytes=format_bytes(hw.usable_bytes), value_2=', '.join(backends) or tr("analysis_panel.none", "none")))
         self._render_recommendation(a)
         self._render_breakdown(a)
         self._render_options(a)
@@ -292,9 +311,9 @@ class AnalysisPanel(QWidget):
     def _render_recommendation(self, a: Assessment) -> None:
         option = a.recommended
         if option is None:
-            self.rec_title.setText("Nothing fits")
+            self.rec_title.setText(tr("analysis.nothing_fits", "Nothing fits"))
             self.rec_status.set_level("red")
-            self.rec_status.set_text("Too large")
+            self.rec_status.set_text(tr("analysis.too_large", "Too large"))
             self.rec_details.setText(a.compatibility.detail)
             self.rec_reason.setText("")
             self.rec_action.hide()
@@ -302,9 +321,11 @@ class AnalysisPanel(QWidget):
         self.rec_title.setText(_recommended_text(a))
         self.rec_status.set_level(STATUS_LEVEL.get(option.status, "unknown"))
         self.rec_status.set_text(STATUS_TEXT.get(option.status, option.status))
-        parts = [f"Quality: {option.quality.lower()}", f"Speed: {a.speed_text()}"]
+        parts = [tr("analysis_panel.quality_value", "Quality: {quality}", quality=advisor.quality_label(option.quality).lower()),
+                 tr("analysis_panel.speed_value", "Speed: {speed}", speed=a.speed_text())]
         if a.context_tokens:
-            parts.append(f"Context: up to {a.context_tokens:,} tokens fit")
+            parts.append(tr("analysis_panel.context_tokens_fit", "Context: up to {tokens:,} tokens fit",
+                            tokens=a.context_tokens))
         parts.append(option.speed)
         self.rec_details.setText(" · ".join(parts))
         self.rec_reason.setText(option.reason or "")
@@ -335,13 +356,14 @@ class AnalysisPanel(QWidget):
             row = self.options.rowCount()
             self.options.insertRow(row)
             measured = a.measured_for(option)
-            speed = (f"{measured.tokens_per_second:.1f} tok/s measured" if measured and measured.tokens_per_second
+            speed = (tr("analysis_panel.tok_s_measured", "{rate:.1f} tok/s measured", rate=measured.tokens_per_second)
+                     if measured and measured.tokens_per_second
                      else option.estimate_text() or option.speed)
             fits = "—" if option.fits is None else ("✓" if option.fits else "✗")
             star = "★ " if a.recommended is not None and option.key == a.recommended.key else ""
             values = [star + option.label, RUNTIME_LABEL.get(option.runtime, option.runtime),
                       f"~{format_bytes(option.memory_bytes)}" if option.memory_bytes else "?", fits,
-                      option.quality, speed, STATUS_TEXT.get(option.status, option.status)]
+                      advisor.quality_label(option.quality), speed, STATUS_TEXT.get(option.status, option.status)]
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.ItemDataRole.UserRole, option.key)
@@ -362,37 +384,52 @@ class AnalysisPanel(QWidget):
             self.facts.removeRow(0)
         cap = a.capability
 
-        def yes_no(value: bool | None, yes: str = "Yes", no: str = "No") -> str:
-            return "Unknown" if value is None else (yes if value else no)
+        def yes_no(value: bool | None, yes: str = tr("analysis_panel.yes", "Yes"),
+                   no: str = tr("analysis_panel.no", "No")) -> str:
+            return tr("analysis_panel.unknown", "Unknown") if value is None else (yes if value else no)
 
         io = f"{', '.join(cap.inputs) or '—'} → {', '.join(cap.outputs) or '—'}"
-        quant = cap.quantization.upper() if cap.quantization else "None (original weights)"
+        quant = cap.quantization.upper() if cap.quantization else tr("analysis_panel.none_original_weights",
+                                                                      "None (original weights)")
         if cap.gguf_variants:
-            quant += f" · {len(cap.gguf_variants)} GGUF files: " + ", ".join(v.quant for v in cap.gguf_variants[:8])
-        remote = "Not required"
+            quant = tr("analysis_panel.quant_gguf_files", "{quant} · {count} GGUF files: {files}", quant=quant,
+                       count=len(cap.gguf_variants), files=", ".join(v.quant for v in cap.gguf_variants[:8]))
+        remote = tr("analysis_panel.not_required", "Not required")
         if cap.remote_code.required:
-            files = ", ".join(cap.remote_code.files[:6]) or ", ".join(cap.remote_code.auto_map[:3]) or "custom code"
-            remote = f"Required — {files}"
+            files = ", ".join(cap.remote_code.files[:6]) or ", ".join(cap.remote_code.auto_map[:3]) or tr(
+                "analysis_panel.custom_code", "custom code")
+            remote = tr("analysis_panel.required_files", "Required — {files}", files=files)
+        not_declared = tr("analysis_panel.not_declared", "Not declared")
+        remote_row = (tr("analysis_panel.remote_code", "Remote code"), remote)
         rows = [
-            ("Task", cap.pipeline_tag or "—"),
-            ("Inputs → outputs", io),
-            ("Architecture", cap.architecture or "—"),
-            ("Parameters", format_params(cap.param_count) if cap.param_count else "—"),
-            ("Context window", f"{cap.context_length:,} tokens" if cap.context_length else "—"),
-            ("Weights", ", ".join(cap.formats) or "Unknown until the file list loads"),
-            ("Quantization", quant),
-            ("Runs with", ", ".join(RUNTIME_LABEL.get(r, r) for r in cap.runtimes) or "No Noelle engine"),
-            ("Local builds", ", ".join(cap.conversions) or "—"),
-            ("Chat template", yes_no(cap.chat_template)),
-            ("Tool calling", yes_no(cap.tool_calling, "Supported by the chat template", "Not in the chat template")),
-            ("Languages", ", ".join(cap.languages[:12]) or "Not declared"),
-            ("License", cap.license or "Not declared"),
-            ("Access", "Gated — request access on huggingface.co" if cap.gated else "Open"),
-            ("Remote code", remote),
+            (tr("analysis_panel.task", "Task"), cap.pipeline_tag or "—"),
+            (tr("analysis_panel.inputs_outputs", "Inputs → outputs"), io),
+            (tr("analysis_panel.architecture", "Architecture"), cap.architecture or "—"),
+            (tr("analysis_panel.parameters", "Parameters"), format_params(cap.param_count) if cap.param_count else "—"),
+            (tr("analysis_panel.context_window", "Context window"),
+             tr("analysis_panel.tokens", "{count:,} tokens", count=cap.context_length) if cap.context_length else "—"),
+            (tr("analysis_panel.weights", "Weights"),
+             ", ".join(cap.formats) or tr("analysis_panel.unknown_until_files", "Unknown until the file list loads")),
+            (tr("analysis_panel.quantization", "Quantization"), quant),
+            (tr("analysis_panel.runs_with", "Runs with"),
+             ", ".join(RUNTIME_LABEL.get(r, r) for r in cap.runtimes) or tr("analysis_panel.no_engine",
+                                                                            "No Noelle engine")),
+            (tr("analysis_panel.local_builds", "Local builds"), ", ".join(cap.conversions) or "—"),
+            (tr("analysis_panel.chat_template", "Chat template"), yes_no(cap.chat_template)),
+            (tr("analysis_panel.tool_calling", "Tool calling"),
+             yes_no(cap.tool_calling, tr("analysis_panel.supported_by_chat_template", "Supported by the chat template"),
+                    tr("analysis_panel.not_in_chat_template", "Not in the chat template"))),
+            (tr("analysis_panel.languages", "Languages"), ", ".join(cap.languages[:12]) or not_declared),
+            (tr("analysis_panel.license", "License"), cap.license or not_declared),
+            (tr("analysis_panel.access", "Access"),
+             tr("analysis_panel.gated_request_access", "Gated — request access on huggingface.co") if cap.gated
+             else tr("analysis_panel.open", "Open")),
+            remote_row,
         ]
-        for key, value in rows:
+        for row in rows:
+            key, value = row
             value_label = label(value, wrap=True, selectable=True)
-            if key == "Remote code" and cap.remote_code.required:
+            if row is remote_row and cap.remote_code.required:
                 value_label.setStyleSheet(f"color: {theme.WARNING};")
             self.facts.addRow(label(key, "muted"), value_label)
 
@@ -404,7 +441,7 @@ class AnalysisPanel(QWidget):
 
     # -------------------------------------------------------------- actions
     def _on_profile(self, profile: str) -> None:
-        self.profile_hint.setText(advisor.PROFILE_HINTS.get(profile, ""))
+        self.profile_hint.setText(advisor.profile_hint(profile))
         self.profile_changed.emit(profile)
 
     def _on_recommended_action(self) -> None:
@@ -459,33 +496,39 @@ class RemoteCodeNotice(QFrame):
         self.buttons.clear()
         listed = list(files[:6]) or list(auto_map[:4])
         more = len(files) - 6 if len(files) > 6 else 0
-        self.files.setText(", ".join(listed) + (f" (+{more} more)" if more else "") if listed else "")
+        files_text = ", ".join(listed)
+        if more:
+            files_text = tr("analysis_panel.files_more", "{files} (+{more} more)", files=files_text, more=more)
+        self.files.setText(files_text if listed else "")
         self.files.setVisible(bool(listed))
         if state in ("repo", "publisher"):
             theme.set_prop(self, "banner", "info")
-            whom = "this repository" if state == "repo" else f"every repository from {publisher}"
-            self.title.setText(f"<b>Remote code allowed</b> — you trust {whom}.")
-            self.risk.setText("Its Python files run inside the model runtime when the model loads.")
-            self._add("Revoke trust", self.revoke)
+            whom = (tr("analysis_panel.this_repository", "this repository") if state == "repo"
+                    else tr("analysis_panel.every_repository_from", "every repository from {publisher}",
+                            publisher=publisher))
+            self.title.setText(tr("analysis.b_remote_code_allowed_b", "<b>Remote code allowed</b> — you trust {whom}.", whom=whom))
+            self.risk.setText(tr("analysis.its_python_files_run_inside", "Its Python files run inside the model runtime when the model loads."))
+            self._add(tr("analysis_panel.revoke_trust", "Revoke trust"), self.revoke, ghost=True)
         elif state == "once":
             theme.set_prop(self, "banner", "warning")
-            self.title.setText("<b>Remote code allowed for this session only.</b>")
-            self.risk.setText("Noelle will ask again next time.")
-            self._add("Trust repository", self.trust_repository)
-            self._add("Revoke", self.revoke)
+            self.title.setText(tr("analysis.b_remote_code_allowed_for", "<b>Remote code allowed for this session only.</b>"))
+            self.risk.setText(tr("analysis.noelle_will_ask_again_next", "Noelle will ask again next time."))
+            self._add(tr("analysis_panel.trust_repository", "Trust repository"), self.trust_repository)
+            self._add(tr("analysis_panel.revoke", "Revoke"), self.revoke, ghost=True)
         else:
             theme.set_prop(self, "banner", "warning")
-            self.title.setText("<b>Security: this model ships executable Python code.</b>")
-            self.risk.setText("The code runs in the model runtime as soon as the model loads. Review it before "
-                              "allowing it, and only trust publishers you know.")
-            self._add("Review files", self.review)
-            self._add("Allow once", self.allow_once)
-            self._add("Trust repository", self.trust_repository)
+            self.title.setText(tr("analysis.b_security_this_model_ships", "<b>Security: this model ships executable Python code.</b>"))
+            self.risk.setText(tr("analysis.the_code_runs_in_the", "The code runs in the model runtime as soon as the model loads. Review it before "
+                              "allowing it, and only trust publishers you know."))
+            self._add(tr("analysis_panel.review_files", "Review files"), self.review, ghost=True)
+            self._add(tr("analysis_panel.allow_once", "Allow once"), self.allow_once)
+            self._add(tr("analysis_panel.trust_repository", "Trust repository"), self.trust_repository)
             if publisher:
-                self._add(f"Trust {publisher}", self.trust_publisher)
+                self._add(tr("analysis_panel.trust_publisher", "Trust {publisher}", publisher=publisher),
+                          self.trust_publisher)
         self.show()
 
-    def _add(self, text: str, signal: Any) -> None:
-        widget = button(text, None, "ghost" if text.startswith(("Revoke", "Review")) else None)
+    def _add(self, text: str, signal: Any, ghost: bool = False) -> None:
+        widget = button(text, None, "ghost" if ghost else None)
         widget.clicked.connect(signal)
         self.buttons.addWidget(widget)

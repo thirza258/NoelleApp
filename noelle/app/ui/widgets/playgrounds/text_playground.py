@@ -73,12 +73,12 @@ def _group_label(timestamp: float) -> str:
     today = datetime.now().date()
     age = (today - moment).days
     if age <= 0:
-        return "Today"
+        return tr("text_playground.today", "Today")
     if age == 1:
-        return "Yesterday"
+        return tr("text_playground.yesterday", "Yesterday")
     if age < 7:
-        return "Last 7 days"
-    return "Older"
+        return tr("text_playground.last_7_days", "Last 7 days")
+    return tr("text_playground.older", "Older")
 
 
 class Composer(QPlainTextEdit):
@@ -86,7 +86,7 @@ class Composer(QPlainTextEdit):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setPlaceholderText("Message the model…  (Enter to send, Shift+Enter for a new line)")
+        self.setPlaceholderText(tr("text.message_the_model_enter_to", "Message the model…  (Enter to send, Shift+Enter for a new line)"))
         self.setFixedHeight(76)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
@@ -104,8 +104,8 @@ class SourcesPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        layout.addWidget(label("SOURCES", "eyebrow"))
-        self.empty = label("Turn on Documents or Web search to ground answers. Retrieved sources appear here.",
+        layout.addWidget(label(tr("text_playground.sources", "SOURCES"), "eyebrow"))
+        self.empty = label(tr("text.turn_on_documents_or_web", "Turn on Documents or Web search to ground answers. Retrieved sources appear here."),
                            "faint", wrap=True)
         layout.addWidget(self.empty)
         self.list = QListWidget()
@@ -122,11 +122,14 @@ class SourcesPanel(QWidget):
                 title = source.get("title") or source.get("url")
                 text = f"[{index}] {title}\n{source.get('url', '')}"
             else:
-                page = f" · p. {source['page']}" if source.get("page") else ""
-                score = f" · score {source['score']:.2f}" if isinstance(source.get("score"), (int, float)) else ""
+                page = (" · " + tr("text_playground.source_page", "p. {page}", page=source["page"])
+                        if source.get("page") else "")
+                score = (" · " + tr("text_playground.source_score", "score {score:.2f}", score=source["score"])
+                         if isinstance(source.get("score"), (int, float)) else "")
                 snippet = " ".join(str(source.get("text", "")).split())[:180]
-                text = (f"[{index}] {source.get('source', 'document')}{page}\nchunk {source.get('chunk_id', '?')}"
-                        f"{score}\n{snippet}…")
+                text = tr("text_playground.source_entry", "[{index}] {source}{page}\nchunk {chunk}{score}\n{snippet}…",
+                          index=index, source=source.get("source", tr("text_playground.document", "document")),
+                          page=page, chunk=source.get("chunk_id", "?"), score=score, snippet=snippet)
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, source.get("url"))
             item.setToolTip(str(source.get("text") or source.get("snippet") or "")[:800])
@@ -192,7 +195,7 @@ class TextPlayground(QWidget):
         top.addWidget(self.system_toggle)
         top.addStretch(1)
         self.route_label = label(f"● {tr('provider.local')}", "faint")
-        self.route_label.setToolTip("Which provider answered the last message")
+        self.route_label.setToolTip(tr("text.which_provider_answered_the_last", "Which provider answered the last message"))
         top.addWidget(self.route_label)
         self.export_btn = button(tr("chat.export"), "save", "ghost")
         self.export_btn.clicked.connect(self.export_chat)
@@ -204,31 +207,32 @@ class TextPlayground(QWidget):
 
         self.system_prompt = QPlainTextEdit(str(ctx.settings.get("generation.system_prompt", "")))
         self.system_prompt.setFixedHeight(70)
-        self.system_prompt.setPlaceholderText("System prompt (optional)")
+        self.system_prompt.setPlaceholderText(tr("text.system_prompt_optional", "System prompt (optional)"))
         self.system_prompt.hide()
         column.addWidget(self.system_prompt)
 
         self.canvas = ChatCanvas()
-        self.canvas.set_placeholder("Load the model and say hello. Everything runs on this machine.")
+        self.canvas.set_placeholder(tr("text_playground.chat_placeholder",
+                                       "Load the model and say hello. Everything runs on this machine."))
         column.addWidget(self.canvas, 1)
 
         grounding = QHBoxLayout()
         grounding.setSpacing(10)
-        self.use_docs = QCheckBox("Documents")
-        self.use_docs.setToolTip("Retrieve passages from a local document collection (RAG)")
+        self.use_docs = QCheckBox(tr("text.documents", "Documents"))
+        self.use_docs.setToolTip(tr("text.retrieve_passages_from_a_local", "Retrieve passages from a local document collection (RAG)"))
         grounding.addWidget(self.use_docs)
         self.collection = QComboBox()
         self.collection.setMinimumWidth(170)
-        self.collection.setPlaceholderText("No collections")
+        self.collection.setPlaceholderText(tr("text.no_collections", "No collections"))
         grounding.addWidget(self.collection)
-        self.use_web = QCheckBox("Web search")
-        self.use_web.setToolTip("Search the web through your configured SearXNG instance and cite pages")
+        self.use_web = QCheckBox(tr("text.web_search", "Web search"))
+        self.use_web.setToolTip(tr("text.search_the_web_through_your", "Search the web through your configured SearXNG instance and cite pages"))
         grounding.addWidget(self.use_web)
         self.use_tools = QCheckBox(tr("chat.tools"))
-        self.use_tools.setToolTip("Let the model call read-only tools (calculator, date, knowledge/web search)")
+        self.use_tools.setToolTip(tr("text.let_the_model_call_read", "Let the model call read-only tools (calculator, date, knowledge/web search)"))
         self.use_tools.setChecked(bool(ctx.settings.get("tools.enabled") or []))
         grounding.addWidget(self.use_tools)
-        self.mcp_btn = button("MCP", "plug", "ghost", tooltip="Connect tools from external MCP servers")
+        self.mcp_btn = button("MCP", "plug", "ghost", tooltip=tr("text.connect_tools_from_external_mcp", "Connect tools from external MCP servers"))
         self.mcp_btn.clicked.connect(self._open_mcp_dialog)
         grounding.addWidget(self.mcp_btn)
         self.mcp_label = label("", "faint")
@@ -307,21 +311,23 @@ class TextPlayground(QWidget):
         side_layout = QVBoxLayout(side)
         side_layout.setContentsMargins(16, 16, 16, 16)
         side_layout.setSpacing(12)
-        side_layout.addWidget(label("SAMPLING", "eyebrow"))
+        side_layout.addWidget(label(tr("text_playground.sampling", "SAMPLING"), "eyebrow"))
         defaults = {k: ctx.settings.get(f"generation.{k}") for k in
                     ("temperature", "top_p", "top_k", "repetition_penalty", "max_new_tokens")}
         self.params = ParamPanel(defaults)
         side_layout.addWidget(self.params)
         side_layout.addWidget(divider())
-        side_layout.addWidget(label("SPEED-UP", "eyebrow"))
+        side_layout.addWidget(label(tr("text.speed_up", "SPEED-UP"), "eyebrow"))
         self.speedup = QComboBox()
-        for text, value in (("Off", "off"), ("Prompt lookup", "prompt_lookup"), ("Draft model", "draft")):
+        for text, value in ((tr("text_playground.speedup_off", "Off"), "off"),
+                            (tr("text_playground.prompt_lookup", "Prompt lookup"), "prompt_lookup"),
+                            (tr("text_playground.draft_model", "Draft model"), "draft")):
             self.speedup.addItem(text, value)
         current_mode = str(ctx.settings.get("generation.speculative.mode", "off"))
         self.speedup.setCurrentIndex(max(self.speedup.findData(current_mode), 0))
         side_layout.addWidget(self.speedup)
         self.draft_model = QComboBox()
-        self.draft_model.addItem("No draft model", None)
+        self.draft_model.addItem(tr("text.no_draft_model", "No draft model"), None)
         try:
             for record in ctx.registry.list_models(family="text"):
                 if record.exists_on_disk():
@@ -405,10 +411,10 @@ class TextPlayground(QWidget):
                 header.setForeground(theme.TEXT_FAINT)
                 self.conv_list.addItem(header)
                 last_group = group
-            title = ("📌 " if row.get("pinned") else "") + str(row.get("title") or "Untitled")
+            title = ("📌 " if row.get("pinned") else "") + str(row.get("title") or tr("text_playground.untitled", "Untitled"))
             item = QListWidgetItem(title)
             item.setData(Qt.ItemDataRole.UserRole, row["id"])
-            item.setToolTip(f"{row.get('message_count', 0)} messages · {row.get('model_id') or 'model unknown'}")
+            item.setToolTip(tr("text.get_messages_value", "{get} messages · {value}", get=row.get('message_count', 0), value=row.get('model_id') or tr("text_playground.model_unknown", "model unknown")))
             self.conv_list.addItem(item)
             if row["id"] == self._conversation_id:
                 self.conv_list.setCurrentItem(item)
@@ -522,7 +528,7 @@ class TextPlayground(QWidget):
         if conversation_id is None:
             return
         current = self.conv_list.currentItem().text().removeprefix("📌 ")
-        title, ok = QInputDialog.getText(self, "Rename chat", "Title:", text=current)
+        title, ok = QInputDialog.getText(self, tr("text.rename_chat", "Rename chat"), tr("text.title", "Title:"), text=current)
         if ok and title.strip():
             self._conversations().rename_conversation(conversation_id, title.strip())
             self._refresh_conversations()
@@ -540,7 +546,7 @@ class TextPlayground(QWidget):
         conversation_id = self._selected_conversation()
         if conversation_id is None:
             return
-        if QMessageBox.question(self, "Delete chat", "Delete this conversation and its messages?") != \
+        if QMessageBox.question(self, tr("text.delete_chat", "Delete chat"), tr("text.delete_this_conversation_and_its", "Delete this conversation and its messages?")) != \
                 QMessageBox.StandardButton.Yes:
             return
         self._conversations().delete_conversation(conversation_id)
@@ -555,17 +561,17 @@ class TextPlayground(QWidget):
         handle.finished.connect(self._set_collections)
 
     def _set_collections(self, payload: dict[str, Any]) -> None:
-        current = self.collection.currentText()
+        current = self.collection.currentData()
         self.collection.clear()
         for item in payload.get("collections", []):
-            self.collection.addItem(f"{item['name']} ({item.get('documents', 0)} docs)", item["name"])
-        index = self.collection.findData(current.split(" (")[0])
+            self.collection.addItem(tr("text.name_get_docs", "{name} ({get} docs)", name=item['name'], get=item.get('documents', 0)), item["name"])
+        index = self.collection.findData(current) if current is not None else -1
         if index >= 0:
             self.collection.setCurrentIndex(index)
         self.use_docs.setEnabled(self.collection.count() > 0)
 
     def set_adapter(self, name: str | None) -> None:
-        self.adapter_label.setText(f"LoRA: {name}" if name else "")
+        self.adapter_label.setText(tr("text.lora_name", "LoRA: {name}", name=name) if name else "")
 
     def export_config(self) -> dict[str, Any]:
         return {"system_prompt": self.system_prompt.toPlainText().strip() or None, "params": self.params.values()}
@@ -633,7 +639,7 @@ class TextPlayground(QWidget):
     def _toggle_voice(self) -> None:
         if self._tool_running:
             self.voice_btn.setChecked(False)
-            self.ctx.toast("Wait for the running tool to finish.", "info")
+            self.ctx.toast(tr("text.wait_for_the_running_tool", "Wait for the running tool to finish."), "info")
             return
         if self.voice.state not in ("idle", "recording"):
             self.voice.stop()
@@ -652,7 +658,7 @@ class TextPlayground(QWidget):
             path = self.recorder.stop()
             self.voice_btn.setChecked(False)
             if not path:
-                self.ctx.toast("No audio was recorded.", "warning")
+                self.ctx.toast(tr("text.no_audio_was_recorded", "No audio was recorded."), "warning")
                 return
             if self._stream is not None and self._stream.running:
                 self._send_or_stop()
@@ -662,7 +668,7 @@ class TextPlayground(QWidget):
         def granted(ok: bool) -> None:
             if not ok:
                 self.voice_btn.setChecked(False)
-                self.ctx.toast("Microphone access is blocked. Allow it in the system privacy settings.", "error")
+                self.ctx.toast(tr("text.microphone_access_is_blocked_allow", "Microphone access is blocked. Allow it in the system privacy settings."), "error")
                 return
             self._silence_frames = 0
             self._heard_sound = False
@@ -732,7 +738,7 @@ class TextPlayground(QWidget):
             except Exception:  # noqa: BLE001
                 pass
         self._voice_view = self.canvas.add_message("assistant", "", self.display_name())
-        self._voice_view.set_busy(True, "thinking…")
+        self._voice_view.set_busy(True, tr("text_playground.thinking", "thinking…"))
 
     def _on_voice_token(self, text: str) -> None:
         if self._voice_view is not None:
@@ -756,7 +762,7 @@ class TextPlayground(QWidget):
             self._voice_view = None
             self.voice_status.setText("")
             return
-        message = str(payload.get("message") or "Voice turn failed.")
+        message = str(payload.get("message") or tr("text_playground.voice_turn_failed", "Voice turn failed."))
         hint = payload.get("hint")
         if self._voice_view is not None:
             self._voice_view.set_error(message, hint)
@@ -767,10 +773,10 @@ class TextPlayground(QWidget):
 
     def send(self) -> None:
         if self.voice.state not in ("idle",):
-            self.ctx.toast("Stop the voice turn before typing.", "info")
+            self.ctx.toast(tr("text.stop_the_voice_turn_before", "Stop the voice turn before typing."), "info")
             return
         if self._tool_running:
-            self.ctx.toast("Wait for the running tool to finish.", "info")
+            self.ctx.toast(tr("text.wait_for_the_running_tool", "Wait for the running tool to finish."), "info")
             return
         if self._stream is not None and self._stream.running:
             return
@@ -895,11 +901,12 @@ class TextPlayground(QWidget):
         names = sorted(self._mcp_tools)
         problems = [f"{server}: {message}" for server, message in sorted(self._mcp_errors.items())]
         if self._mcp_refreshing:
-            text = "MCP: connecting…"
+            text = tr("text_playground.mcp_connecting", "MCP: connecting…")
         elif names and self.use_tools.isChecked():
-            text = f"MCP: {len(names)} tool{'s' if len(names) != 1 else ''}"
+            text = (tr("text_playground.mcp_one_tool", "MCP: 1 tool") if len(names) == 1
+                    else tr("text_playground.mcp_tools", "MCP: {count} tools", count=len(names)))
         elif problems:
-            text = "MCP: error"
+            text = tr("text_playground.mcp_error", "MCP: error")
         else:
             text = ""
         self.mcp_label.setText(text)
@@ -917,16 +924,18 @@ class TextPlayground(QWidget):
         shown = json.dumps(arguments, indent=2, ensure_ascii=False)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("Allow MCP tool?")
+        box.setWindowTitle(tr("text.allow_mcp_tool", "Allow MCP tool?"))
         box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setText(f"The model wants to use the tool “{tool}” of the MCP server “{server}”.")
-        box.setInformativeText("MCP servers are external programs. Allow it only if you trust the server with "
-                               "these arguments:\n\n" + (shown if len(shown) <= 800 else shown[:800] + "\n…"))
+        box.setText(tr("text.the_model_wants_to_use", "The model wants to use the tool “{tool}” of the MCP server “{server}”.", tool=tool, server=server))
+        box.setInformativeText(tr("text_playground.mcp_consent_details",
+                                  "MCP servers are external programs. Allow it only if you trust the server with "
+                                  "these arguments:\n\n{arguments}",
+                                  arguments=shown if len(shown) <= 800 else shown[:800] + "\n…"))
         if len(shown) > 800:
             box.setDetailedText(shown[:20000])
-        once = box.addButton("Allow once", QMessageBox.ButtonRole.AcceptRole)
-        chat = box.addButton("Allow for this chat", QMessageBox.ButtonRole.YesRole)
-        deny = box.addButton("Deny", QMessageBox.ButtonRole.RejectRole)
+        once = box.addButton(tr("text.allow_once", "Allow once"), QMessageBox.ButtonRole.AcceptRole)
+        chat = box.addButton(tr("text.allow_for_this_chat", "Allow for this chat"), QMessageBox.ButtonRole.YesRole)
+        deny = box.addButton(tr("text.deny", "Deny"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(deny)
         box.setEscapeButton(deny)
         box.exec()
@@ -940,15 +949,16 @@ class TextPlayground(QWidget):
         if self.ctx.settings.get("privacy.local_only", False):
             return False
         answer = QMessageBox.question(
-            self, "Use the cloud instead?",
-            f"Noelle needs your permission before sending this request to the cloud:\n\n{reason}\n\n"
-            + tr("provider.cloud_confirm", destination=destination),
+            self, tr("text.use_the_cloud_instead", "Use the cloud instead?"),
+            tr("text_playground.cloud_permission",
+               "Noelle needs your permission before sending this request to the cloud:\n\n{reason}\n\n{confirm}",
+               reason=reason, confirm=tr("provider.cloud_confirm", destination=destination)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes
 
     def _stream_messages(self) -> None:
         view = self.canvas.add_message("assistant", "", self.display_name())
-        view.set_busy(True, "waiting for the runtime…")
+        view.set_busy(True, tr("text_playground.waiting_for_runtime", "waiting for the runtime…"))
         self._current = view
         provider = self.ctx.hybrid_provider(consent=self.consent_gate.decide)
         system_prompt = self.system_prompt.toPlainText().strip() or None
@@ -1005,7 +1015,7 @@ class TextPlayground(QWidget):
         route = getattr(provider, "last_route", "local")
         reason = getattr(provider, "last_reason", "")
         self.route_label.setText(f"☁ {tr('provider.cloud')}" if route == "cloud" else f"● {tr('provider.local')}")
-        self.route_label.setToolTip(reason or "Answered by the local runtime")
+        self.route_label.setToolTip(reason or tr("text.answered_by_the_local_runtime", "Answered by the local runtime"))
         enabled = self._enabled_tools()
         calls = self._requested_calls(text, enabled)
         max_rounds = int(self.ctx.settings.get("tools.max_rounds", 5))
@@ -1081,12 +1091,14 @@ class TextPlayground(QWidget):
                 raise tool_registry.ToolError(f"Unknown tool: {call.name}")
             tool_registry.validate_call(call, self._mcp_tools[call.name].schema() if is_mcp else None)
         except tool_registry.ToolError as exc:
-            self.canvas.add_message("assistant", f"🔧 Tool call could not be used: {exc}")
+            self.canvas.add_message("assistant", tr("text_playground.tool_call_unusable",
+                                                    "🔧 Tool call could not be used: {error}", error=exc))
             self._record_tool(call, ok=False, summary=f"Invalid tool call: {exc}")
             self._run_next_tool()
             return
         if call.name not in enabled:
-            self.canvas.add_message("assistant", f"🔧 Tool **{call.name}** is not enabled for this chat.")
+            self.canvas.add_message("assistant", tr("text_playground.tool_not_enabled",
+                                                    "🔧 Tool **{name}** is not enabled for this chat.", name=call.name))
             self._record_tool(call, ok=False, summary="This tool is not enabled for this chat.")
             self._run_next_tool()
             return
@@ -1101,7 +1113,8 @@ class TextPlayground(QWidget):
             if self._current is None:  # the chat changed while the question was open
                 return
             if decision == "deny":
-                self.canvas.add_message("assistant", f"🔧 You did not allow **{call.name}**.")
+                self.canvas.add_message("assistant", tr("text_playground.tool_denied", "🔧 You did not allow **{name}**.",
+                                                        name=call.name))
                 self._record_tool(call, ok=False, summary="The user denied this tool call.")
                 self._run_next_tool()
                 return
@@ -1115,7 +1128,8 @@ class TextPlayground(QWidget):
         self._tool_cancel = cancel
         self._tool_inflight = call
         self._tool_running = True
-        card = self.canvas.add_message("assistant", f"🔧 Calling **{call.name}**…")
+        card = self.canvas.add_message("assistant", tr("text_playground.calling_tool", "🔧 Calling **{name}**…",
+                                                       name=call.name))
         if is_mcp:
             manager = self._mcp()
 
@@ -1167,7 +1181,7 @@ class TextPlayground(QWidget):
         def failed(message: str) -> None:
             if not finish():
                 return
-            card.set_text(f"🔧 **{call.name}** failed: {message}")
+            card.set_text(tr("text.name_failed_message", "🔧 **{name}** failed: {message}", name=call.name, message=message))
             self._record_tool(call, ok=False, summary=message)
             self._run_next_tool()
 
@@ -1191,20 +1205,23 @@ class TextPlayground(QWidget):
                 self.history.append({"role": "assistant", "content": view.text})
                 self._persist("assistant", view.text)
         elif view is not None:
-            message = payload.get("message", "Generation failed.")
+            message = payload.get("message", tr("text_playground.generation_failed", "Generation failed."))
             hint = payload.get("hint") or ""
             actions = payload.get("suggested_actions") or []
             if code == "OOM":
-                hint = (hint + "\n\n" if hint else "") + "Open **Optimize** to build a 4-bit version that fits."
+                hint = (hint + "\n\n" if hint else "") + tr("text_playground.oom_hint",
+                                                             "Open **Optimize** to build a 4-bit version that fits.")
             if actions:
-                hint = (hint + "\n\n" if hint else "") + "Try: " + ", ".join(str(a).replace("_", " ") for a in actions)
+                hint = (hint + "\n\n" if hint else "") + tr(
+                    "text_playground.try_actions", "Try: {actions}",
+                    actions=", ".join(str(a).replace("_", " ") for a in actions))
             view.set_error(message, hint or None)
             if self.history and self.history[-1]["role"] == "user":
                 self.history.pop()
             if payload.get("component") == "llama.cpp":
                 from noelle.app.ui.component_dialog import ensure_llama_cpp
 
-                ensure_llama_cpp(self, lambda: self.ctx.toast("llama.cpp tools installed — send your message again.",
+                ensure_llama_cpp(self, lambda: self.ctx.toast(tr("text.llama_cpp_tools_installed_send", "llama.cpp tools installed — send your message again."),
                                                               "success"), reason=message)
         self._done()
 
@@ -1224,10 +1241,10 @@ class TextPlayground(QWidget):
 
     def export_chat(self) -> None:
         if not self.history:
-            self.ctx.toast("Nothing to export yet.", "info")
+            self.ctx.toast(tr("text.nothing_to_export_yet", "Nothing to export yet."), "info")
             return
         default = str(paths.exports_dir() / f"chat-{time.strftime('%Y%m%d-%H%M%S')}.md")
-        path, _ = QFileDialog.getSaveFileName(self, "Export chat", default, "Markdown (*.md);;JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("text.export_chat", "Export chat"), default, "Markdown (*.md);;JSON (*.json)")
         if not path:
             return
         if path.endswith(".json"):
@@ -1236,12 +1253,15 @@ class TextPlayground(QWidget):
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(data, fh, indent=2, ensure_ascii=False)
         else:
-            lines = [f"# Chat with {self.payload().get('model_id')}", ""]
+            lines = [tr("text_playground.export_heading", "# Chat with {model}", model=self.payload().get("model_id")), ""]
+            role_names = {"user": tr("text_playground.role_user", "User"),
+                          "assistant": tr("chat_canvas.assistant", "Assistant"),
+                          "tool": tr("text_playground.role_tool", "Tool")}
             for turn in self.history:
-                lines += [f"**{turn['role'].capitalize()}:**", "", turn["content"], ""]
+                lines += [f"**{role_names.get(turn['role'], turn['role'].capitalize())}:**", "", turn["content"], ""]
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("\n".join(lines))
-        self.ctx.toast(f"Saved {path}", "success")
+        self.ctx.toast(tr("text.saved_path", "Saved {path}", path=path), "success")
 
     def shutdown(self) -> None:
         if self.recorder.recording:

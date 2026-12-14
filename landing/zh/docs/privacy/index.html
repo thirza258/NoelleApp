@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>隐私与安全 — Noelle 文档</title>
+  <meta name="description" content="Noelle 如何保证 100% 本地处理、零遥测、安全的凭据存储和网络透明。">
+  <link rel="canonical" href="https://noelle.nevatal.id/zh/docs/privacy/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/privacy/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/privacy/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/privacy/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/privacy/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/privacy/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/privacy/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/privacy/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="隐私与安全 — Noelle 文档">
+  <meta property="og:description" content="Noelle 如何保证 100% 本地处理、零遥测、安全的凭据存储和网络透明。">
+  <meta property="og:url" content="https://noelle.nevatal.id/zh/docs/privacy/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../zh/" aria-label="Noelle 首页" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../zh/#features" data-i18n="nav.features">功能</a>
+        <a href="../../../zh/docs/" aria-current="page" data-i18n="nav.docs">文档</a>
+        <a href="../../../zh/docs/quickstart/" data-i18n="footer.quickstart">快速开始</a>
+        <a href="../../../zh/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../zh/#faq" data-i18n="nav.faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">语言</span><select data-language-switch aria-label="语言" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh" selected>简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="菜单" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="切换浅色和深色" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../zh/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">下载</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="文档"><h4 data-i18n="docs.section.getStarted">快速上手</h4><ul><li><a href="../../../zh/docs/">概览</a></li><li><a href="../../../zh/docs/install/">安装</a></li><li><a href="../../../zh/docs/quickstart/">快速开始</a></li></ul><h4 data-i18n="docs.section.using">使用 Noelle</h4><ul><li><a href="../../../zh/docs/mission/">Mission 模式</a></li><li><a href="../../../zh/docs/models/">模型与构建</a></li><li><a href="../../../zh/docs/evaluation/">评估实验室</a></li><li><a href="../../../zh/docs/knowledge/">知识库</a></li><li><a href="../../../zh/docs/storage/">存储</a></li></ul><h4 data-i18n="docs.section.developers">开发者</h4><ul><li><a href="../../../zh/docs/api/">本地 API</a></li><li><a href="../../../zh/docs/mcp/">MCP 服务器</a></li><li><a href="../../../zh/docs/cli/">命令行</a></li></ul><h4 data-i18n="docs.section.reference">参考</h4><ul><li><a href="../../../zh/docs/privacy/" aria-current="page">隐私与安全</a></li><li><a href="../../../zh/docs/terms/">服务条款</a></li><li><a href="../../../zh/docs/troubleshooting/">故障排除</a></li><li><a href="../../../zh/docs/changelog/">更新日志</a></li></ul></aside>
+    <article class="prose">
+      <h1>隐私与安全</h1>
+      <p class="page-lead">Noelle 如何保证 100% 本地处理、零遥测、安全的凭据存储和网络透明。</p>
+      <p class="page-lead translation-note">本译文仅为方便阅读而提供。如与<a href="https://noelle.nevatal.id/docs/privacy/">英文版本</a>有出入，以英文版本为准。</p>
+<p><strong>生效日期</strong>：2026 年 11 月 1 日 • <strong>版本</strong>：1.1<br />
+<strong>项目</strong>：Noelle（<a href="https://noelle.nevatal.id" rel="noopener">noelle.nevatal.id</a>）• <strong>生态系统</strong>：<a href="https://nevatal.id" rel="noopener">nevatal.id</a></p>
+<p>Noelle 建立在<strong>本地数据主权</strong>原则之上：你的提示词、文档、嵌入和生成的回答<strong>永远不会离开你的电脑</strong>。</p>
+<hr />
+<h2 id="1-local-data-boundary-sovereignty-guarantee">1. 本地数据边界与主权保证<a class="heading-anchor" href="#1-local-data-boundary-sovereignty-guarantee" aria-label="链接到此部分">#</a></h2>
+<p>Noelle 是一个 100% 本地运行的桌面模型实验室和推理网关。与那些通过互联网传输你的敏感数据的云端 AI 平台和软件即服务（SaaS）提供商不同：</p>
+<ul>
+<li><strong>本地推理</strong>：所有模型生成、摘要和聊天补全都使用隔离的原生运行时（例如 llama.cpp 和本地后端），直接在你的本地硬件（CPU/GPU）上执行。</li>
+<li><strong>本地知识与文档</strong>：你为 RAG（检索增强生成）建立索引的任何文件、PDF、笔记或代码库，都会被分块并嵌入到存储在你自己磁盘上的本地向量索引中。</li>
+<li><strong>零提示词泄露</strong>：除非你主动配置了外部远程提供商，否则任何提示词、文档片段、聊天记录或评估指标都不会被发送给外部云端 AI 提供商（例如 OpenAI、Anthropic 或 OpenRouter）。</li>
+<li><strong>零遥测与零跟踪</strong>：Noelle <strong>不包含任何遥测</strong>，没有分析跟踪器，没有广告像素，也不需要账号。此外，Noelle 会明确禁用第三方 Python 库中的后台遥测（例如 Hugging Face Hub 遥测）。</li>
+</ul>
+<hr />
+<h2 id="2-what-goes-over-the-network">2. 哪些内容会通过网络传输<a class="heading-anchor" href="#2-what-goes-over-the-network" aria-label="链接到此部分">#</a></h2>
+<p>Noelle 仅在执行你明确发起的操作时才与外部网络通信：</p>
+<table class="table">
+<thead>
+<tr>
+<th>操作</th>
+<th>目标</th>
+<th>发送的数据</th>
+<th>安全与验证</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>浏览 Discover 页面</strong></td>
+<td><code>huggingface.co</code></td>
+<td>模型搜索关键词和元数据请求</td>
+<td>加密 HTTPS；匿名请求</td>
+</tr>
+<tr>
+<td><strong>下载模型</strong></td>
+<td><code>huggingface.co</code></td>
+<td>获取模型权重文件的标准 GET 请求</td>
+<td>HTTPS；根据已公布的 SHA256 校验和进行验证</td>
+</tr>
+<tr>
+<td><strong>受限 / 限制访问的模型</strong></td>
+<td><code>huggingface.co</code></td>
+<td>你个人的 Hugging Face 用户访问 token</td>
+<td>仅在获得授权时通过 HTTPS 安全传输</td>
+</tr>
+<tr>
+<td><strong>可选组件</strong></td>
+<td><code>github.com</code></td>
+<td>获取官方 llama.cpp 发布版本的 GET 请求</td>
+<td>明确征求用户同意；在执行前验证校验和</td>
+</tr>
+<tr>
+<td><strong>聊天中的网页搜索（可选）</strong></td>
+<td>用户配置的 SearXNG</td>
+<td>搜索查询字符串</td>
+<td>仅发送到你私有的自托管 SearXNG 端点</td>
+</tr>
+</tbody>
+</table>
+<p><strong>不存在任何自动或未经请求的后台下载</strong>。可选工具和运行时更新始终会显示其文件大小、来源仓库、目标路径和 SHA256 校验和，并需要你手动确认。</p>
+<hr />
+<h2 id="3-runtime-process-isolation">3. 运行时与进程隔离<a class="heading-anchor" href="#3-runtime-process-isolation" aria-label="链接到此部分">#</a></h2>
+<p>模型在一个专用的、隔离的子进程中运行，与主用户界面相互独立：</p>
+<ul>
+<li><strong>强制离线模式</strong>：运行时进程启动时会启用 Hugging Face 离线模式（<code>HF_HUB_OFFLINE=1</code>），确保它在推理期间无法建立未经授权的出站连接。</li>
+<li><strong>Token 隔离</strong>：运行时进程<strong>永远不会收到你的 Hugging Face API token</strong> 或系统凭据。</li>
+<li><strong>本地进程间通信</strong>：桌面应用与工作进程服务之间的通信仅限于 localhost，并使用一个临时的、以密码学方式随机生成的会话级 token。</li>
+</ul>
+<hr />
+<h2 id="4-credential-secret-management">4. 凭据与密钥管理<a class="heading-anchor" href="#4-credential-secret-management" aria-label="链接到此部分">#</a></h2>
+<ul>
+<li><strong>操作系统凭据保管库</strong>：你的 Hugging Face 用户访问 token 和可选的 API 密钥只存储在操作系统原生的安全凭据存储中：
+<ul>
+<li><strong>macOS</strong>：钥匙串服务（Keychain Services）</li>
+<li><strong>Windows</strong>：Windows 凭据管理器</li>
+<li><strong>Linux</strong>：Secret Service API（Freedesktop Secret Service / Keyring）</li>
+</ul>
+</li>
+<li><strong>无明文泄露</strong>：凭据永远不会写入纯文本配置文件、调试日志或崩溃转储。</li>
+</ul>
+<hr />
+<h2 id="5-local-api-security-dns-rebinding-protection">5. 本地 API 安全与 DNS 重绑定防护<a class="heading-anchor" href="#5-local-api-security-dns-rebinding-protection" aria-label="链接到此部分">#</a></h2>
+<p>Noelle 包含一个兼容 OpenAI 的本地 HTTP 服务器，用于开发者集成（CLI、MCP 和外部编程代理）：</p>
+<ul>
+<li><strong>仅绑定 localhost</strong>：严格绑定到回环接口（<code>127.0.0.1</code> 和 <code>::1</code>）。</li>
+<li><strong>Host 请求头验证</strong>：拒绝 <code>Host</code> 请求头与 <code>127.0.0.1</code>、<code>localhost</code> 或 <code>[::1]</code> 不匹配的任何 HTTP 请求，从而抵御恶意网站发起的 DNS 重绑定攻击。</li>
+<li><strong>强制 Content-Type</strong>：端点严格要求 <code>Content-Type: application/json</code> 请求头，以防止跨源表单提交。</li>
+<li><strong>可选的 API 密钥认证</strong>：可以配置一个可选的本地 bearer token，以限制本地系统上其他无特权程序对 API 的访问。</li>
+</ul>
+<hr />
+<h2 id="6-model-code-execution-safeguards">6. 模型代码执行保护措施<a class="heading-anchor" href="#6-model-code-execution-safeguards" aria-label="链接到此部分">#</a></h2>
+<p>Hugging Face 上的某些模型仓库会分发自定义的 Python 执行脚本（<code>trust_remote_code=True</code>）。Noelle 默认阻止自动执行任意仓库代码：</p>
+<ul>
+<li>远程代码执行会被隔离，直到你明确审查并授予权限。</li>
+<li>权限可以仅授予一次、按仓库记住，或按发布者允许。参见<a href="../../../zh/docs/models/#repositories-that-run-their-own-code">模型与构建</a>。</li>
+</ul>
+<hr />
+<h2 id="7-website-cookies-server-logs-landing-page-docs">7. 网站、Cookie 与服务器日志（首页与文档）<a class="heading-anchor" href="#7-website-cookies-server-logs-landing-page-docs" aria-label="链接到此部分">#</a></h2>
+<p>访问 Noelle 网站（<a href="https://noelle.nevatal.id" rel="noopener">noelle.nevatal.id</a>）时：</p>
+<ul>
+<li><strong>无 Cookie 或跟踪器</strong>：我们不使用广告 Cookie、第三方分析工具（如 Google Analytics）或跨站跟踪信标。</li>
+<li><strong>本地存储</strong>：网站仅使用浏览器的 <code>localStorage</code> 来保存你的主题偏好（<code>light</code> 或 <code>dark</code>）。</li>
+<li><strong>服务器访问日志</strong>：我们自托管的 Nginx Web 服务器会记录标准的临时连接日志（IP 地址、用户代理、请求时间戳），仅用于缓解 DDoS 攻击、缓存和性能诊断。这些日志永远不会与个人身份信息合并，也不会与第三方共享。</li>
+</ul>
+<hr />
+<h2 id="8-data-retention-portability-user-rights">8. 数据保留、可移植性与用户权利<a class="heading-anchor" href="#8-data-retention-portability-user-rights" aria-label="链接到此部分">#</a></h2>
+<p>由于所有数据都保存在你的本地硬件上，你对自己的资产拥有 100% 的控制权：</p>
+<ul>
+<li><strong>模型权重与缓存</strong>：你可以直接通过应用中的存储标签页，或删除 <code>~/.cache/noelle/</code>，来清除已下载的模型或单个量化版本。</li>
+<li><strong>聊天历史与评估</strong>：基准测试运行和对话会话可以随时清除，或以标准格式导出。</li>
+<li><strong>凭据移除</strong>：你可以通过设置助手或操作系统的凭据管理器，立即撤销或清除已保存的 Hugging Face token。</li>
+</ul>
+<hr />
+<h2 id="9-contact-inquiries">9. 联系与咨询<a class="heading-anchor" href="#9-contact-inquiries" aria-label="链接到此部分">#</a></h2>
+<p>Noelle 是 <strong><a href="https://nevatal.id" rel="noopener">nevatal.id</a></strong> 生态系统中基于 MIT 许可证发布的开源项目。另请参阅我们的<a href="../../../zh/docs/terms/">服务条款</a>。</p>
+<p>如有隐私方面的咨询、安全漏洞披露，或关于本部署的问题，请直接通过以下方式联系我们：<br />
+📧 <strong><a href="mailto:nevatalapp@gmail.com">nevatalapp@gmail.com</a></strong></p>
+
+      <nav class="pager" aria-label="上一页和下一页"><a class="prev" href="../../../zh/docs/cli/"><span>上一页</span><b>命令行</b></a><a class="next" href="../../../zh/docs/terms/"><span>下一页</span><b>服务条款</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../zh/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">你的本地 AI 模型实验室——在你自己的电脑上发现、运行、评估并提供开源模型。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">产品</h4><ul><li><a href="../../../zh/#features" data-i18n="footer.features">功能</a></li><li><a href="../../../zh/#how" data-i18n="footer.how">工作原理</a></li><li><a href="../../../zh/#privacy" data-i18n="footer.privacy">隐私</a></li><li><a href="../../../zh/#developers" data-i18n="footer.developers">开发者</a></li><li><a href="../../../zh/#download" data-i18n="footer.download">下载</a></li><li><a href="../../../zh/#faq" data-i18n="footer.faq">常见问题</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">文档</h4><ul><li><a href="../../../zh/docs/" data-i18n="footer.docsOverview">概览</a></li><li><a href="../../../zh/docs/install/" data-i18n="footer.install">安装</a></li><li><a href="../../../zh/docs/quickstart/" data-i18n="footer.quickstart">快速开始</a></li><li><a href="../../../zh/docs/mission/" data-i18n="footer.mission">Mission 模式</a></li><li><a href="../../../zh/docs/models/" data-i18n="footer.models">模型与构建</a></li><li><a href="../../../zh/docs/evaluation/" data-i18n="footer.evaluation">评估实验室</a></li><li><a href="../../../zh/docs/knowledge/" data-i18n="footer.knowledge">知识库</a></li><li><a href="../../../zh/docs/storage/" data-i18n="footer.storage">存储</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">开发者与参考</h4><ul><li><a href="../../../zh/docs/api/" data-i18n="footer.api">本地 API</a></li><li><a href="../../../zh/docs/mcp/" data-i18n="footer.mcp">MCP 服务器</a></li><li><a href="../../../zh/docs/cli/" data-i18n="footer.cli">命令行</a></li><li><a href="../../../zh/docs/privacy/" data-i18n="footer.privacySecurity">隐私与安全</a></li><li><a href="../../../zh/docs/terms/" data-i18n="footer.terms">服务条款</a></li><li><a href="../../../zh/docs/troubleshooting/" data-i18n="footer.troubleshooting">故障排除</a></li><li><a href="../../../zh/docs/changelog/" data-i18n="footer.changelog">更新日志</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT 许可证</span></span>
+        <span><a href="../../../zh/docs/privacy/" data-i18n="footer.privacyPolicy">隐私政策</a> ·
+          <a href="../../../zh/docs/terms/" data-i18n="footer.terms">服务条款</a> ·
+          <a href="../../../zh/docs/changelog/" data-i18n="footer.changelog">更新日志</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../zh/#download" data-link="source" data-i18n="footer.source">源代码</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

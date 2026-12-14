@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privasi &amp; keamanan — Dokumentasi Noelle</title>
+  <meta name="description" content="Bagaimana Noelle menjamin pemrosesan 100% lokal, tanpa telemetri, penyimpanan kredensial yang aman, dan transparansi jaringan.">
+  <link rel="canonical" href="https://noelle.nevatal.id/id/docs/privacy/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/privacy/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/privacy/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/privacy/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/privacy/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/privacy/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/privacy/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/privacy/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Privasi &amp; keamanan — Dokumentasi Noelle">
+  <meta property="og:description" content="Bagaimana Noelle menjamin pemrosesan 100% lokal, tanpa telemetri, penyimpanan kredensial yang aman, dan transparansi jaringan.">
+  <meta property="og:url" content="https://noelle.nevatal.id/id/docs/privacy/">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../id/" aria-label="Beranda Noelle" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="Utama" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../id/#features" data-i18n="nav.features">Fitur</a>
+        <a href="../../../id/docs/" aria-current="page" data-i18n="nav.docs">Dokumentasi</a>
+        <a href="../../../id/docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a>
+        <a href="../../../id/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../id/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Bahasa</span><select data-language-switch aria-label="Bahasa" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id" selected>Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Ganti antara terang dan gelap" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../id/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Unduh</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="Dokumentasi"><h4 data-i18n="docs.section.getStarted">Memulai</h4><ul><li><a href="../../../id/docs/">Ringkasan</a></li><li><a href="../../../id/docs/install/">Pasang</a></li><li><a href="../../../id/docs/quickstart/">Mulai cepat</a></li></ul><h4 data-i18n="docs.section.using">Menggunakan Noelle</h4><ul><li><a href="../../../id/docs/mission/">Mode Mission</a></li><li><a href="../../../id/docs/models/">Model &amp; build</a></li><li><a href="../../../id/docs/evaluation/">Laboratorium Evaluasi</a></li><li><a href="../../../id/docs/knowledge/">Pengetahuan</a></li><li><a href="../../../id/docs/storage/">Penyimpanan</a></li></ul><h4 data-i18n="docs.section.developers">Pengembang</h4><ul><li><a href="../../../id/docs/api/">API Lokal</a></li><li><a href="../../../id/docs/mcp/">Server MCP</a></li><li><a href="../../../id/docs/cli/">Baris perintah</a></li></ul><h4 data-i18n="docs.section.reference">Referensi</h4><ul><li><a href="../../../id/docs/privacy/" aria-current="page">Privasi &amp; keamanan</a></li><li><a href="../../../id/docs/terms/">Ketentuan Layanan</a></li><li><a href="../../../id/docs/troubleshooting/">Pemecahan masalah</a></li><li><a href="../../../id/docs/changelog/">Catatan perubahan</a></li></ul></aside>
+    <article class="prose">
+      <h1>Privasi &amp; keamanan</h1>
+      <p class="page-lead">Bagaimana Noelle menjamin pemrosesan 100% lokal, tanpa telemetri, penyimpanan kredensial yang aman, dan transparansi jaringan.</p>
+      <p class="page-lead translation-note">Terjemahan ini disediakan untuk kemudahan Anda. Jika berbeda dengan <a href="https://noelle.nevatal.id/docs/privacy/">versi bahasa Inggris</a>, versi bahasa Inggris yang berlaku.</p>
+<p><strong>Tanggal Berlaku:</strong> 1 November 2026 • <strong>Versi:</strong> 1.1<br />
+<strong>Proyek:</strong> Noelle (<a href="https://noelle.nevatal.id" rel="noopener">noelle.nevatal.id</a>) • <strong>Ekosistem:</strong> <a href="https://nevatal.id" rel="noopener">nevatal.id</a></p>
+<p>Noelle dibangun di atas prinsip <strong>kedaulatan data lokal</strong>: prompt, dokumen, embedding, dan jawaban yang dihasilkan <strong>tidak pernah meninggalkan komputer Anda</strong>.</p>
+<hr />
+<h2 id="1-local-data-boundary-sovereignty-guarantee">1. Batas Data Lokal &amp; Jaminan Kedaulatan<a class="heading-anchor" href="#1-local-data-boundary-sovereignty-guarantee" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Noelle adalah laboratorium model desktop dan gerbang inferensi yang 100% lokal. Tidak seperti platform AI cloud dan penyedia software-as-a-service yang mengirimkan data sensitif Anda melalui internet:</p>
+<ul>
+<li><strong>Inferensi Lokal:</strong> Semua proses generasi model, peringkasan, dan chat completion dijalankan langsung di perangkat keras lokal Anda (CPU/GPU) menggunakan runtime native yang terisolasi (seperti llama.cpp dan backend lokal).</li>
+<li><strong>Pengetahuan &amp; Dokumen Lokal:</strong> File, PDF, catatan, atau basis kode apa pun yang Anda indeks untuk RAG (Retrieval-Augmented Generation) dipecah menjadi chunk dan diubah menjadi embedding di dalam indeks vektor lokal yang tersimpan di disk Anda sendiri.</li>
+<li><strong>Tanpa Kebocoran Prompt:</strong> Tidak ada prompt, potongan dokumen, transkrip chat, atau metrik evaluasi yang pernah dikirim ke penyedia AI cloud eksternal (seperti OpenAI, Anthropic, atau OpenRouter), kecuali Anda dengan sengaja mengonfigurasi penyedia remote eksternal.</li>
+<li><strong>Tanpa Telemetri &amp; Pelacakan:</strong> Noelle <strong>tidak berisi telemetri</strong>, tidak memiliki pelacak analitik, tidak memiliki piksel iklan, dan tidak memerlukan akun. Selain itu, Noelle secara eksplisit menonaktifkan telemetri latar belakang di pustaka Python pihak ketiga (seperti telemetri Hugging Face Hub).</li>
+</ul>
+<hr />
+<h2 id="2-what-goes-over-the-network">2. Apa yang Dikirim Melalui Jaringan<a class="heading-anchor" href="#2-what-goes-over-the-network" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Noelle berkomunikasi dengan jaringan eksternal hanya untuk operasi yang Anda mulai secara eksplisit:</p>
+<table class="table">
+<thead>
+<tr>
+<th>Operasi</th>
+<th>Tujuan</th>
+<th>Data yang Dikirim</th>
+<th>Keamanan &amp; Verifikasi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Menjelajah di halaman Jelajahi</strong></td>
+<td><code>huggingface.co</code></td>
+<td>Kata kunci pencarian model dan permintaan metadata</td>
+<td>HTTPS terenkripsi; permintaan anonim</td>
+</tr>
+<tr>
+<td><strong>Mengunduh Model</strong></td>
+<td><code>huggingface.co</code></td>
+<td>Permintaan GET standar untuk file bobot model</td>
+<td>HTTPS; diverifikasi terhadap checksum SHA256 yang dipublikasikan</td>
+</tr>
+<tr>
+<td><strong>Model Ber-gate / Terbatas</strong></td>
+<td><code>huggingface.co</code></td>
+<td>Token akses pengguna Hugging Face pribadi Anda</td>
+<td>Dikirim secara aman melalui HTTPS hanya jika diotorisasi</td>
+</tr>
+<tr>
+<td><strong>Komponen Opsional</strong></td>
+<td><code>github.com</code></td>
+<td>Permintaan GET untuk rilis resmi llama.cpp</td>
+<td>Konfirmasi eksplisit dari pengguna; checksum divalidasi sebelum dijalankan</td>
+</tr>
+<tr>
+<td><strong>Pencarian Web di Chat (Opsional)</strong></td>
+<td>SearXNG yang dikonfigurasi pengguna</td>
+<td>String kueri pencarian</td>
+<td>Hanya diarahkan ke endpoint SearXNG pribadi yang Anda host sendiri</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Tidak ada sama sekali unduhan latar belakang yang otomatis atau tanpa permintaan</strong>. Alat opsional dan pembaruan runtime selalu menampilkan ukuran file, repositori asal, path tujuan, dan checksum SHA256-nya, serta memerlukan konfirmasi manual dari Anda.</p>
+<hr />
+<h2 id="3-runtime-process-isolation">3. Isolasi Runtime &amp; Proses<a class="heading-anchor" href="#3-runtime-process-isolation" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Model berjalan di subproses khusus yang terisolasi dan terpisah dari antarmuka pengguna utama:</p>
+<ul>
+<li><strong>Penegakan Mode Offline:</strong> Proses runtime dimulai dengan mode offline Hugging Face diaktifkan (<code>HF_HUB_OFFLINE=1</code>), sehingga proses ini tidak dapat membuat koneksi keluar tanpa izin selama inferensi.</li>
+<li><strong>Isolasi Token:</strong> Proses runtime <strong>tidak pernah menerima token API Hugging Face Anda</strong> maupun kredensial sistem.</li>
+<li><strong>Komunikasi Antarproses Lokal:</strong> Komunikasi antara aplikasi desktop dan layanan worker dibatasi pada localhost menggunakan token per sesi yang bersifat sementara dan acak secara kriptografis.</li>
+</ul>
+<hr />
+<h2 id="4-credential-secret-management">4. Pengelolaan Kredensial &amp; Rahasia<a class="heading-anchor" href="#4-credential-secret-management" aria-label="Tautan ke bagian ini">#</a></h2>
+<ul>
+<li><strong>Brankas Kredensial Sistem Operasi:</strong> Token akses pengguna Hugging Face dan kunci API opsional Anda disimpan secara eksklusif di penyimpanan kredensial aman bawaan sistem operasi Anda:
+<ul>
+<li><strong>macOS:</strong> Keychain Services</li>
+<li><strong>Windows:</strong> Windows Credential Manager</li>
+<li><strong>Linux:</strong> Secret Service API (Freedesktop Secret Service / Keyring)</li>
+</ul>
+</li>
+<li><strong>Tanpa Kebocoran Teks Biasa:</strong> Kredensial tidak pernah ditulis ke file konfigurasi teks biasa, log debug, atau crash dump.</li>
+</ul>
+<hr />
+<h2 id="5-local-api-security-dns-rebinding-protection">5. Keamanan API Lokal &amp; Perlindungan DNS Rebinding<a class="heading-anchor" href="#5-local-api-security-dns-rebinding-protection" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Noelle menyertakan server HTTP lokal yang kompatibel dengan OpenAI untuk integrasi pengembang (CLI, MCP, dan agen coding eksternal):</p>
+<ul>
+<li><strong>Pengikatan ke Localhost:</strong> Hanya terikat secara ketat ke antarmuka loopback (<code>127.0.0.1</code> dan <code>::1</code>).</li>
+<li><strong>Validasi Header Host:</strong> Menolak setiap permintaan HTTP yang header <code>Host</code>-nya tidak cocok dengan <code>127.0.0.1</code>, <code>localhost</code>, atau <code>[::1]</code>, sehingga menetralkan serangan DNS rebinding dari situs web berbahaya.</li>
+<li><strong>Penegakan Content-Type:</strong> Endpoint mewajibkan header <code>Content-Type: application/json</code> secara ketat untuk mencegah pengiriman formulir lintas origin.</li>
+<li><strong>Autentikasi Kunci API Opsional:</strong> Bearer token lokal opsional dapat dikonfigurasi untuk membatasi akses API dari program lain tanpa hak istimewa di sistem lokal.</li>
+</ul>
+<hr />
+<h2 id="6-model-code-execution-safeguards">6. Pengamanan Eksekusi Kode Model<a class="heading-anchor" href="#6-model-code-execution-safeguards" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Repositori model tertentu di Hugging Face mendistribusikan skrip eksekusi Python khusus (<code>trust_remote_code=True</code>). Secara default, Noelle memblokir eksekusi otomatis kode repositori yang sembarang:</p>
+<ul>
+<li>Eksekusi kode remote dikarantina sampai Anda secara eksplisit meninjau dan memberikan izin.</li>
+<li>Izin dapat diberikan satu kali, diingat per repositori, atau diizinkan per penerbit. Lihat <a href="../../../id/docs/models/#repositories-that-run-their-own-code">Model &amp; build</a>.</li>
+</ul>
+<hr />
+<h2 id="7-website-cookies-server-logs-landing-page-docs">7. Situs Web, Cookie &amp; Log Server (Halaman Landing &amp; Dokumentasi)<a class="heading-anchor" href="#7-website-cookies-server-logs-landing-page-docs" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Saat mengunjungi situs web Noelle (<a href="https://noelle.nevatal.id" rel="noopener">noelle.nevatal.id</a>):</p>
+<ul>
+<li><strong>Tanpa Cookie atau Pelacak:</strong> Kami tidak menggunakan cookie iklan, analitik pihak ketiga (seperti Google Analytics), atau beacon pelacakan lintas situs.</li>
+<li><strong>Penyimpanan Lokal:</strong> Situs web menggunakan <code>localStorage</code> browser semata-mata untuk menyimpan preferensi tema Anda (<code>light</code> atau <code>dark</code>).</li>
+<li><strong>Log Akses Server:</strong> Server web Nginx yang kami host sendiri mencatat log koneksi sementara standar (alamat IP, user agent, stempel waktu permintaan) semata-mata untuk mitigasi DDoS, caching, dan diagnostik performa. Log ini tidak pernah digabungkan dengan pengenal pribadi atau dibagikan kepada pihak ketiga.</li>
+</ul>
+<hr />
+<h2 id="8-data-retention-portability-user-rights">8. Retensi Data, Portabilitas &amp; Hak Pengguna<a class="heading-anchor" href="#8-data-retention-portability-user-rights" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Karena semua data berada secara lokal di perangkat keras Anda, Anda memegang 100% kendali atas aset Anda:</p>
+<ul>
+<li><strong>Bobot Model &amp; Cache:</strong> Anda dapat menghapus model yang diunduh atau kuantisasi tertentu langsung melalui tab Penyimpanan di aplikasi atau dengan menghapus <code>~/.cache/noelle/</code>.</li>
+<li><strong>Riwayat Chat &amp; Evaluasi:</strong> Proses benchmark dan sesi percakapan dapat dihapus atau diekspor dalam format standar kapan saja.</li>
+<li><strong>Penghapusan Kredensial:</strong> Anda dapat mencabut atau menghapus token Hugging Face yang tersimpan seketika melalui Asisten Penyiapan atau pengelola kredensial OS Anda.</li>
+</ul>
+<hr />
+<h2 id="9-contact-inquiries">9. Kontak &amp; Pertanyaan<a class="heading-anchor" href="#9-contact-inquiries" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Noelle adalah proyek sumber terbuka yang dipublikasikan di bawah Lisensi MIT dalam ekosistem <strong><a href="https://nevatal.id" rel="noopener">nevatal.id</a></strong>. Lihat juga <a href="../../../id/docs/terms/">Ketentuan Layanan</a> kami.</p>
+<p>Untuk pertanyaan terkait privasi, pengungkapan keamanan, atau pertanyaan mengenai penerapan ini, silakan hubungi kami langsung di:<br />
+📧 <strong><a href="mailto:nevatalapp@gmail.com">nevatalapp@gmail.com</a></strong></p>
+
+      <nav class="pager" aria-label="Halaman sebelumnya dan berikutnya"><a class="prev" href="../../../id/docs/cli/"><span>Sebelumnya</span><b>Baris perintah</b></a><a class="next" href="../../../id/docs/terms/"><span>Berikutnya</span><b>Ketentuan Layanan</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../id/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">Laboratorium model AI lokal Anda — temukan, jalankan, evaluasi, dan sajikan model terbuka di komputer Anda sendiri.</p>
+        </div>
+        <div><h4 data-i18n="footer.product">Produk</h4><ul><li><a href="../../../id/#features" data-i18n="footer.features">Fitur</a></li><li><a href="../../../id/#how" data-i18n="footer.how">Cara kerja</a></li><li><a href="../../../id/#privacy" data-i18n="footer.privacy">Privasi</a></li><li><a href="../../../id/#developers" data-i18n="footer.developers">Pengembang</a></li><li><a href="../../../id/#download" data-i18n="footer.download">Unduh</a></li><li><a href="../../../id/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Dokumentasi</h4><ul><li><a href="../../../id/docs/" data-i18n="footer.docsOverview">Ringkasan</a></li><li><a href="../../../id/docs/install/" data-i18n="footer.install">Pasang</a></li><li><a href="../../../id/docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a></li><li><a href="../../../id/docs/mission/" data-i18n="footer.mission">Mode Mission</a></li><li><a href="../../../id/docs/models/" data-i18n="footer.models">Model &amp; build</a></li><li><a href="../../../id/docs/evaluation/" data-i18n="footer.evaluation">Laboratorium Evaluasi</a></li><li><a href="../../../id/docs/knowledge/" data-i18n="footer.knowledge">Pengetahuan</a></li><li><a href="../../../id/docs/storage/" data-i18n="footer.storage">Penyimpanan</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Pengembang &amp; referensi</h4><ul><li><a href="../../../id/docs/api/" data-i18n="footer.api">API Lokal</a></li><li><a href="../../../id/docs/mcp/" data-i18n="footer.mcp">Server MCP</a></li><li><a href="../../../id/docs/cli/" data-i18n="footer.cli">Baris perintah</a></li><li><a href="../../../id/docs/privacy/" data-i18n="footer.privacySecurity">Privasi &amp; keamanan</a></li><li><a href="../../../id/docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a></li><li><a href="../../../id/docs/troubleshooting/" data-i18n="footer.troubleshooting">Pemecahan masalah</a></li><li><a href="../../../id/docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Lisensi MIT</span></span>
+        <span><a href="../../../id/docs/privacy/" data-i18n="footer.privacyPolicy">Kebijakan Privasi</a> ·
+          <a href="../../../id/docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a> ·
+          <a href="../../../id/docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../id/#download" data-link="source" data-i18n="footer.source">Kode sumber</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

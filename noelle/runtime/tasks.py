@@ -94,11 +94,59 @@ def task_family(pipeline_tag: str | None) -> str | None:
     return TASK_FAMILIES.get(pipeline_tag)
 
 
+def _translated_task_labels() -> dict[str, str]:
+    """TASK_LABELS in the interface language (English outside the desktop app)."""
+    from noelle.app.i18n import tr
+
+    text_generation = tr("tasks.text_generation", "Text generation")
+    image_generation = tr("tasks.image_generation", "Image generation")
+    embeddings = tr("tasks.embeddings", "Embeddings")
+    return {
+        "text-generation": text_generation,
+        "text2text-generation": text_generation,
+        "conversational": tr("tasks.chat", "Chat"),
+        "summarization": tr("tasks.summarization", "Summarization"),
+        "translation": tr("tasks.translation", "Translation"),
+        "image-text-to-text": tr("tasks.vision_chat", "Vision chat"),
+        "image-to-text": tr("tasks.image_to_text", "Image to text"),
+        "visual-question-answering": tr("tasks.visual_qa", "Visual Q&A"),
+        "document-question-answering": tr("tasks.document_qa", "Document Q&A"),
+        "video-text-to-text": tr("tasks.video_chat", "Video chat"),
+        "object-detection": tr("tasks.object_detection", "Object detection"),
+        "image-classification": tr("tasks.image_classification", "Image classification"),
+        "automatic-speech-recognition": tr("tasks.speech_recognition", "Speech recognition"),
+        "text-to-speech": tr("tasks.text_to_speech", "Text to speech"),
+        "text-to-audio": tr("tasks.text_to_audio", "Text to audio"),
+        "text-to-image": image_generation,
+        "image-to-image": tr("tasks.image_to_image", "Image to image"),
+        "unconditional-image-generation": image_generation,
+        "sentence-similarity": embeddings,
+        "feature-extraction": embeddings,
+    }
+
+
 def task_label(pipeline_tag: str | None) -> str | None:
     """Human-readable name for a Hub pipeline tag (``text-to-speech`` → ``Text to speech``)."""
     if not pipeline_tag:
         return None
-    return TASK_LABELS.get(pipeline_tag, pipeline_tag.replace("-", " ").replace("_", " ").capitalize())
+    if pipeline_tag in TASK_LABELS:
+        return _translated_task_labels().get(pipeline_tag, TASK_LABELS[pipeline_tag])
+    return pipeline_tag.replace("-", " ").replace("_", " ").capitalize()
+
+
+def modality_description(key: str) -> str:
+    """The Discover subtitle for a modality, in the interface language."""
+    from noelle.app.i18n import tr
+
+    descriptions = {
+        "text": tr("tasks.modality_text", "Causal language models, instruction-following and chat."),
+        "vision": tr("tasks.modality_vision", "Vision-language models, OCR, detection and classification."),
+        "audio": tr("tasks.modality_audio", "Speech recognition and speech synthesis."),
+        "diffusion": tr("tasks.modality_diffusion", "Text-to-image and image-to-image pipelines."),
+        "embeddings": tr("tasks.modality_embeddings", "Sentence embeddings for search and retrieval."),
+    }
+    modality = MODALITY_BY_KEY.get(key)
+    return descriptions.get(key) or (modality.description if modality else "")
 
 
 def modality_for_tag(pipeline_tag: str | None) -> str | None:

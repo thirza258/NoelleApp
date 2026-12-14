@@ -19,16 +19,25 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.context import AppContext
 from noelle.app.ui.widgets.common import Banner, SearchField, button, label, time_ago, widget_alive
 from noelle.runtime.hub_cache import is_downloaded
 from noelle.runtime.protocol import Command
 
-FILE_FILTER = "Documents (*.pdf *.docx *.md *.markdown *.txt *.rst *.csv *.json *.html *.py);;All files (*)"
+FILE_FILTER = tr("knowledge_panel.file_filter",
+                 "Documents (*.pdf *.docx *.md *.markdown *.txt *.rst *.csv *.json *.html *.py);;All files (*)")
 EMBEDDING_CHOICES = ["sentence-transformers/all-MiniLM-L6-v2", "BAAI/bge-small-en-v1.5", "BAAI/bge-m3",
                      "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"]
 SUPPORTED_SUFFIXES = {".pdf", ".docx", ".md", ".markdown", ".txt", ".rst", ".csv", ".json", ".html", ".htm", ".py"}
+
+
+def stage_label(stage: str) -> str:
+    """Shown name of an indexing progress stage (the stage itself is a protocol value)."""
+    return {"extract": tr("knowledge_panel.stage_extract", "Extract"),
+            "chunk": tr("knowledge_panel.stage_chunk", "Chunk"),
+            "store": tr("knowledge_panel.stage_store", "Store")}.get(stage) or stage.capitalize()
 
 
 class KnowledgePanel(QWidget):
@@ -44,9 +53,9 @@ class KnowledgePanel(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(12)
-        root.addWidget(label("Local documents", "h2"))
-        root.addWidget(label("Index PDFs, Word, Markdown and text files for grounded answers. Parsing, embedding "
-                             "and search all run on this machine; nothing is uploaded.", "muted", wrap=True))
+        root.addWidget(label(tr("knowledge.local_documents", "Local documents"), "h2"))
+        root.addWidget(label(tr("knowledge.index_pdfs_word_markdown_and", "Index PDFs, Word, Markdown and text files for grounded answers. Parsing, embedding "
+                             "and search all run on this machine; nothing is uploaded."), "muted", wrap=True))
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(splitter, 1)
@@ -54,15 +63,15 @@ class KnowledgePanel(QWidget):
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 10, 0)
-        left_layout.addWidget(label("COLLECTIONS", "eyebrow"))
+        left_layout.addWidget(label(tr("knowledge_panel.collections_eyebrow", "COLLECTIONS"), "eyebrow"))
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self._on_select)
         left_layout.addWidget(self.list, 1)
         row = QHBoxLayout()
-        new_btn = button("New", "plus")
+        new_btn = button(tr("knowledge.new", "New"), "plus")
         new_btn.clicked.connect(self._new_collection)
         row.addWidget(new_btn)
-        self.delete_btn = button("Delete", "trash", "danger")
+        self.delete_btn = button(tr("knowledge.delete", "Delete"), "trash", "danger")
         self.delete_btn.clicked.connect(self._delete_collection)
         row.addWidget(self.delete_btn)
         row.addStretch(1)
@@ -73,13 +82,13 @@ class KnowledgePanel(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(10, 0, 0, 0)
         right_layout.setSpacing(10)
-        self.title = label("Create a collection to get started", "h3")
+        self.title = label(tr("knowledge.create_a_collection_to_get", "Create a collection to get started"), "h3")
         right_layout.addWidget(self.title)
         self.info = label("", "faint", wrap=True)
         right_layout.addWidget(self.info)
 
         embed_row = QHBoxLayout()
-        embed_row.addWidget(label("Embedding model", "muted"))
+        embed_row.addWidget(label(tr("knowledge.embedding_model", "Embedding model"), "muted"))
         self.embedder = QComboBox()
         self.embedder.setEditable(True)
         default = str(ctx.settings.get("rag.embedding_model"))
@@ -89,15 +98,15 @@ class KnowledgePanel(QWidget):
         embed_row.addWidget(self.embedder, 1)
         right_layout.addLayout(embed_row)
         self.embed_banner = Banner("warning", "")
-        self.embed_banner.add_action("Download", self._download_embedder, "primary")
+        self.embed_banner.add_action(tr("knowledge.download", "Download"), self._download_embedder, "primary")
         self.embed_banner.hide()
         right_layout.addWidget(self.embed_banner)
 
         add_row = QHBoxLayout()
-        self.add_btn = button("Add files…", "upload", "primary")
+        self.add_btn = button(tr("knowledge.add_files", "Add files…"), "upload", "primary")
         self.add_btn.clicked.connect(self._pick_files)
         add_row.addWidget(self.add_btn)
-        add_row.addWidget(label("or drop files here", "faint"))
+        add_row.addWidget(label(tr("knowledge.or_drop_files_here", "or drop files here"), "faint"))
         add_row.addStretch(1)
         right_layout.addLayout(add_row)
         self.progress = QProgressBar()
@@ -107,8 +116,8 @@ class KnowledgePanel(QWidget):
         self.progress_text = label("", "faint", wrap=True)
         right_layout.addWidget(self.progress_text)
 
-        right_layout.addWidget(label("TEST RETRIEVAL", "eyebrow"))
-        self.query = SearchField("Ask something your documents answer…")
+        right_layout.addWidget(label(tr("knowledge.test_retrieval", "TEST RETRIEVAL"), "eyebrow"))
+        self.query = SearchField(tr("knowledge.ask_something_your_documents_answer", "Ask something your documents answer…"))
         self.query.returnPressed.connect(self._run_query)
         right_layout.addWidget(self.query)
         self.results = QListWidget()
@@ -151,7 +160,7 @@ class KnowledgePanel(QWidget):
         self.list.blockSignals(True)
         self.list.clear()
         for item in self._collections:
-            entry = QListWidgetItem(f"{item['name']}\n{item.get('documents', 0)} docs · {item.get('chunks', 0)} chunks")
+            entry = QListWidgetItem(tr("knowledge.name_get_docs_get_2", "{name}\n{get} docs · {get_2} chunks", name=item['name'], get=item.get('documents', 0), get_2=item.get('chunks', 0)))
             entry.setData(Qt.ItemDataRole.UserRole, item["name"])
             self.list.addItem(entry)
         self.list.blockSignals(False)
@@ -177,13 +186,11 @@ class KnowledgePanel(QWidget):
         self.add_btn.setEnabled(has)
         self.query.setEnabled(has and bool(info and info.get("chunks")))
         if info is None:
-            self.title.setText("Create a collection to get started")
+            self.title.setText(tr("knowledge.create_a_collection_to_get", "Create a collection to get started"))
             self.info.setText("")
             return
         self.title.setText(info["name"])
-        self.info.setText(f"{info.get('documents', 0)} documents · {info.get('chunks', 0)} chunks · "
-                          f"{info.get('dimension', '?')}-d vectors ({info.get('backend', '?')}) · "
-                          f"embedding model {info.get('embedding_model')} · updated {time_ago(info.get('updated_at'))}")
+        self.info.setText(tr("knowledge.get_documents_get_2_chunks", "{get} documents · {get_2} chunks · {get_3}-d vectors ({get_4}) · embedding model {get_5} · updated {time_ago}", get=info.get('documents', 0), get_2=info.get('chunks', 0), get_3=info.get('dimension', '?'), get_4=info.get('backend', '?'), get_5=info.get('embedding_model'), time_ago=time_ago(info.get('updated_at'))))
         index = self.embedder.findText(info.get("embedding_model", ""))
         if index < 0 and info.get("embedding_model"):
             self.embedder.addItem(info["embedding_model"])
@@ -194,7 +201,7 @@ class KnowledgePanel(QWidget):
     def _check_embedder(self) -> None:
         model = self.embedder.currentText().strip()
         ok = bool(model) and is_downloaded(model)
-        self.embed_banner.set_text(f"The embedding model <b>{model}</b> is not downloaded yet." if not ok else "")
+        self.embed_banner.set_text(tr("knowledge.the_embedding_model_b_model", "The embedding model <b>{model}</b> is not downloaded yet.", model=model) if not ok else "")
         self.embed_banner.setVisible(not ok)
 
     def _download_embedder(self) -> None:
@@ -204,20 +211,20 @@ class KnowledgePanel(QWidget):
         from noelle.app.services.hf_client import ModelSummary
 
         self.ctx.downloads.start(model, summary=ModelSummary(id=model, pipeline_tag="sentence-similarity"))
-        self.ctx.toast(f"Downloading {model}…", "info")
+        self.ctx.toast(tr("knowledge.downloading_model", "Downloading {model}…", model=model), "info")
 
     # --------------------------------------------------------------- actions
     def _new_collection(self) -> None:
-        name, ok = QInputDialog.getText(self, "New collection", "Collection name:")
+        name, ok = QInputDialog.getText(self, tr("knowledge.new_collection", "New collection"), tr("knowledge.collection_name", "Collection name:"))
         name = (name or "").strip()
         if not ok or not name:
             return
         if self._info_for(name):
-            self.ctx.toast("A collection with that name already exists.", "warning")
+            self.ctx.toast(tr("knowledge.a_collection_with_that_name", "A collection with that name already exists."), "warning")
             return
         self._collections.append({"name": name, "documents": 0, "chunks": 0,
                                   "embedding_model": self.embedder.currentText().strip()})
-        item = QListWidgetItem(f"{name}\nempty")
+        item = QListWidgetItem(tr("knowledge_panel.empty_collection_item", "{name}\nempty", name=name))
         item.setData(Qt.ItemDataRole.UserRole, name)
         self.list.addItem(item)
         self.list.setCurrentItem(item)
@@ -226,14 +233,13 @@ class KnowledgePanel(QWidget):
         name = self.current_name()
         if not name:
             return
-        if QMessageBox.question(self, "Delete collection", f"Delete the index '{name}'? Your original files are not "
-                                "touched.") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, tr("knowledge.delete_collection", "Delete collection"), tr("knowledge.delete_the_index_name_your", "Delete the index '{name}'? Your original files are not touched.", name=name)) != QMessageBox.StandardButton.Yes:
             return
         handle = self.ctx.runtime.request(Command.RAG_DELETE_COLLECTION, {"collection": name})
         handle.finished.connect(self._on_collection_deleted)
 
     def _pick_files(self) -> None:
-        files, _ = QFileDialog.getOpenFileNames(self, "Add documents", "", FILE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, tr("knowledge.add_documents", "Add documents"), "", FILE_FILTER)
         if files:
             self.ingest(files)
 
@@ -256,7 +262,7 @@ class KnowledgePanel(QWidget):
                 expanded.append(item)
         files = expanded
         if not files:
-            self.ctx.toast("No supported documents found.", "info")
+            self.ctx.toast(tr("knowledge.no_supported_documents_found", "No supported documents found."), "info")
             return
         name = self.current_name()
         if not name or self._ingest is not None:
@@ -264,11 +270,11 @@ class KnowledgePanel(QWidget):
         model = self.embedder.currentText().strip()
         if not is_downloaded(model):
             self._check_embedder()
-            self.ctx.toast("Download the embedding model first.", "warning")
+            self.ctx.toast(tr("knowledge.download_the_embedding_model_first", "Download the embedding model first."), "warning")
             return
         self.progress.show()
         self.progress.setValue(0)
-        self.progress_text.setText(f"Indexing {len(files)} file(s)…")
+        self.progress_text.setText(tr("knowledge.indexing_len_file_s", "Indexing {len} file(s)…", len=len(files)))
         self.add_btn.setEnabled(False)
         handle = self.ctx.runtime.request(Command.RAG_INGEST, {"collection": name, "files": files,
                                                                "embedding_model": model})
@@ -287,7 +293,7 @@ class KnowledgePanel(QWidget):
 
     def _on_query_failed(self, payload: dict[str, Any]) -> None:
         self.results.clear()
-        self.results.addItem(str(payload.get("message") or "Failed"))
+        self.results.addItem(str(payload.get("message") or tr("knowledge_panel.query_failed", "Failed")))
 
     def _on_progress(self, data: dict[str, Any]) -> None:
         total = data.get("total") or 0
@@ -295,21 +301,20 @@ class KnowledgePanel(QWidget):
         stage = data.get("stage", "")
         name = Path(str(data.get("file", ""))).name
         if stage == "embed":  # counts chunks inside the current file; keep the bar on the file scale
-            self.progress_text.setText(f"Embedding {name} · chunk {current}/{total}")
+            self.progress_text.setText(tr("knowledge.embedding_name_chunk_current_total", "Embedding {name} · chunk {current}/{total}", name=name, current=current, total=total))
             return
         if total:
             self.progress.setValue(int(current / total * 1000))
-        self.progress_text.setText(f"{stage.capitalize()} · {name} ({current}/{total} files)")
+        self.progress_text.setText(tr("knowledge.capitalize_name_current_total_files", "{capitalize} · {name} ({current}/{total} files)", capitalize=stage_label(stage), name=name, current=current, total=total))
 
     def _on_ingested(self, result: dict[str, Any]) -> None:
         self._ingest = None
         self.progress.hide()
         skipped = result.get("skipped") or []
-        note = f" · skipped {len(skipped)}: " + ", ".join(f"{s.get('path', '').split('/')[-1]} ({s.get('reason')})"
-                                                          for s in skipped[:3]) if skipped else ""
-        self.progress_text.setText(f"Added {result.get('documents_added', 0)} document(s), "
-                                   f"{result.get('chunks_added', 0)} chunks in {result.get('elapsed_ms', 0) / 1000:.1f} s"
-                                   f"{note}")
+        files = ", ".join(f"{s.get('path', '').split('/')[-1]} ({s.get('reason')})" for s in skipped[:3])
+        note = tr("knowledge_panel.skipped_note", " · skipped {count}: {files}", count=len(skipped),
+                  files=files) if skipped else ""
+        self.progress_text.setText(tr("knowledge.added_get_document_s_get", "Added {get} document(s), {get_2} chunks in {value:.1f} s{note}", get=result.get('documents_added', 0), get_2=result.get('chunks_added', 0), value=result.get('elapsed_ms', 0) / 1000, note=note))
         self.add_btn.setEnabled(True)
         self.refresh()
         self.collections_changed.emit()
@@ -318,7 +323,7 @@ class KnowledgePanel(QWidget):
         self._ingest = None
         self.progress.hide()
         self.add_btn.setEnabled(True)
-        self.progress_text.setText(f"Indexing failed: {payload.get('message')}")
+        self.progress_text.setText(tr("knowledge.indexing_failed_get", "Indexing failed: {get}", get=payload.get('message')))
 
     def _run_query(self) -> None:
         name = self.current_name()
@@ -326,7 +331,7 @@ class KnowledgePanel(QWidget):
         if not name or not text:
             return
         self.results.clear()
-        self.results.addItem("Searching…")
+        self.results.addItem(tr("knowledge.searching", "Searching…"))
         handle = self.ctx.runtime.request(Command.RAG_QUERY, {"collection": name, "query": text,
                                                               "top_k": int(self.ctx.settings.get("rag.top_k", 4))})
         handle.finished.connect(self._show_results)
@@ -336,15 +341,14 @@ class KnowledgePanel(QWidget):
         self.results.clear()
         hits = payload.get("hits") or []
         if not hits:
-            self.results.addItem("No matches.")
+            self.results.addItem(tr("knowledge.no_matches", "No matches."))
             return
         latency = payload.get("latency_ms")
         for hit in hits:
-            page = f" · p. {hit['page']}" if hit.get("page") else ""
+            page = tr("knowledge_panel.page_suffix", " · p. {page}", page=hit["page"]) if hit.get("page") else ""
             snippet = " ".join(str(hit.get("text", "")).split())[:260]
-            item = QListWidgetItem(f"{hit.get('score', 0):.3f}  {hit.get('source')}{page} · chunk {hit.get('chunk_id')}"
-                                   f"\n{snippet}…")
+            item = QListWidgetItem(tr("knowledge.get_3f_get_2_page", "{get:.3f}  {get_2}{page} · chunk {get_3}\n{snippet}…", get=hit.get('score', 0), get_2=hit.get('source'), page=page, get_3=hit.get('chunk_id'), snippet=snippet))
             item.setToolTip(str(hit.get("text", ""))[:1200])
             self.results.addItem(item)
         if latency is not None:
-            self.results.addItem(f"Retrieved in {latency:.0f} ms")
+            self.results.addItem(tr("knowledge.retrieved_in_latency_0f_ms", "Retrieved in {latency:.0f} ms", latency=latency))

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from noelle import APP_ID, APP_NAME, __version__, logging_setup, paths
 from noelle.config import get_settings
+from noelle.app.i18n import tr
 
 
 def _configure_logging() -> None:
@@ -61,13 +62,19 @@ def _startup_failure_text(exc: BaseException) -> str:
 
     name = type(exc).__name__
     if name.endswith("SchemaTooNew") or getattr(exc, "code", None) == "SCHEMA_TOO_NEW":
-        return (f"{exc}\n\nThis data was written by a newer version of Noelle. Install that version again, or "
-                f"point NOELLE_HOME at a different folder. Nothing was changed.\n\nData folder: {paths.home()}")
+        return tr("main.schema_too_new",
+                  "{error}\n\nThis data was written by a newer version of Noelle. Install that version again, or "
+                  "point NOELLE_HOME at a different folder. Nothing was changed.\n\nData folder: {home}",
+                  error=exc, home=paths.home())
     if isinstance(exc, sqlite3.OperationalError):
-        return (f"Noelle could not open its database: {exc}.\n\nAnother copy of Noelle may still be running, "
-                "or the data folder is read-only or full. Close other copies, check free space and "
-                f"permissions, then start Noelle again. Nothing was changed.\n\nData folder: {paths.home()}")
-    return (f"Noelle could not start: {exc}\n\nThe details are in {paths.logs_dir()}. Nothing was deleted.")
+        return tr("main.database_open_failed",
+                  "Noelle could not open its database: {error}.\n\nAnother copy of Noelle may still be running, "
+                  "or the data folder is read-only or full. Close other copies, check free space and "
+                  "permissions, then start Noelle again. Nothing was changed.\n\nData folder: {home}",
+                  error=exc, home=paths.home())
+    return tr("main.could_not_start",
+              "Noelle could not start: {error}\n\nThe details are in {logs}. Nothing was deleted.",
+              error=exc, logs=paths.logs_dir())
 
 
 def _install_resource_monitor(ctx: object) -> None:
@@ -169,8 +176,7 @@ def run(argv: list[str] | None = None) -> int:
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QApplication, QMessageBox
 
-    from noelle.app import icons, theme
-    from noelle.app.ui.main_window import MainWindow
+    from noelle.app import i18n, icons, theme
 
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     QCoreApplication.setOrganizationName(APP_NAME)
@@ -181,13 +187,15 @@ def run(argv: list[str] | None = None) -> int:
     app.setDesktopFileName(APP_ID)
     app.setWindowIcon(icons.app_icon())
     theme.apply(app)
+    # Messages shown before the settings are readable follow the system language.
+    i18n.set_language(None)
+    i18n.install_qt_translators(app)
 
     problem = _prepare_storage()
     if problem is not None:
         QMessageBox.critical(
-            None, "Noelle cannot start",
-            f"Noelle could not create its data folder at {paths.home()}.\n\n{problem}\n\n"
-            "Check the folder permissions or set the NOELLE_HOME environment variable to a writable folder.")
+            None, tr("main.noelle_cannot_start", "Noelle cannot start"),
+            tr("main.noelle_could_not_create_its", "Noelle could not create its data folder at {home}.\n\n{problem}\n\nCheck the folder permissions or set the NOELLE_HOME environment variable to a writable folder.", home=paths.home(), problem=problem))
         return 1
     _apply_environment()
     logging.getLogger("noelle").info(
@@ -200,9 +208,14 @@ def run(argv: list[str] | None = None) -> int:
         ctx = build_context()
     except Exception as exc:  # noqa: BLE001 - explain it instead of a crash with no window
         logging.getLogger("noelle").critical("Noelle could not open its data", exc_info=True)
-        QMessageBox.critical(None, "Noelle cannot start", _startup_failure_text(exc))
+        QMessageBox.critical(None, tr("main.noelle_cannot_start", "Noelle cannot start"), _startup_failure_text(exc))
         return 1
     _install_resource_monitor(ctx)
+    # build_context() applied the configured language. Import the UI only now, so module-level
+    # labels are created in that language, and translate Qt's own buttons and menus to match.
+    i18n.install_qt_translators(app)
+    from noelle.app.ui.main_window import MainWindow
+
     window = MainWindow(ctx)
     window.show()
     if ctx.settings.get("runtime.autostart", False):

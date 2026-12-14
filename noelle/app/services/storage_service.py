@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 from noelle import paths
+from noelle.app.i18n import tr
 
 log = logging.getLogger("noelle.storage")
 
@@ -249,8 +250,13 @@ def scan_hf_cache(cache_dir: str | os.PathLike[str] | None = None) -> CacheRepor
 def _scan(cache_dir: str | os.PathLike[str] | None) -> _Scan:
     cache = _cache_path(cache_dir)
     if not cache.is_dir():
-        state = "is not a directory" if cache.exists() else "does not exist"
-        return _Scan(cache, [], [f"Hugging Face cache {cache} {state}."], hf_ok=False)
+        if cache.exists():
+            message = tr("storage_service.cache_not_a_directory", "Hugging Face cache {cache} is not a directory.",
+                         cache=cache)
+        else:
+            message = tr("storage_service.cache_does_not_exist", "Hugging Face cache {cache} does not exist.",
+                         cache=cache)
+        return _Scan(cache, [], [message], hf_ok=False)
     folders = _repo_folders(cache)
     info, warnings = _hub_scan(cache)
     hf_repos: dict[Path, Any] = {}
@@ -268,7 +274,8 @@ def _scan(cache_dir: str | os.PathLike[str] | None) -> _Scan:
             state = _state_from_hub(folder, hf_repo) if hf_repo is not None else _state_from_walk(folder)
         except OSError as exc:
             state = _RepoState(_empty_repo(folder, repo_type, repo_id))
-            state.repo.warnings.append(f"Could not read {folder}: {exc}")
+            state.repo.warnings.append(tr("storage_service.could_not_read", "Could not read {path}: {error}",
+                                          path=folder, error=exc))
         if hf_repo is None and info is not None:
             state.repo.corrupted = True
             state.repo.warnings[:0] = [w for w in hf_warnings if _mentions_any(w, [folder])]
@@ -335,11 +342,14 @@ def _hub_scan(cache: Path) -> tuple[Any, list[str]]:
     try:
         from huggingface_hub import scan_cache_dir
     except Exception as exc:  # pragma: no cover - huggingface_hub is a hard dependency
-        return None, [f"huggingface_hub is unavailable ({exc}); used a manual scan."]
+        return None, [tr("storage_service.hub_unavailable", "huggingface_hub is unavailable ({error}); used a manual "
+                         "scan.", error=exc)]
     try:
         return scan_cache_dir(cache), []
     except Exception as exc:  # e.g. a permission error inside one repo aborts the hub scan
-        return None, [f"huggingface_hub could not scan {cache} ({type(exc).__name__}: {exc}); used a manual scan."]
+        return None, [tr("storage_service.hub_scan_failed",
+                         "huggingface_hub could not scan {cache} ({kind}: {error}); used a manual scan.",
+                         cache=cache, kind=type(exc).__name__, error=exc)]
 
 
 def _empty_repo(folder: Path, repo_type: str, repo_id: str) -> CachedRepo:
@@ -383,13 +393,17 @@ def _state_from_walk(folder: Path) -> _RepoState:
             if child.name in _IGNORED_NAMES:
                 continue
             if not child.is_dir(follow_symlinks=False):
-                repo.warnings.append(f"Unexpected entry in snapshots folder: {child.path}")
+                repo.warnings.append(tr("storage_service.unexpected_snapshot_entry",
+                                        "Unexpected entry in snapshots folder: {path}", path=child.path))
                 continue
             revisions.append(_walk_revision(Path(child.path), refs.pop(child.name, []), stats, repo.warnings))
     else:
-        repo.warnings.append(f"Snapshots folder missing in cached repo: {snapshots}")
+        repo.warnings.append(tr("storage_service.snapshots_missing", "Snapshots folder missing in cached repo: {path}",
+                                path=snapshots))
     for commit, names in refs.items():
-        repo.warnings.append(f"Ref(s) {', '.join(sorted(names))} point to missing revision {commit} ({folder})")
+        repo.warnings.append(tr("storage_service.refs_point_to_missing",
+                                "Ref(s) {refs} point to missing revision {commit} ({folder})",
+                                refs=', '.join(sorted(names)), commit=commit, folder=folder))
     used = {f.blob_path for r in revisions for f in r.files}
     repo.revisions = _sorted_revisions(revisions)
     repo.size_bytes = sum(stats[b].st_size for b in used)
@@ -405,7 +419,8 @@ def _read_refs(refs_dir: Path, warnings: list[str]) -> dict[str, list[str]]:
     if not refs_dir.exists():
         return refs
     if not refs_dir.is_dir():
-        warnings.append(f"Refs entry is not a directory: {refs_dir}")
+        warnings.append(tr("storage_service.refs_not_directory", "Refs entry is not a directory: {path}",
+                           path=refs_dir))
         return refs
     for root, _dirs, names in os.walk(refs_dir):
         for name in names:
@@ -415,7 +430,8 @@ def _read_refs(refs_dir: Path, warnings: list[str]) -> dict[str, list[str]]:
             try:
                 commit = path.read_text(encoding="utf-8").strip()
             except (OSError, UnicodeError) as exc:
-                warnings.append(f"Unreadable ref {path}: {exc}")
+                warnings.append(tr("storage_service.unreadable_ref", "Unreadable ref {path}: {error}", path=path,
+                                   error=exc))
                 continue
             refs.setdefault(commit, []).append(path.relative_to(refs_dir).as_posix())
     return refs
@@ -433,14 +449,16 @@ def _walk_revision(snapshot: Path, refs: list[str], stats: dict[Path, os.stat_re
             try:
                 blob = Path(os.path.abspath(path.parent / os.readlink(path))) if path.is_symlink() else path
             except OSError as exc:
-                warnings.append(f"Unreadable snapshot entry {path}: {exc}")
+                warnings.append(tr("storage_service.unreadable_snapshot_entry",
+                                   "Unreadable snapshot entry {path}: {error}", path=path, error=exc))
                 continue
             st = stats.get(blob)
             if st is None:
                 try:
                     st = blob.stat()  # follows a shared-store link to its payload
                 except OSError:
-                    warnings.append(f"Blob missing (broken symlink): {path} -> {blob}")
+                    warnings.append(tr("storage_service.blob_missing",
+                                       "Blob missing (broken symlink): {path} -> {blob}", path=path, blob=blob))
                     continue
                 stats[blob] = st
             files.append(CachedFile(name=path.relative_to(snapshot).as_posix(), size_bytes=st.st_size, blob_path=blob))
@@ -692,7 +710,8 @@ def _confine(cache: Path, strategy: Any, folders: set[Path], states: list[_RepoS
     if not dropped and not getattr(strategy, "files", None):
         return strategy
     for path in dropped:
-        warnings.append(f"Skipped {path}: outside the repo folder being cleaned.")
+        warnings.append(tr("storage_service.skipped_outside_repo", "Skipped {path}: outside the repo folder being "
+                           "cleaned.", path=path))
     freed = max(0, int(strategy.expected_freed_size) - sum(sizes.get(Path(p), 0) for p in dropped))
     changes: dict[str, Any] = dict(kept, expected_freed_size=freed)
     if hasattr(strategy, "files"):
@@ -761,7 +780,7 @@ def _execute(scan: _Scan, plan: _Plan, *, dry_run: bool, warnings: list[str]) ->
         try:
             strategy.execute()
         except OSError as exc:
-            warnings.append(f"Deletion incomplete: {exc}")
+            warnings.append(tr("storage_service.deletion_incomplete", "Deletion incomplete: {error}", error=exc))
     after = _physical_bytes(folders, scan.cache)
     deleted = sorted({commit for snapshot, commit in plan.targets if not os.path.lexists(snapshot)})
     return DeleteResult(freed_bytes=max(0, before - after), deleted=deleted, dry_run=False, warnings=warnings)
@@ -791,7 +810,8 @@ def delete_revisions(commits: Iterable[str], cache_dir: str | os.PathLike[str] |
         if hits:
             targets[state.repo.path] = hits
     found = set().union(*targets.values()) if targets else set()
-    warnings = [f"Revision {commit} is not in the cache." for commit in sorted(wanted - found)]
+    warnings = [tr("storage_service.revision_not_cached", "Revision {commit} is not in the cache.", commit=commit)
+                for commit in sorted(wanted - found)]
     return _execute(scan, _plan(scan, targets), dry_run=dry_run, warnings=warnings)
 
 
@@ -806,7 +826,8 @@ def prune_detached(cache_dir: str | os.PathLike[str] | None = None, *, exclude_r
     """
     scan = _scan(cache_dir)
     targets, skipped = _prunable_detached(scan, exclude_repos, min_age_s)
-    warnings = [f"Skipped {repo_id}: a download looks active." for repo_id in skipped]
+    warnings = [tr("storage_service.skipped_download_active", "Skipped {repo}: a download looks active.", repo=repo_id)
+                for repo_id in skipped]
     return _execute(scan, _plan(scan, targets), dry_run=dry_run, warnings=warnings)
 
 
@@ -980,18 +1001,23 @@ def relocate_cache(src_home: str | os.PathLike[str], dst_home: str | os.PathLike
     src = Path(src_home).expanduser().absolute()
     dst = Path(dst_home).expanduser().absolute()
     if src.is_symlink():
-        raise RelocationError(f"{src} is a symbolic link; relocate the directory it points to instead.")
+        raise RelocationError(tr("storage_service.source_is_symlink",
+                                 "{src} is a symbolic link; relocate the directory it points to instead.", src=src))
     if not src.is_dir():
-        raise RelocationError(f"Source {src} does not exist or is not a directory.")
+        raise RelocationError(tr("storage_service.source_missing", "Source {src} does not exist or is not a directory.",
+                                 src=src))
     src_real = src.resolve()
     dst_real = dst.resolve()
     if dst_real == src_real or src_real in dst_real.parents:
-        raise RelocationError(f"Destination {dst} is inside the source {src}.")
+        raise RelocationError(tr("storage_service.destination_inside_source",
+                                 "Destination {dst} is inside the source {src}.", dst=dst, src=src))
     if dst.is_symlink() or (dst.exists() and not dst.is_dir()):
-        raise RelocationError(f"Destination {dst} exists and is not a directory.")
+        raise RelocationError(tr("storage_service.destination_not_directory",
+                                 "Destination {dst} exists and is not a directory.", dst=dst))
     dst_existed = dst.is_dir()
     if dst_existed and any(dst.iterdir()):
-        raise RelocationError(f"Destination {dst} exists and is not empty.")
+        raise RelocationError(tr("storage_service.destination_not_empty", "Destination {dst} exists and is not empty.",
+                                 dst=dst))
     stats = _tree_stats(src)
     anchor = _existing_ancestor(dst)
     method = "copy" if force_copy or _device(src) != _device(anchor) else "rename"
@@ -1009,7 +1035,8 @@ def relocate_cache(src_home: str | os.PathLike[str], dst_home: str | os.PathLike
             if dst_existed and not dst.exists():
                 dst.mkdir()
             if exc.errno != errno.EXDEV:
-                raise RelocationError(f"Could not move {src} to {dst}: {exc}") from exc
+                raise RelocationError(tr("storage_service.could_not_move", "Could not move {src} to {dst}: {error}",
+                                         src=src, dst=dst, error=exc)) from exc
             method = "copy"  # bind mounts and overlay filesystems report EXDEV
         else:
             moved_warnings: list[str] = []
@@ -1017,7 +1044,8 @@ def relocate_cache(src_home: str | os.PathLike[str], dst_home: str | os.PathLike
                 relinked = _relink_absolute(dst, old_roots)
             except OSError as exc:  # the move itself succeeded; report instead of raising
                 relinked = 0
-                moved_warnings.append(f"Moved, but absolute symlinks could not be rewritten: {exc}")
+                moved_warnings.append(tr("storage_service.moved_symlinks_not_rewritten",
+                                         "Moved, but absolute symlinks could not be rewritten: {error}", error=exc))
             if progress is not None:
                 progress(stats.bytes, stats.bytes, str(dst))
             log.info("cache relocation complete (rename) at %s", dst)
@@ -1025,20 +1053,24 @@ def relocate_cache(src_home: str | os.PathLike[str], dst_home: str | os.PathLike
     need = stats.bytes + max(stats.bytes // 100, _RELOCATION_MARGIN)
     free = _free_space(anchor)
     if free < need:
-        raise RelocationError(f"Not enough free space on {anchor}: {need} bytes needed, {free} available.")
+        raise RelocationError(tr("storage_service.not_enough_space",
+                                 "Not enough free space on {path}: {need} bytes needed, {free} available.",
+                                 path=anchor, need=need, free=free))
     try:
         _copy_tree(src, dst, stats.bytes, progress, stop_event)
         relinked = _relink_absolute(dst, old_roots)
         copied = _tree_stats(dst, forbidden=[src, src_real])
         problems = _compare(stats, copied)
         if problems:
-            raise RelocationError("Copy verification failed: " + "; ".join(problems))
+            raise RelocationError(tr("storage_service.copy_verification_failed", "Copy verification failed: {problems}",
+                                     problems="; ".join(problems)))
     except RelocationError:
         _discard(dst, recreate=dst_existed)
         raise
     except OSError as exc:  # includes shutil.Error from copytree
         _discard(dst, recreate=dst_existed)
-        raise RelocationError(f"Could not copy {src} to {dst}: {exc}") from exc
+        raise RelocationError(tr("storage_service.could_not_copy", "Could not copy {src} to {dst}: {error}", src=src,
+                                 dst=dst, error=exc)) from exc
     except BaseException:
         _discard(dst, recreate=dst_existed)
         raise
@@ -1046,7 +1078,9 @@ def relocate_cache(src_home: str | os.PathLike[str], dst_home: str | os.PathLike
     try:
         _rmtree(src)
     except OSError as exc:
-        warnings.append(f"Copied and verified, but the old cache at {src} could not be fully removed: {exc}")
+        warnings.append(tr("storage_service.old_cache_not_removed",
+                           "Copied and verified, but the old cache at {src} could not be fully removed: {error}",
+                           src=src, error=exc))
         log.warning("relocation left files behind at %s: %s", src, exc)
     log.info("cache relocation complete (copy) at %s", dst)
     return RelocationResult(dst, stats.bytes, "copy", stats.files, relinked, warnings)
@@ -1065,7 +1099,8 @@ def _tree_stats(root: Path, forbidden: Iterable[Path] = ()) -> _TreeStats:
     blocked = [str(p) for p in forbidden]
 
     def fail(exc: OSError) -> None:
-        raise RelocationError(f"Cannot read {exc.filename}: {exc.strerror or exc}")
+        raise RelocationError(tr("storage_service.cannot_read", "Cannot read {path}: {error}", path=exc.filename,
+                                 error=exc.strerror or exc))
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=fail):
         for name in dirnames + filenames:
@@ -1073,7 +1108,8 @@ def _tree_stats(root: Path, forbidden: Iterable[Path] = ()) -> _TreeStats:
             try:
                 st = os.lstat(path)
             except OSError as exc:
-                raise RelocationError(f"Cannot read {path}: {exc}") from exc
+                raise RelocationError(tr("storage_service.cannot_read", "Cannot read {path}: {error}", path=path,
+                                         error=exc)) from exc
             if stat.S_ISLNK(st.st_mode):
                 stats.symlinks += 1
                 if not os.path.exists(path):
@@ -1093,13 +1129,18 @@ def _inside(path: str, root: str) -> bool:
 def _compare(src: _TreeStats, dst: _TreeStats) -> list[str]:
     problems = []
     if (src.files, src.bytes) != (dst.files, dst.bytes):
-        problems.append(f"{dst.files} files / {dst.bytes} bytes copied, expected {src.files} / {src.bytes}")
+        problems.append(tr("storage_service.files_bytes_mismatch",
+                           "{files} files / {size} bytes copied, expected {expected_files} / {expected_size}",
+                           files=dst.files, size=dst.bytes, expected_files=src.files, expected_size=src.bytes))
     if src.symlinks != dst.symlinks:
-        problems.append(f"{dst.symlinks} symlinks copied, expected {src.symlinks}")
+        problems.append(tr("storage_service.symlinks_mismatch", "{count} symlinks copied, expected {expected}",
+                           count=dst.symlinks, expected=src.symlinks))
     if dst.dangling > src.dangling:
-        problems.append(f"{dst.dangling - src.dangling} symlink(s) no longer resolve")
+        problems.append(tr("storage_service.symlinks_dangling", "{count} symlink(s) no longer resolve",
+                           count=dst.dangling - src.dangling))
     if dst.escaping:
-        problems.append(f"{dst.escaping} symlink(s) still point into the old location")
+        problems.append(tr("storage_service.symlinks_escaping", "{count} symlink(s) still point into the old location",
+                           count=dst.escaping))
     return problems
 
 
@@ -1121,7 +1162,8 @@ def _copy_tree(src: Path, dst: Path, total: int, progress: Progress | None, stop
                     _check_stop(stop_event)
             shutil.copystat(source, target, follow_symlinks=False)
         except OSError as exc:
-            raise RelocationError(f"Copy failed at {source}: {exc}") from exc
+            raise RelocationError(tr("storage_service.copy_failed_at", "Copy failed at {path}: {error}", path=source,
+                                     error=exc)) from exc
         return target
 
     shutil.copytree(src, dst, symlinks=True, copy_function=copy_file, dirs_exist_ok=True)
@@ -1166,7 +1208,8 @@ def _discard(path: Path, *, recreate: bool) -> None:
 
 def _check_stop(stop_event: StopEvent | None) -> None:
     if stop_event is not None and stop_event.is_set():
-        raise RelocationCancelled("Relocation cancelled; the original cache is untouched.")
+        raise RelocationCancelled(tr("storage_service.relocation_cancelled",
+                                     "Relocation cancelled; the original cache is untouched."))
 
 
 def _existing_ancestor(path: Path) -> Path:

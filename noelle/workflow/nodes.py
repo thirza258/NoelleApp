@@ -20,8 +20,9 @@ import time
 import wave
 from array import array
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
+from noelle.app.i18n import tr
 from noelle.providers.base import Modality, NodeRequest, NodeResponse, TelemetryRecord
 from noelle.providers.registry import get_provider
 
@@ -115,6 +116,21 @@ class ParamSpec:
     tooltip: str = ""
     suffix: str = ""
 
+    # The fields above stay English (they are data); these give the inspector's text in the UI language.
+    def display_label(self) -> str:
+        return _display_text(self.label)
+
+    def display_tooltip(self) -> str:
+        return _display_text(self.tooltip)
+
+    def display_suffix(self) -> str:
+        word = self.suffix.lstrip()
+        return self.suffix[:len(self.suffix) - len(word)] + _display_text(word)
+
+    def display_choices(self) -> tuple[tuple[str, Any], ...]:
+        """``choices`` with translated display text; the values are unchanged."""
+        return tuple((_display_text(text), value) for text, value in self.choices)
+
 
 #: Inspector controls per node type (PRD §4). Prompt/text content is edited separately.
 NODE_PARAMETER_SPECS: dict[str, tuple[ParamSpec, ...]] = {
@@ -168,6 +184,78 @@ NODE_PARAMETER_SPECS: dict[str, tuple[ParamSpec, ...]] = {
                   tooltip="Prune the retrieved context to fit this many tokens. 0 keeps everything."),
     ),
 }
+
+#: UI-language text for the English texts of NODE_PARAMETER_SPECS (labels, tooltips, choice
+#: texts, suffix words). Translated on use, never at import: the CLI and the worker import this module.
+_PARAM_TEXT: dict[str, Callable[[], str]] = {
+    # labels
+    "Temperature": lambda: tr("nodes.param_temperature", "Temperature"),
+    "Top-p": lambda: tr("nodes.param_top_p", "Top-p"),
+    "Token limit": lambda: tr("nodes.param_max_tokens", "Token limit"),
+    "Context limit": lambda: tr("nodes.param_context_limit", "Context limit"),
+    "When shortening, keep": lambda: tr("nodes.param_truncation", "When shortening, keep"),
+    "Stream the answer": lambda: tr("nodes.param_stream", "Stream the answer"),
+    "Pooling": lambda: tr("nodes.param_pooling", "Pooling"),
+    "Dimensions": lambda: tr("nodes.param_dimensions", "Dimensions"),
+    "If the size differs": lambda: tr("nodes.param_dimension_mismatch", "If the size differs"),
+    "Normalise vectors": lambda: tr("nodes.param_normalize", "Normalise vectors"),
+    "Language": lambda: tr("nodes.param_language", "Language"),
+    "Timestamps": lambda: tr("nodes.param_timestamps", "Timestamps"),
+    "Temperature fallback": lambda: tr("nodes.param_temperature_fallback", "Temperature fallback"),
+    "Voice": lambda: tr("nodes.param_voice", "Voice"),
+    "Speaking rate": lambda: tr("nodes.param_rate", "Speaking rate"),
+    "Pitch": lambda: tr("nodes.param_pitch", "Pitch"),
+    "Sample rate": lambda: tr("nodes.param_sample_rate", "Sample rate"),
+    "Task": lambda: tr("nodes.param_task", "Task"),
+    "Passages": lambda: tr("nodes.param_top_k", "Passages"),
+    "Token budget": lambda: tr("nodes.param_token_budget", "Token budget"),
+    # tooltips
+    "Nucleus sampling. 1.0 turns it off.": lambda: tr("nodes.tip_top_p", "Nucleus sampling. 1.0 turns it off."),
+    "Most tokens the model may write.": lambda: tr("nodes.tip_max_tokens", "Most tokens the model may write."),
+    "Input plus answer must fit in this many tokens; longer input is shortened. 0 uses the model's own limit.":
+        lambda: tr("nodes.tip_context_limit", "Input plus answer must fit in this many tokens; longer input is "
+                                              "shortened. 0 uses the model's own limit."),
+    "Receive the answer piece by piece (records time to first token).":
+        lambda: tr("nodes.tip_stream", "Receive the answer piece by piece (records time to first token)."),
+    "Honoured only by engines that let Noelle choose the pooling.":
+        lambda: tr("nodes.tip_pooling", "Honoured only by engines that let Noelle choose the pooling."),
+    "Expected vector size. 0 accepts any size.":
+        lambda: tr("nodes.tip_dimensions", "Expected vector size. 0 accepts any size."),
+    "Language code such as id, en or auto.":
+        lambda: tr("nodes.tip_language", "Language code such as id, en or auto."),
+    "Return segments with start and end times.":
+        lambda: tr("nodes.tip_timestamps", "Return segments with start and end times."),
+    "Temperatures tried in order until a transcript comes back, e.g. 0.0, 0.2, 0.4.":
+        lambda: tr("nodes.tip_temperature_fallback",
+                   "Temperatures tried in order until a transcript comes back, e.g. 0.0, 0.2, 0.4."),
+    "WAV output is resampled to this rate.":
+        lambda: tr("nodes.tip_sample_rate", "WAV output is resampled to this rate."),
+    "Prune the retrieved context to fit this many tokens. 0 keeps everything.":
+        lambda: tr("nodes.tip_token_budget", "Prune the retrieved context to fit this many tokens. 0 keeps everything."),
+    # choice texts (the choice values are never translated)
+    "The end (most recent text)": lambda: tr("nodes.choice_keep_end", "The end (most recent text)"),
+    "The beginning": lambda: tr("nodes.choice_keep_start", "The beginning"),
+    "Model default": lambda: tr("nodes.choice_pooling_default", "Model default"),
+    "Mean": lambda: tr("nodes.choice_pooling_mean", "Mean"),
+    "CLS token": lambda: tr("nodes.choice_pooling_cls", "CLS token"),
+    "Last token": lambda: tr("nodes.choice_pooling_last_token", "Last token"),
+    "Truncate longer vectors": lambda: tr("nodes.choice_mismatch_truncate", "Truncate longer vectors"),
+    "Stop with an error": lambda: tr("nodes.choice_mismatch_error", "Stop with an error"),
+    "Engine default": lambda: tr("nodes.choice_sample_rate_default", "Engine default"),
+    "Visual question answering": lambda: tr("nodes.choice_task_vqa", "Visual question answering"),
+    "Text extraction (OCR)": lambda: tr("nodes.choice_task_ocr", "Text extraction (OCR)"),
+    "Object localization (boxes)": lambda: tr("nodes.choice_task_localize", "Object localization (boxes)"),
+    # suffix words (ParamSpec.display_suffix keeps the suffix's leading space)
+    "tokens": lambda: tr("nodes.suffix_tokens", "tokens"),
+    "semitones": lambda: tr("nodes.suffix_semitones", "semitones"),
+}
+
+
+def _display_text(text: str) -> str:
+    """``text`` (an English spec text) in the UI language; unknown texts are returned unchanged."""
+    translate = _PARAM_TEXT.get(text)
+    return translate() if translate is not None else text
+
 
 #: Parameters only some providers can honour (the rest are applied by the node itself).
 PROVIDER_DEPENDENT_PARAMETERS: dict[str, tuple[str, ...]] = {
@@ -242,13 +330,17 @@ def parameter_notes(node: BaseNode, provider: Any) -> list[str]:
         value = node.parameters.get(key)
         if value is None or _is_default(spec, value) or provider_honours(provider, node.node_type, key):
             continue
-        label = spec.label if spec is not None else key
+        label = spec.display_label() if spec is not None else key
         if key == "stream":
-            notes.append(f"{name} cannot stream here; the answer arrived in one piece.")
+            notes.append(tr("nodes.note_cannot_stream", "{name} cannot stream here; the answer arrived in one piece.",
+                            name=name))
         elif key == "temperature_fallback":
-            notes.append(f"{name} does not take a temperature, so only the first fallback value was used.")
+            notes.append(tr("nodes.note_no_temperature",
+                            "{name} does not take a temperature, so only the first fallback value was used.",
+                            name=name))
         else:
-            notes.append(f"{label} is not supported by {name} and was ignored.")
+            notes.append(tr("nodes.note_parameter_ignored", "{label} is not supported by {name} and was ignored.",
+                            label=label, name=name))
     return notes
 
 
@@ -1177,6 +1269,55 @@ NODE_TYPE_LABELS: dict[str, str] = {
     "vision": "Vision",
     "rag": "RAG",
 }
+
+#: UI-language names for NODE_TYPE_LABELS (which stays English), translated on use.
+_NODE_TYPE_TEXT: dict[str, Callable[[], str]] = {
+    "input": lambda: tr("nodes.type_input", "Input"),
+    "llm": lambda: tr("nodes.type_llm", "LLM"),
+    "embedding": lambda: tr("nodes.type_embedding", "Embedding"),
+    "stt": lambda: tr("nodes.type_stt", "Speech to text"),
+    "tts": lambda: tr("nodes.type_tts", "Text to speech"),
+    "vision": lambda: tr("nodes.type_vision", "Vision"),
+    "rag": lambda: tr("nodes.type_rag", "RAG"),
+}
+
+#: UI-language names of port ids for the canvas. The ids themselves (edges, manifests, outputs)
+#: never change; technical ids such as ``audio_path`` or ``rtf`` are shown as they are.
+_PORT_TEXT: dict[str, Callable[[], str]] = {
+    "input": lambda: tr("nodes.port_input", "input"),
+    "output": lambda: tr("nodes.port_output", "output"),
+    "text": lambda: tr("nodes.port_text", "text"),
+    "texts": lambda: tr("nodes.port_texts", "texts"),
+    "audio": lambda: tr("nodes.port_audio", "audio"),
+    "image": lambda: tr("nodes.port_image", "image"),
+    "prompt": lambda: tr("nodes.port_prompt", "prompt"),
+    "context": lambda: tr("nodes.port_context", "context"),
+    "system": lambda: tr("nodes.port_system", "system"),
+    "response": lambda: tr("nodes.port_response", "response"),
+    "reference": lambda: tr("nodes.port_reference", "reference"),
+    "embedding": lambda: tr("nodes.port_embedding", "embedding"),
+    "embeddings": lambda: tr("nodes.port_embeddings", "embeddings"),
+    "scores": lambda: tr("nodes.port_scores", "scores"),
+    "transcript": lambda: tr("nodes.port_transcript", "transcript"),
+    "segments": lambda: tr("nodes.port_segments", "segments"),
+    "analysis": lambda: tr("nodes.port_analysis", "analysis"),
+    "boxes": lambda: tr("nodes.port_boxes", "boxes"),
+    "query": lambda: tr("nodes.port_query", "query"),
+    "documents": lambda: tr("nodes.port_documents", "documents"),
+    "passages": lambda: tr("nodes.port_passages", "passages"),
+}
+
+
+def node_type_label(node_type: str) -> str:
+    """Display name of a node type in the UI language (falls back to the English label, then the id)."""
+    translate = _NODE_TYPE_TEXT.get(node_type)
+    return translate() if translate is not None else NODE_TYPE_LABELS.get(node_type, node_type)
+
+
+def port_label(port: str) -> str:
+    """Display name of a port id in the UI language (unknown and technical ids are returned as they are)."""
+    translate = _PORT_TEXT.get(port)
+    return translate() if translate is not None else port
 
 
 def create_node(node_type: str, node_id: str, **kwargs: Any) -> BaseNode:

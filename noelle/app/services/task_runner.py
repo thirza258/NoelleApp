@@ -25,6 +25,7 @@ from typing import Any, Callable
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from noelle import error_codes
+from noelle.app.i18n import tr
 
 log = logging.getLogger("noelle.tasks")
 
@@ -84,13 +85,13 @@ class Task(QRunnable):
             _log_failure(traceback.format_exc())
             if registry is not None and self.task_id is not None:
                 if self._abandoned:
-                    registry.mark_cancelled(self.task_id, "Cancelled.")
+                    registry.mark_cancelled(self.task_id, tr("task_runner.cancelled", "Cancelled."))
                 else:
                     registry.fail(self.task_id, error_codes.classify_exception(exc).code, message)
         else:
             if registry is not None and self.task_id is not None:
                 if self._abandoned:
-                    registry.mark_cancelled(self.task_id, "Cancelled.")
+                    registry.mark_cancelled(self.task_id, tr("task_runner.cancelled", "Cancelled."))
                 else:
                     registry.complete(self.task_id)
         finally:
@@ -188,15 +189,18 @@ class TaskRunner(QObject):
                 log.debug("superseded the previous %r job", latest_key)
                 registry = _registry()
                 if registry is not None and previous.task_id is not None:
-                    registry.mark_cancelled(previous.task_id, "Superseded by a newer request.")
+                    registry.mark_cancelled(previous.task_id, tr("task_runner.superseded",
+                                                                 "Superseded by a newer request."))
             self._latest[latest_key] = task
         self._register(task, name, task_kind, task_title, task_category, task_timeout_s, task_dedupe_key)
         log.debug("submitted %s (%d active)", name, len(self._live))
         self.pool.start(task)
         return task
 
-    def cancel(self, task: Task, message: str = "Cancelled.") -> bool:
-        """Deliver ``on_error(message)`` now and drop the job's late outcome."""
+    def cancel(self, task: Task, message: str | None = None) -> bool:
+        """Deliver ``on_error(message)`` now and drop the job's late outcome (default: "Cancelled.")."""
+        if message is None:
+            message = tr("task_runner.cancelled", "Cancelled.")
         if not task.abandon(message):
             return False
         registry = _registry()
@@ -218,7 +222,8 @@ class TaskRunner(QObject):
             record = registry.create(kind or f"background.{name}", title or name, category=category,
                                      timeout_s=timeout_s, persist=kind is not None,
                                      on_cancel=lambda r, t=task: t.abandon(
-                                         r.error.get("message") if r.error else "Cancelled."),
+                                         r.error.get("message") if r.error else tr("task_runner.cancelled",
+                                                                                   "Cancelled.")),
                                      metadata={"dedupe_key": dedupe_key} if dedupe_key else None)
             task.task_id = record.id
         except Exception:  # noqa: BLE001 - tracking must never stop the job

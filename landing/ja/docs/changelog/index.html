@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>変更履歴 — Noelle ドキュメント</title>
+  <meta name="description" content="Noelle の全バージョンにわたるリリース履歴、新機能、改善点をまとめています。">
+  <link rel="canonical" href="https://noelle.nevatal.id/ja/docs/changelog/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/changelog/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/changelog/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/changelog/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/changelog/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/changelog/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/changelog/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/changelog/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="変更履歴 — Noelle ドキュメント">
+  <meta property="og:description" content="Noelle の全バージョンにわたるリリース履歴、新機能、改善点をまとめています。">
+  <meta property="og:url" content="https://noelle.nevatal.id/ja/docs/changelog/">
+  <meta property="og:locale" content="ja_JP">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../ja/" aria-label="Noelle ホーム" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="メイン" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../ja/#features" data-i18n="nav.features">機能</a>
+        <a href="../../../ja/docs/" aria-current="page" data-i18n="nav.docs">ドキュメント</a>
+        <a href="../../../ja/docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a>
+        <a href="../../../ja/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../ja/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">言語</span><select data-language-switch aria-label="言語" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja" selected>日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="メニュー" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="ライトとダークを切り替え" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../ja/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">ダウンロード</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="ドキュメント"><h4 data-i18n="docs.section.getStarted">はじめに</h4><ul><li><a href="../../../ja/docs/">概要</a></li><li><a href="../../../ja/docs/install/">インストール</a></li><li><a href="../../../ja/docs/quickstart/">クイックスタート</a></li></ul><h4 data-i18n="docs.section.using">Noelle の使い方</h4><ul><li><a href="../../../ja/docs/mission/">Mission モード</a></li><li><a href="../../../ja/docs/models/">モデルとビルド</a></li><li><a href="../../../ja/docs/evaluation/">評価ラボ</a></li><li><a href="../../../ja/docs/knowledge/">ナレッジ</a></li><li><a href="../../../ja/docs/storage/">ストレージ</a></li></ul><h4 data-i18n="docs.section.developers">開発者向け</h4><ul><li><a href="../../../ja/docs/api/">ローカル API</a></li><li><a href="../../../ja/docs/mcp/">MCP サーバー</a></li><li><a href="../../../ja/docs/cli/">コマンドライン</a></li></ul><h4 data-i18n="docs.section.reference">リファレンス</h4><ul><li><a href="../../../ja/docs/privacy/">プライバシーとセキュリティ</a></li><li><a href="../../../ja/docs/terms/">利用規約</a></li><li><a href="../../../ja/docs/troubleshooting/">トラブルシューティング</a></li><li><a href="../../../ja/docs/changelog/" aria-current="page">変更履歴</a></li></ul></aside>
+    <article class="prose">
+      <h1>変更履歴</h1>
+      <p class="page-lead">Noelle の全バージョンにわたるリリース履歴、新機能、改善点をまとめています。</p>
+<p>Noelle Desktop AI Studio、CLI、ローカル API、エコシステムに関する主な変更点を、すべてここに記載しています。バージョン番号は<a href="https://semver.org/" rel="noopener">セマンティック バージョニング</a>に従います。</p>
+<hr />
+<h2 id="version-1-2-0-november-26-2026">バージョン 1.2.0 — November 26, 2026<a class="heading-anchor" href="#version-1-2-0-november-26-2026" aria-label="このセクションへのリンク">#</a></h2>
+<p>バージョン 1.2.0 では、ランタイムの実行可否を事前に確認するプリフライトチェック、ゲート付きモデルへのアクセスフロー、堅牢な UI エラー処理、自律型エージェントワークフローの基盤、ローカルサービスのバックエンドの拡充を導入しました。</p>
+<h3 id="model-runnability-compatibility-preflight">モデルの実行可否と互換性のプリフライトチェック<a class="heading-anchor" href="#model-runnability-compatibility-preflight" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>共通の純 Python 製実行可否ルール</strong>：タグのみに頼るヒューリスティックを、デスクトップ UI とプロセス外のワーカーデーモンの両方で実行される統一された評価エンジン（<code>noelle/runtime/runnability.py</code>）に置き換えました。</li>
+<li><strong>ワーカーの機能通知</strong>：ワーカーの <code>HELLO</code> ハンドシェイクで動的な <code>RUNTIME_CAPS</code> を公開するようになり、インストール済みのアクセラレーターとライブラリが UI に正確に反映されます。</li>
+<li><strong>Discover の「Noelle で実行可能」フィルター</strong>：現在のマシンで実行できないモデルを非表示にする即時切り替えのトグルを、Discover ページに追加しました。</li>
+<li><strong>実行可否の判定バッジ</strong>：すべてのモデルカードと詳細ヘッダーに、明確な判定（<code>Runs natively</code>、<code>Needs 4-bit build</code>、<code>CPU fallback</code>、<code>Requires newer runtime</code>、<code>Unsupported architecture</code>）を表示します。</li>
+<li><strong>型付きの読み込み失敗コード</strong>：失敗時には、ライブラリの生のスタックトレースではなく明確なコード（<code>UNSUPPORTED</code>、<code>NEEDS_NEWER_RUNTIME</code>、<code>GATED</code>）を報告します。ローカルファイルシステムのキャッシュパスはすべてサニタイズされ、取り除かれます。</li>
+</ul>
+<h3 id="gated-model-access-download-flow">ゲート付きモデルのアクセスとダウンロードフロー<a class="heading-anchor" href="#gated-model-access-download-flow" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>事前の認証チェック</strong>：ダウンロードリクエストは、数ギガバイトのファイル転送を開始する前に、<code>HfApi.auth_check</code> でアクセス権を確認します。</li>
+<li><strong>終端状態 GATED</strong>：汎用的な再試行ループを、専用の <code>GATED</code> ステータスと、Hugging Face でライセンス契約に同意したりリポジトリへのアクセス許可を申請したりするための即時の<strong>モデルページを開く</strong>アクションに置き換えました。</li>
+</ul>
+<h3 id="ui-diagnostics-error-resilience">UI の診断とエラーへの耐性<a class="heading-anchor" href="#ui-diagnostics-error-resilience" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>共通の <code>ErrorLine</code> コンポーネント</strong>：モデルのエラーは、選択・コピーが可能で折り返し表示されるコンテナに表示され、<strong>ログを開く</strong>ボタンが組み込まれています。</li>
+<li><strong>トースト通知のライフサイクルガード</strong>：UI のタブをすばやく切り替えた際の競合状態やクラッシュを防ぐため、ダウンロードスロットと状態タイマーをバインドしました。</li>
+<li><strong>診断バンドルのエクスポーター</strong>：トラブルシューティング用に、匿名化されたランタイムの状態、デバイスのテレメトリ、ログの抜粋を収集する組み込みの診断サービス（<code>noelle/app/services/diagnostics.py</code>）。</li>
+</ul>
+<h3 id="autonomous-agent-runtime-foundation">自律型エージェントランタイムの基盤<a class="heading-anchor" href="#autonomous-agent-runtime-foundation" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>リポジトリアナライザー</strong>：自動コード検査、依存関係の検出、エージェントのタスク計画のための <code>noelle/runtime/agent/repository_analyzer.py</code> を追加しました。</li>
+<li><strong>環境プランナー</strong>：環境の自動検証と解決ループを備えた <code>noelle/runtime/agent/environment_planner.py</code> を構築しました。</li>
+<li><strong>ランタイムアダプターファクトリー</strong>：拡張可能なエージェント実行のための、モジュール式のアダプターインターフェース（<code>noelle/runtime/adapters/</code>）を導入しました。</li>
+</ul>
+<h3 id="v1-2-core-services-multi-model-routing">v1.2 のコアサービスとマルチモデルルーティング<a class="heading-anchor" href="#v1-2-core-services-multi-model-routing" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>会話ストア</strong>：SQLite による、複数ターンの会話の永続化（<code>noelle/app/services/conversation_store.py</code>）。</li>
+<li><strong>バックグラウンド更新チェッカー</strong>：デスクトップアプリケーションとダウンロード済みの Hub モデルについて、プライバシーに配慮した更新通知を行います（<code>noelle/app/services/update_checker.py</code>）。チェックは 24 時間間隔に厳格に制限され、ローカル専用モードが有効なときは無効になります。</li>
+<li><strong>外部モデルの検出</strong>：Ollama と LM Studio のローカルモデルをスキャンして登録します（<code>noelle/app/services/external_models.py</code>）。</li>
+<li><strong>プロバイダー管理とコスト台帳</strong>：ローカルおよびリモートのバックエンド全体で、クエリのコストとトークンのクォータを追跡します（<code>noelle/app/services/provider_manager.py</code>、<code>noelle/app/services/cost_ledger.py</code>）。</li>
+<li><strong>インテリジェントなモデルルーター</strong>：受け取ったタスクを、能力とコストに基づいて、利用可能な最適なモデルへ自動的にルーティングします（<code>noelle/app/services/model_router.py</code>）。</li>
+</ul>
+<h3 id="verification-tests">検証とテスト<a class="heading-anchor" href="#verification-tests" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li>サポートされるすべてのチェックポイントファミリーを網羅するテストフィクスチャのマトリックス：ASR（CTranslate2、NeMo）、拡散モデル（単一ファイル、SD）、埋め込み（Model2Vec、Sentence-Transformers）、テキスト（GGUF、ONNX、Transformers）、TTS（Kokoro、OmniVoice、Stable Audio 3）、ビジョン/VLM。</li>
+<li>デスクトップ UI のライフサイクルの安定性を検証する、エンドツーエンドおよびユニットの回帰テストスイート。</li>
+</ul>
+<hr />
+<h2 id="version-1-1-1-november-25-2026">バージョン 1.1.1 — November 25, 2026<a class="heading-anchor" href="#version-1-1-1-november-25-2026" aria-label="このセクションへのリンク">#</a></h2>
+<p>バージョン 1.1.1 では、Windows 向けの PyTorch CUDA 13.2 サポートと、低レイテンシのノード向けの高精度テレメトリを追加しました。</p>
+<h3 id="performance-hardware-builds">パフォーマンスとハードウェア向けビルド<a class="heading-anchor" href="#performance-hardware-builds" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>Windows 向け CUDA 13.2</strong>：Windows のスタンドアロンインストーラーパッケージを、CPython 3.11–3.14 向けの PyTorch CUDA 13.2 ホイール（<code>cu132</code>）で更新しました。</li>
+<li><strong>Linux のフットプリントの最適化</strong>：ダウンロードサイズを 2 GB 未満に抑えるため、Linux リリースでは CPU 向けに最適化した軽量なディストリビューションを維持しました。</li>
+<li><strong>Windows の高精度テレメトリ</strong>：Windows でのノードのレイテンシ計測を <code>time.monotonic()</code>（分解能 約 15.6 ms）から <code>time.perf_counter()</code> に切り替え、マイクロ秒単位のプロファイリング精度を実現しました。</li>
+</ul>
+<hr />
+<h2 id="version-1-1-0-november-25-2026">バージョン 1.1.0 — November 25, 2026<a class="heading-anchor" href="#version-1-1-0-november-25-2026" aria-label="このセクションへのリンク">#</a></h2>
+<p>バージョン 1.1.0 では、クラウドとローカルを組み合わせたハイブリッド AI ワークフロースタジオ、包括的なコストの財務モデリング、敵対的なモデル評価ラボを追加しました。</p>
+<h3 id="hybrid-cloud-local-ai-workflow-studio">クラウド + ローカルのハイブリッド AI ワークフロースタジオ<a class="heading-anchor" href="#hybrid-cloud-local-ai-workflow-studio" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>ビジュアルワークフローキャンバス</strong>：LLM、埋め込み、音声認識、音声合成、ビジョン、RAG の各ノードを組み合わせた多段パイプラインを組み立てられる、ノードベースのグラフィカルなワークスペース（<code>noelle/workflow/</code>）。</li>
+<li><strong>循環検出とグラフ検証</strong>：循環を即座に検出する、厳密なトポロジカル実行グラフ。</li>
+<li><strong>外部送信ゼロのローカル専用モードの強制</strong>：機密性の高いローカルパイプラインが、外部ネットワークの境界を越えてデータやトークンを送信しないことを保証する、組み込みのプライバシーゲート。</li>
+<li><strong>統合プロバイダーエンジン</strong>：ローカルモデル、OpenAI、OpenRouter のバックエンドの間で、ノードをシームレスに切り替えたり連結したりできます（<code>noelle/providers/</code>）。</li>
+<li><strong>リアルタイムテレメトリ</strong>：ノードごとおよびエンドツーエンドのレイテンシの追跡、VRAM 割り当てのプロファイリング、プロバイダーの最新料金に基づいて算出されるトークン料金。</li>
+</ul>
+<h3 id="financial-decision-advisor-cost-accounting">財務判断アドバイザーとコスト計算<a class="heading-anchor" href="#financial-decision-advisor-cost-accounting" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>コストアドバイザー</strong>：ローカルのハードウェアへの投資とクラウド API の料金を比較し、損益分岐点となるクエリ数、総所有コスト（TCO）、設備投資の回収期間を算出する、組み込みの財務分析エンジン（<code>noelle/services/cost_advisor.py</code>）。</li>
+</ul>
+<h3 id="adversarial-evaluation-labs">敵対的評価ラボ<a class="heading-anchor" href="#adversarial-evaluation-labs" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>敵対的テストジェネレーター</strong>：インドネシアの通貨表現や専門用語を含む TTS 合成、レーベンシュタイン距離に基づく STT の単語/文字誤り率（WER/CER）の採点、密ベクトル埋め込みの検索ベンチマークなど、難度の高い評価領域向けのジェネレーターを構築しました（<code>noelle/evaluation/generators/</code>）。</li>
+<li><strong>ドメイン別ラボ</strong>：専用の音声 A/B ラボ（<code>audio_ab_lab.py</code>）と埋め込みラボ（<code>embedding_lab.py</code>）を追加しました。</li>
+</ul>
+<h3 id="cli-workflow-tools">CLI ワークフローツール<a class="heading-anchor" href="#cli-workflow-tools" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li>ヘッドレスでの自動化のためのコマンドラインインターフェースを追加しました。
+<ul>
+<li><code>noelle workflow run</code>：CI やスクリプトで、ワークフローパイプラインをヘッドレスで実行します。</li>
+<li><code>noelle workflow test-gen</code>：再現可能な敵対的テストデータセットを生成します。</li>
+<li><code>noelle workflow advisor</code>：コマンドラインから財務的な損益分岐分析を実行します。</li>
+</ul>
+</li>
+</ul>
+<h3 id="system-hardening">システムの堅牢化<a class="heading-anchor" href="#system-hardening" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>設定のアトミックな永続化</strong>：予期しないシャットダウン時の破損を防ぐため、fsync を伴うアトミックな設定の書き込みを実装しました。</li>
+<li><strong>IPC ペイロードの上限設定</strong>：ZeroMQ による IPC 通信を、過大なメッセージによるバッファオーバーランから保護しました。</li>
+<li><strong>子プロセスの正常な終了</strong>：ダウンロードと展開のサブプロセスをクリーンに終了します。</li>
+<li><strong>Qt の未処理例外のログ記録</strong>：捕捉されなかった PySide6 の例外を一元的にログに記録します。</li>
+</ul>
+<hr />
+<h2 id="version-1-0-1-november-23-24-2026">バージョン 1.0.1 — November 23–24, 2026<a class="heading-anchor" href="#version-1-0-1-november-23-24-2026" aria-label="このセクションへのリンク">#</a></h2>
+<p>バージョン 1.0.1 では、ドキュメントポータル、公式の配布チャネル、セキュリティ強化、エージェント検出用のメタデータを公開しました。</p>
+<h3 id="documentation-web-portal">ドキュメントと Web ポータル<a class="heading-anchor" href="#documentation-web-portal" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>公式ドキュメント</strong>：セットアップ、量子化、評価、RAG、API、MCP、トラブルシューティングを網羅する 14 の包括的なガイドを <code>noelle.nevatal.id</code> で公開しました。</li>
+<li><strong>自動サイトジェネレーター</strong>：サイトマップの自動生成、テーマの同期、ナビゲーションの構築を行う独自の静的サイトジェネレーター（<code>landing/build.py</code>）。</li>
+<li><strong>SourceForge での配布</strong>：Windows の <code>.exe</code>、macOS の <code>.pkg</code>/<code>.dmg</code>、Linux の <code>.deb</code> インストーラー向けに、SourceForge の公式配布ミラーを設定しました。</li>
+</ul>
+<h3 id="ai-agent-discovery-standards">AI エージェントの検出と標準への対応<a class="heading-anchor" href="#ai-agent-discovery-standards" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>Agent Card とカタログ</strong>：<code>.well-known/agent-card.json</code>、<code>ai-catalog.json</code>、<code>api-catalog</code>、OAuth 認可サーバーのマニフェストなど、RFC に準拠した検出用メタデータを追加しました。</li>
+<li><strong>LLM 向けコンテキストの概要</strong>：<code>llms.txt</code> による、機械可読なアーキテクチャと使用方法の仕様を追加しました。</li>
+<li><strong>WebMCP 統合</strong>：ブラウザーベースのエージェント向けに、Web からアクセス可能な MCP ツール定義を提供します。</li>
+</ul>
+<h3 id="security-platform-packaging">セキュリティとプラットフォーム向けパッケージング<a class="heading-anchor" href="#security-platform-packaging" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>ローカル API のセキュリティ強化</strong>：<code>Host</code> ヘッダーをループバックアドレス（<code>127.0.0.1</code>、<code>localhost</code>、<code>[::1]</code>）に制限して DNS リバインディング攻撃をブロックする <code>HostGuardMiddleware</code> を追加しました。また、クロスサイトの単純な POST リクエストをブロックするため、厳格な <code>application/json</code> の Content-Type を必須にしました。</li>
+<li><strong>Windows の Unicode 修正</strong>：Windows の PyInstaller ランチャーにおける、UTF-8 のコマンドラインエンコーディングの問題を解決しました。</li>
+<li><strong>エコシステムのブランディング</strong>：デスクトップアプリとドキュメント全体に、Nevatal のイエローのテーマパレットを適用しました。</li>
+</ul>
+<hr />
+<h2 id="version-1-0-0-november-23-2026">バージョン 1.0.0 — November 23, 2026<a class="heading-anchor" href="#version-1-0-0-november-23-2026" aria-label="このセクションへのリンク">#</a></h2>
+<p>Noelle Desktop AI Studio の最初のメジャーリリースです。プロジェクトを、オープン AI モデルのためのローカルファーストなワークベンチへと生まれ変わらせました。</p>
+<h3 id="desktop-ai-studio-architecture">Desktop AI Studio のアーキテクチャ<a class="heading-anchor" href="#desktop-ai-studio-architecture" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>PySide6 ネイティブデスクトップシェル</strong>：ライト、ダーク、システム連動のテーマを備えたモダンなデスクトップインターフェース。UI プロセスは重い機械学習フレームワークを一切インポートしないため、応答性が保たれます。</li>
+<li><strong>分離された ZeroMQ ワーカー</strong>：セッショントークン認証付きのループバック IPC で通信する専用のワーカーデーモン。単一の GPU レーンによるキューイング、VRAM のプリフライトチェック、LRU キャッシュの退避、メモリ不足の封じ込めを備えています。</li>
+<li><strong>マルチエンジン実行</strong>：Hugging Face Transformers（CUDA、MPS、CPU）、llama.cpp（GGUF）、MLX（Apple Silicon Metal）、Diffusers、Sentence-Transformers によるネイティブのアクセラレーション。</li>
+</ul>
+<h3 id="core-studios-features">コアスタジオと機能<a class="heading-anchor" href="#core-studios-features" aria-label="このセクションへのリンク">#</a></h3>
+<ul>
+<li><strong>Hub Discover</strong>：ハードウェア互換性スコア（0〜100）を即座に表示するモデルブラウザー。モダリティフィルターと検索を備えています。</li>
+<li><strong>モデルワークスペースと Analysis</strong>：メモリ適合、精度のトレードオフ（FP16、INT8、NF4、AWQ、GPTQ、GGUF）、コンテキストウィンドウの上限を詳しく分析し、独自の Python コードを含むリポジトリに対する信頼を管理できます。</li>
+<li><strong>インタラクティブなプレイグラウンド</strong>：チャット、画像 Q&amp;A、物体検出、音声認識（ASR）、音声合成（TTS）、テキストからの画像生成（Diffusion）、埋め込みのための組み込みテストベンチ。</li>
+<li><strong>RAG スタジオ（ナレッジキャンバス）</strong>：ローカルでのドキュメント取り込み（PDF、DOCX、Markdown、コード）、ベクトル埋め込み、<code>sqlite-vec</code> によるセマンティック検索と、検索精度の評価（ヒット率、MRR、nDCG@k）。</li>
+<li><strong>Mission モード</strong>：自然言語で書かれたプロジェクトの要件を、ハードウェアに合わせたローカル AI とモデルの推奨に変換する高レベルのプランナー。</li>
+<li><strong>評価ラボ</strong>：8 つの組み込みベンチマークデータセット、決定論的なローカル採点、実験履歴の追跡、<code>noelle eval</code> による回帰ゲート。</li>
+<li><strong>llama.cpp との統合</strong>：バイナリの自動検証と SHA-256 による整合性チェックを備えた、GGUF の量子化と推論の統合。</li>
+<li><strong>ローカル OpenAI API サーバー</strong>：<code>http://127.0.0.1:8765/v1</code> で待ち受ける、そのまま置き換えて使える互換の <code>/v1/chat/completions</code>、<code>/v1/embeddings</code>、<code>/v1/audio/transcriptions</code>、<code>/v1/images/generations</code>、<code>/v1/models</code> エンドポイント。</li>
+<li><strong>Model Context Protocol（MCP）</strong>：Claude Code、Cursor、各種開発者ツールとの統合のための、ネイティブな stdio MCP サーバー（<code>noelle mcp</code>）。</li>
+</ul>
+
+      <nav class="pager" aria-label="前後のページ"><a class="prev" href="../../../ja/docs/troubleshooting/"><span>前へ</span><b>トラブルシューティング</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../ja/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">あなたのローカル AI モデルラボ — オープンモデルを見つけ、実行し、評価して、自分のコンピューターで提供します。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">製品</h4><ul><li><a href="../../../ja/#features" data-i18n="footer.features">機能</a></li><li><a href="../../../ja/#how" data-i18n="footer.how">仕組み</a></li><li><a href="../../../ja/#privacy" data-i18n="footer.privacy">プライバシー</a></li><li><a href="../../../ja/#developers" data-i18n="footer.developers">開発者</a></li><li><a href="../../../ja/#download" data-i18n="footer.download">ダウンロード</a></li><li><a href="../../../ja/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">ドキュメント</h4><ul><li><a href="../../../ja/docs/" data-i18n="footer.docsOverview">概要</a></li><li><a href="../../../ja/docs/install/" data-i18n="footer.install">インストール</a></li><li><a href="../../../ja/docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a></li><li><a href="../../../ja/docs/mission/" data-i18n="footer.mission">Mission モード</a></li><li><a href="../../../ja/docs/models/" data-i18n="footer.models">モデルとビルド</a></li><li><a href="../../../ja/docs/evaluation/" data-i18n="footer.evaluation">評価ラボ</a></li><li><a href="../../../ja/docs/knowledge/" data-i18n="footer.knowledge">ナレッジ</a></li><li><a href="../../../ja/docs/storage/" data-i18n="footer.storage">ストレージ</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">開発者とリファレンス</h4><ul><li><a href="../../../ja/docs/api/" data-i18n="footer.api">ローカル API</a></li><li><a href="../../../ja/docs/mcp/" data-i18n="footer.mcp">MCP サーバー</a></li><li><a href="../../../ja/docs/cli/" data-i18n="footer.cli">コマンドライン</a></li><li><a href="../../../ja/docs/privacy/" data-i18n="footer.privacySecurity">プライバシーとセキュリティ</a></li><li><a href="../../../ja/docs/terms/" data-i18n="footer.terms">利用規約</a></li><li><a href="../../../ja/docs/troubleshooting/" data-i18n="footer.troubleshooting">トラブルシューティング</a></li><li><a href="../../../ja/docs/changelog/" data-i18n="footer.changelog">変更履歴</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT ライセンス</span></span>
+        <span><a href="../../../ja/docs/privacy/" data-i18n="footer.privacyPolicy">プライバシーポリシー</a> ·
+          <a href="../../../ja/docs/terms/" data-i18n="footer.terms">利用規約</a> ·
+          <a href="../../../ja/docs/changelog/" data-i18n="footer.changelog">変更履歴</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../ja/#download" data-link="source" data-i18n="footer.source">ソースコード</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

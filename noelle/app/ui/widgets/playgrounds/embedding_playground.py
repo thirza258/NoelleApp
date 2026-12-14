@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.context import AppContext
 from noelle.app.ui.widgets.common import ErrorLine, SearchField, Spinner, button, label
@@ -42,15 +43,15 @@ class EmbeddingPlayground(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 14, 18, 14)
         root.setSpacing(10)
-        root.addWidget(label("Semantic similarity", "h2"))
-        root.addWidget(label("Embed a query and a set of passages (one per line) and rank them by cosine similarity.",
+        root.addWidget(label(tr("embedding.semantic_similarity", "Semantic similarity"), "h2"))
+        root.addWidget(label(tr("embedding.embed_a_query_and_a", "Embed a query and a set of passages (one per line) and rank them by cosine similarity."),
                              "muted"))
         query_row = QHBoxLayout()
-        self.query = SearchField("Query")
-        self.query.setText("How do I make a model use less memory?")
+        self.query = SearchField(tr("embedding.query", "Query"))
+        self.query.setText("How do I make a model use less memory?")  # sample input, matches the English passages
         self.query.returnPressed.connect(self.run)
         query_row.addWidget(self.query, 1)
-        self.run_btn = button("Embed & rank", "nodes", "primary")
+        self.run_btn = button(tr("embedding.embed_rank", "Embed & rank"), "nodes", "primary")
         self.run_btn.clicked.connect(self.run)
         query_row.addWidget(self.run_btn)
         self.spinner = Spinner(16)
@@ -64,7 +65,7 @@ class EmbeddingPlayground(QWidget):
         self.error = ErrorLine()
         root.addWidget(self.error)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Score", "", "Passage"])
+        self.table.setHorizontalHeaderLabels([tr("embedding.score", "Score"), "", tr("embedding.passage", "Passage")])
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(0, 70)
         self.table.setColumnWidth(1, 150)
@@ -104,12 +105,11 @@ class EmbeddingPlayground(QWidget):
             self.table.setCellWidget(row, 1, bar)
             self.table.setItem(row, 2, QTableWidgetItem(doc))
         preview = ", ".join(f"{v:+.3f}" for v in query[:6])
-        self.status.setText(f"{result.get('dimension')}-dimensional vectors · {result.get('prompt_tokens')} tokens · "
-                            f"query ≈ [{preview}, …]")
+        self.status.setText(tr("embedding.get_dimensional_vectors_get_2", "{get}-dimensional vectors · {get_2} tokens · query ≈ [{preview}, …]", get=result.get('dimension'), get_2=result.get('prompt_tokens'), preview=preview))
 
     def _failed(self, payload: dict[str, Any]) -> None:
         self.spinner.stop()
         self.run_btn.setEnabled(True)
-        self.status.setText("Failed.")
-        self.error.set_error(str(payload.get("message") or "Embedding failed."),
+        self.status.setText(tr("embedding.failed", "Failed."))
+        self.error.set_error(str(payload.get("message") or tr("embedding_playground.embedding_failed", "Embedding failed.")),
                              str(payload["hint"]) if payload.get("hint") else None)

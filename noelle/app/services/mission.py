@@ -23,6 +23,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
+from noelle.app.i18n import tr
 from noelle.runtime import advisor, capabilities, tasks
 from noelle.runtime.advisor import Assessment, HardwareProfile
 from noelle.runtime.preflight import GB, MemoryBudget, format_bytes, format_params
@@ -78,6 +79,35 @@ CURATED = {"llm": ("qwen2.5", "qwen3", "llama-3", "gemma", "mistral", "phi-", "s
 ROLE_PIPELINES = {"asr": "automatic-speech-recognition", "tts": "text-to-speech", "image": "text-to-image",
                   "vision": "image-text-to-text", "embedding": "sentence-similarity"}
 
+
+
+def task_label(task: str) -> str:
+    """Display name of a mission task; :data:`TASK_LABELS` stays English."""
+    return {
+        "chat": tr("mission.task_chat", "Chat assistant"),
+        "code": tr("mission.task_code", "Coding assistant"),
+        "rag": tr("mission.task_rag", "Document Q&A (RAG)"),
+        "translation": tr("mission.task_translation", "Translation"),
+        "vision": tr("mission.task_vision", "Image understanding"),
+        "asr": tr("mission.task_asr", "Speech to text"),
+        "tts": tr("mission.task_tts", "Text to speech"),
+        "image": tr("mission.task_image", "Image generation"),
+        "embeddings": tr("mission.task_embeddings", "Semantic search"),
+    }.get(task) or TASK_LABELS.get(task, task)
+
+
+def role_title(role: str) -> str:
+    """Display name of a component role; :data:`ROLE_TITLES` stays English."""
+    return {
+        "llm": tr("mission.role_llm", "Language model"),
+        "embedding": tr("mission.role_embedding", "Embedding model"),
+        "asr": tr("mission.role_asr", "Speech recognition"),
+        "tts": tr("mission.role_tts", "Speech synthesis"),
+        "image": tr("mission.role_image", "Image generator"),
+        "vision": tr("mission.role_vision", "Vision-language model"),
+    }.get(role) or ROLE_TITLES.get(role, role)
+
+
 Search = Callable[..., list[Any]]  # search(pipeline_tag=, search=, filter=, sort=, limit=) -> [ModelSummary]
 Info = Callable[[str], Any]  # repo id -> ModelSummary
 
@@ -94,7 +124,8 @@ class Goal:
     @property
     def title(self) -> str:
         names = [LANGUAGES[code][0].title() if code in LANGUAGES else code.title() for code in self.languages]
-        return f"{TASK_LABELS.get(self.task, self.task)} · {', '.join(names) if names else 'any language'}"
+        languages = ', '.join(names) if names else tr("mission.any_language", "any language")
+        return f"{task_label(self.task)} · {languages}"
 
 
 _IMAGE_GENERATION = re.compile(r"\b(generate|create|make|draw|design|render|buat|bikin)\b(\s+\w+){0,3}?\s+"
@@ -161,10 +192,11 @@ def target_hardware(text: str, detected: HardwareProfile) -> tuple[HardwareProfi
         name = f"Apple M{mac.group(1)}{' ' + mac.group(2).title() if mac.group(2) else ''} GPU"
         budget = MemoryBudget(int(ram * GB * 0.75), headroom, int(ram * GB), "mps")
         profile = HardwareProfile("mps", name, budget, dict(detected.backends), advisor.memory_bandwidth(name, "mps"))
-        return profile, f"{name} with {ram} GB unified memory"
+        return profile, tr("mission.hw_unified_memory", "{name} with {ram} GB unified memory", name=name, ram=ram)
     if ram and "CPU" in upper:
         budget = MemoryBudget(int(ram * GB * 0.7), headroom, int(ram * GB), "cpu")
-        return HardwareProfile("cpu", "CPU", budget, dict(detected.backends), None), f"CPU with {ram} GB RAM"
+        return HardwareProfile("cpu", "CPU", budget, dict(detected.backends), None), tr(
+            "mission.hw_cpu_ram", "CPU with {ram} GB RAM", ram=ram)
     return detected, None
 
 
@@ -195,7 +227,7 @@ class Component:
 
     @property
     def title(self) -> str:
-        return ROLE_TITLES.get(self.role, self.role)
+        return role_title(self.role)
 
 
 @dataclass
@@ -207,6 +239,7 @@ class Step:
     role: str | None = None
     status: str = "pending"  # pending | running | done | skipped | failed | manual
     message: str = ""
+    alias: str | None = None  # the API alias of a "serve" step; read this, not the (translated) title
 
 
 @dataclass
@@ -248,27 +281,32 @@ class MissionPlan:
         }
 
     def to_markdown(self) -> str:
-        lines = [f"# Mission plan — {self.goal.text}", "", f"**Goal:** {self.goal.title} · profile "
-                 f"{advisor.PROFILES.get(self.goal.profile, self.goal.profile)}",
-                 f"**Hardware:** {self.hardware_note or self.hardware.name} · {format_bytes(self.hardware.usable_bytes)} "
-                 "usable", "", "## Recommended stack", ""]
+        lines = ["# " + tr("mission.md_title", "Mission plan — {goal}", goal=self.goal.text), "",
+                 tr("mission.md_goal", "**Goal:** {title} · profile {profile}", title=self.goal.title,
+                    profile=advisor.profile_label(self.goal.profile)),
+                 tr("mission.md_hardware", "**Hardware:** {hardware} · {usable} usable",
+                    hardware=self.hardware_note or self.hardware.name, usable=format_bytes(self.hardware.usable_bytes)),
+                 "", "## " + tr("mission.md_recommended_stack", "Recommended stack"), ""]
         for component in self.components:
             c = component.candidate
             if c is None:
-                lines.append(f"- **{component.title}:** none found — {component.note}")
+                lines.append(tr("mission.md_component_none", "- **{title}:** none found — {note}",
+                                title=component.title, note=component.note))
                 continue
             rec = c.assessment.recommended
             memory = f", ~{format_bytes(rec.memory_bytes)}" if rec and rec.memory_bytes else ""
             build = f"{rec.label} ({rec.runtime}{memory})" if rec else "—"
-            lines.append(f"- **{component.title}:** `{c.model_id}` — {build}, score {c.assessment.score}/100")
+            lines.append(tr("mission.md_component", "- **{title}:** `{model}` — {build}, score {score}/100",
+                            title=component.title, model=c.model_id, build=build, score=c.assessment.score))
             for reason in c.reasons:
                 lines.append(f"  - {reason}")
         if self.goal.task == "rag":
-            lines.append("- **Vector store:** SQLite + sqlite-vec (local)")
-        lines += ["", f"**Estimated memory:** {format_bytes(self.total_memory)}", "", "## Steps", ""]
+            lines.append(tr("mission.md_vector_store", "- **Vector store:** SQLite + sqlite-vec (local)"))
+        lines += ["", tr("mission.md_estimated_memory", "**Estimated memory:** {memory}",
+                         memory=format_bytes(self.total_memory)), "", "## " + tr("mission.md_steps", "Steps"), ""]
         lines += [f"{i}. {s.title} — {s.detail}" for i, s in enumerate(self.steps, 1)]
         if self.warnings:
-            lines += ["", "## Warnings", ""] + [f"- {w}" for w in self.warnings]
+            lines += ["", "## " + tr("mission.md_warnings", "Warnings"), ""] + [f"- {w}" for w in self.warnings]
         return "\n".join(lines) + "\n"
 
 
@@ -297,15 +335,20 @@ class Planner:
         for component in components:
             rec = component.candidate.assessment.recommended if component.candidate else None
             if component.candidate is None:
-                warnings.append(f"No {component.title.lower()} fits this hardware. {component.note}".strip())
+                warnings.append(tr("mission.warning_component_does_not_fit",
+                                   "No {component} fits this hardware. {note}",
+                                   component=component.title.lower(), note=component.note).strip())
             elif rec and rec.memory_bytes:
                 total += rec.memory_bytes
         if total and total > hardware.usable_bytes:
-            warnings.append(f"All components together need ~{format_bytes(total)}, more than the "
-                            f"{format_bytes(hardware.usable_bytes)} usable; Noelle will swap them in and out.")
+            warnings.append(tr("mission.warning_total_memory",
+                               "All components together need ~{total}, more than the {usable} usable; Noelle will "
+                               "swap them in and out.", total=format_bytes(total),
+                               usable=format_bytes(hardware.usable_bytes)))
         if note:
-            warnings.append(f"Planned for the hardware you described ({note}), not this machine. Downloads and "
-                            "tests still run here.")
+            warnings.append(tr("mission.warning_described_hardware",
+                               "Planned for the hardware you described ({note}), not this machine. Downloads and "
+                               "tests still run here.", note=note))
         dataset = EVAL_FOR_TASK.get(goal.task)
         if goal.task in ("chat", "rag") and "id" in goal.languages:
             dataset = "indonesian-qa"
@@ -325,7 +368,8 @@ class Planner:
             queries.insert(0, {"pipeline_tag": "text-generation", "search": "Coder", "sort": "downloads", "limit": 40})
         pool = self._gather(queries, tasks.TEXT)
         candidates = [c for c in (self._score(s, goal, hw, "llm") for s in pool if _instruction_tuned(s)) if c]
-        return self._component("llm", candidates, "Try a smaller model or a machine with more memory.")
+        return self._component("llm", candidates, tr("mission.note_try_smaller",
+                                                     "Try a smaller model or a machine with more memory."))
 
     def _pick_embedding(self, goal: Goal, hw: HardwareProfile) -> Component:
         multilingual = any(lang not in ("en",) for lang in goal.languages)
@@ -339,7 +383,8 @@ class Planner:
             pool = self._gather([{"pipeline_tag": "sentence-similarity", "sort": "downloads", "limit": 20}],
                                 tasks.EMBEDDING)
         candidates = [c for c in (self._score(s, goal, hw, "embedding", order=i) for i, s in enumerate(pool)) if c]
-        return self._component("embedding", candidates, "Set an embedding model in Settings › Grounding.")
+        return self._component("embedding", candidates, tr("mission.note_set_embedding",
+                                                           "Set an embedding model in Settings › Grounding."))
 
     def _pick_role(self, role: str, goal: Goal, hw: HardwareProfile) -> Component:
         query: dict[str, Any] = {"pipeline_tag": ROLE_PIPELINES[role], "sort": "downloads", "limit": 40}
@@ -348,7 +393,8 @@ class Planner:
         family = tasks.task_family(ROLE_PIPELINES[role])
         pool = self._gather([query], family)
         candidates = [c for c in (self._score(s, goal, hw, role) for s in pool) if c]
-        return self._component(role, candidates, "No supported model fits this hardware.")
+        return self._component(role, candidates, tr("mission.note_no_supported_model",
+                                                    "No supported model fits this hardware."))
 
     def _gather(self, queries: list[dict[str, Any]], family: str | None) -> list[Any]:
         seen: dict[str, Any] = {}
@@ -400,27 +446,29 @@ class Planner:
         if wanted:
             if any(code in cap.languages for code in wanted):
                 lang = 1.0
-                reasons.append(f"Model card lists {', '.join(c for c in wanted if c in cap.languages)}")
+                reasons.append(tr("mission.reason_card_lists", "Model card lists {languages}",
+                                  languages=', '.join(c for c in wanted if c in cap.languages)))
             elif any(family in name for family in MULTILINGUAL_FAMILIES):
                 lang = 0.6
-                reasons.append("Multilingual model family")
+                reasons.append(tr("mission.reason_multilingual_family", "Multilingual model family"))
         task = 0.0
         coder = "coder" in name or "code" in name
         if goal.task == "code":
             task = 1.0 if coder else 0.0
             if coder:
-                reasons.append("Trained for code")
+                reasons.append(tr("mission.reason_trained_for_code", "Trained for code"))
         elif coder and role == "llm":
             task = -0.5
         bonus = 0.0
         downloaded = cap.model_id in self.local
         if downloaded:
             bonus += 0.15
-            reasons.append("Already downloaded")
+            reasons.append(tr("mission.reason_already_downloaded", "Already downloaded"))
         bonus += {advisor.READY: 0.1, advisor.BUILD: 0.0, advisor.INSTALL: -0.2}.get(rec.status, 0.0)
         if goal.commercial and not _permissive(cap.license):
             bonus -= 0.5
-            reasons.append(f"Licence '{cap.license or 'unknown'}' may restrict commercial use")
+            reasons.append(tr("mission.reason_licence_restricts", "Licence '{license}' may restrict commercial use",
+                              license=cap.license or tr("mission.unknown_licence", "unknown")))
         if cap.gated:
             bonus -= 0.05
         if role == "embedding":
@@ -429,14 +477,18 @@ class Planner:
             bonus += 0.2
         if cap.remote_code.required:
             bonus -= 0.15
-            reasons.append("Needs the repository's own Python code to load")
+            reasons.append(tr("mission.reason_needs_remote_code", "Needs the repository's own Python code to load"))
         if role == "llm" and params and params < 1_000_000_000:
             bonus -= 0.25  # sub-1B chat models rarely make useful assistants
         rank = 0.35 * fit + 0.25 * size + 0.15 * popularity + 0.15 * lang + 0.10 * task + bonus
         if params:
-            reasons.insert(0, f"{format_params(params)} parameters, score {assessment.score}/100 on this hardware")
-        reasons.append(f"Runs as {rec.label} with {rec.runtime} (~{format_bytes(rec.memory_bytes)})"
-                       if rec.memory_bytes else f"Runs as {rec.label} with {rec.runtime}")
+            reasons.insert(0, tr("mission.reason_params_score",
+                                 "{params} parameters, score {score}/100 on this hardware",
+                                 params=format_params(params), score=assessment.score))
+        reasons.append(tr("mission.reason_runs_as_memory", "Runs as {label} with {runtime} (~{memory})",
+                          label=rec.label, runtime=rec.runtime, memory=format_bytes(rec.memory_bytes))
+                       if rec.memory_bytes else tr("mission.reason_runs_as", "Runs as {label} with {runtime}",
+                                                   label=rec.label, runtime=rec.runtime))
         return Candidate(summary, assessment, rank, reasons, downloaded)
 
     @staticmethod
@@ -457,31 +509,47 @@ def build_steps(goal: Goal, components: list[Component], dataset: str | None) ->
             size = c.assessment.capability.weight_bytes
             rec = c.assessment.recommended
             gguf = f" ({rec.gguf_file})" if rec is not None and rec.gguf_file else ""
-            steps.append(Step("download", f"Download {c.model_id}{gguf}",
-                              f"{component.title}; about {format_bytes(size)}" if size else component.title,
-                              approval=f"Download {c.model_id}{gguf}"
-                                       + (f" (about {format_bytes(size)})" if size else "") + "?",
-                              role=component.role))
+            if size:
+                detail = tr("mission.step_download_detail", "{component}; about {size}", component=component.title,
+                            size=format_bytes(size))
+                approval = tr("mission.step_download_approval_size", "Download {model}{gguf} (about {size})?",
+                              model=c.model_id, gguf=gguf, size=format_bytes(size))
+            else:
+                detail = component.title
+                approval = tr("mission.step_download_approval", "Download {model}{gguf}?", model=c.model_id, gguf=gguf)
+            steps.append(Step("download", tr("mission.step_download_title", "Download {model}{gguf}",
+                                             model=c.model_id, gguf=gguf),
+                              detail, approval=approval, role=component.role))
         rec = c.assessment.recommended
         if rec is not None and rec.status == advisor.BUILD and not rec.local_variant:
-            steps.append(Step("build", f"Build {rec.label}",
-                              f"One-time local conversion of {c.model_id} (needs ~{format_bytes(rec.weight_bytes)} "
-                              "of disk).", approval=f"Convert {c.model_id} to {rec.label}? This takes a few "
-                                                    "minutes and runs locally.", role=component.role))
+            steps.append(Step("build", tr("mission.step_build_title", "Build {label}", label=rec.label),
+                              tr("mission.step_build_detail",
+                                 "One-time local conversion of {model} (needs ~{size} of disk).", model=c.model_id,
+                                 size=format_bytes(rec.weight_bytes)),
+                              approval=tr("mission.step_build_approval",
+                                          "Convert {model} to {label}? This takes a few minutes and runs locally.",
+                                          model=c.model_id, label=rec.label), role=component.role))
         elif rec is not None and rec.status == advisor.INSTALL:
-            steps.append(Step("install", f"Install {rec.runtime}", rec.reason or "", role=component.role,
-                              status="manual"))
+            steps.append(Step("install", tr("mission.step_install_title", "Install {runtime}", runtime=rec.runtime),
+                              rec.reason or "", role=component.role, status="manual"))
     if goal.task == "rag":
-        steps.append(Step("knowledge", "Create a knowledge base", "Pick the documents to index (PDF, DOCX, "
-                          "Markdown, text). They stay on this machine.", role="embedding"))
+        steps.append(Step("knowledge", tr("mission.step_knowledge_title", "Create a knowledge base"),
+                          tr("mission.step_knowledge_detail",
+                             "Pick the documents to index (PDF, DOCX, Markdown, text). They stay on this machine."),
+                          role="embedding"))
     if dataset and any(c.role == "llm" and c.candidate for c in components):
-        steps.append(Step("test", f"Test on '{dataset}'", "Runs the built-in dataset and saves the result in "
-                          "the Evaluation Lab.", role="llm"))
+        steps.append(Step("test", tr("mission.step_test_title", "Test on '{dataset}'", dataset=dataset),
+                          tr("mission.step_test_detail",
+                             "Runs the built-in dataset and saves the result in the Evaluation Lab."), role="llm"))
     alias = {"code": "noelle-code", "rag": "noelle-chat", "translation": "noelle-chat"}.get(goal.task, "noelle-chat")
     if any(c.role == "llm" and c.candidate for c in components):
-        steps.append(Step("serve", f"Serve as '{alias}'", "Adds an OpenAI-compatible alias on the local API "
-                          "server (loopback only).", approval=f"Point the '{alias}' API alias at this model and "
-                                                              "start the local API server?", role="llm"))
+        # The quotes stay outside the translation: older Mission page code reads the alias back from the title.
+        steps.append(Step("serve", tr("mission.step_serve_title", "Serve as {alias}", alias=f"'{alias}'"),
+                          tr("mission.step_serve_detail",
+                             "Adds an OpenAI-compatible alias on the local API server (loopback only)."),
+                          approval=tr("mission.step_serve_approval",
+                                      "Point the '{alias}' API alias at this model and start the local API server?",
+                                      alias=alias), role="llm", alias=alias))
     return steps
 
 

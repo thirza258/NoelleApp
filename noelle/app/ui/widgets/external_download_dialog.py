@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.services import external_models
 from noelle.app.services.task_runner import runner
@@ -69,7 +70,7 @@ class ExternalDownloadDialog(QDialog):
                  repo_id: str | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle("Download for Ollama or LM Studio")
+        self.setWindowTitle(tr("external_download.download_for_ollama_or_lm", "Download for Ollama or LM Studio"))
         self.setMinimumSize(720, 560)
         self._summary: Any = None
         self._choices: list[dict[str, Any]] = []
@@ -78,17 +79,17 @@ class ExternalDownloadDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 16)
         root.setSpacing(10)
-        root.addWidget(label("Download for Ollama or LM Studio", "h2"))
-        root.addWidget(label("The model is saved in that app's own model folder, so both the app and Noelle can use "
-                             "it. The app does not need to be running. Progress appears in Storage.", "muted",
+        root.addWidget(label(tr("external_download.download_for_ollama_or_lm", "Download for Ollama or LM Studio"), "h2"))
+        root.addWidget(label(tr("external_download.the_model_is_saved_in", "The model is saved in that app's own model folder, so both the app and Noelle can use "
+                             "it. The app does not need to be running. Progress appears in Storage."), "muted",
                              wrap=True))
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_ollama(), "Ollama")
-        self.tabs.addTab(self._build_lmstudio(), "LM Studio")
+        self.tabs.addTab(self._build_ollama(), tr("external_download.ollama", "Ollama"))
+        self.tabs.addTab(self._build_lmstudio(), tr("external_download.lm_studio", "LM Studio"))
         root.addWidget(self.tabs, 1)
         footer = QHBoxLayout()
         footer.addStretch(1)
-        close = button("Close", None, "ghost")
+        close = button(tr("external_download.close", "Close"), None, "ghost")
         close.clicked.connect(self.reject)
         footer.addWidget(close)
         root.addLayout(footer)
@@ -108,21 +109,21 @@ class ExternalDownloadDialog(QDialog):
         layout.setContentsMargins(4, 12, 4, 4)
         layout.setSpacing(10)
         folder = self.ctx.downloads.ollama_dir()
-        layout.addWidget(label(f"Saved to Ollama's model folder: {folder}", "faint", wrap=True, selectable=True))
+        layout.addWidget(label(tr("external_download.saved_to_ollama_s_model", "Saved to Ollama's model folder: {folder}", folder=folder), "faint", wrap=True, selectable=True))
         row = QHBoxLayout()
         self.ollama_name = QLineEdit()
-        self.ollama_name.setPlaceholderText("llama3.2:3b   or   hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M")
+        self.ollama_name.setPlaceholderText(tr("external_download.llama3_2_3b_or_hf", "llama3.2:3b   or   hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M"))
         self.ollama_name.textChanged.connect(self._ollama_changed)
         self.ollama_name.returnPressed.connect(self._ollama_check)
         row.addWidget(self.ollama_name, 1)
-        self.ollama_check_btn = button("Check", "search", "ghost", tooltip="Look up the model's size and format")
+        self.ollama_check_btn = button(tr("external_download.check", "Check"), "search", "ghost", tooltip=tr("external_download.look_up_the_model_s", "Look up the model's size and format"))
         self.ollama_check_btn.clicked.connect(self._ollama_check)
         row.addWidget(self.ollama_check_btn)
-        self.ollama_download_btn = button("Download", "download", "primary")
+        self.ollama_download_btn = button(tr("external_download.download", "Download"), "download", "primary")
         self.ollama_download_btn.clicked.connect(self._ollama_download)
         row.addWidget(self.ollama_download_btn)
         layout.addLayout(row)
-        layout.addWidget(label("Popular models", "eyebrow"))
+        layout.addWidget(label(tr("external_download.popular_models", "Popular models"), "eyebrow"))
         chips = QWidget()
         flow = FlowLayout(chips)
         for name in OLLAMA_SUGGESTIONS:
@@ -133,9 +134,9 @@ class ExternalDownloadDialog(QDialog):
         self.ollama_status = label("", "muted", wrap=True, selectable=True)
         layout.addWidget(self.ollama_status)
         layout.addStretch(1)
-        layout.addWidget(label("Names work as in 'ollama pull': name:tag, user/name:tag, or hf.co/<user>/<repo>:<quant> "
+        layout.addWidget(label(tr("external_download.names_work_as_in_ollama", "Names work as in 'ollama pull': name:tag, user/name:tag, or hf.co/<user>/<repo>:<quant> "
                                "for a GGUF repository on Hugging Face. The model appears in 'ollama list' the next "
-                               "time Ollama starts.", "faint", wrap=True))
+                               "time Ollama starts."), "faint", wrap=True))
         self._ollama_changed("")
         return page
 
@@ -173,7 +174,7 @@ class ExternalDownloadDialog(QDialog):
         from noelle.runtime import ollama_pull
 
         root = self.ctx.downloads.ollama_dir()
-        self.ollama_status.setText(f"Looking up {ref.display}…")
+        self.ollama_status.setText(tr("external_download.looking_up_display", "Looking up {display}…", display=ref.display))
         self.ollama_check_btn.setEnabled(False)
 
         def done(info: dict[str, Any]) -> None:
@@ -204,8 +205,8 @@ class ExternalDownloadDialog(QDialog):
         except ValueError as exc:
             self.ollama_status.setText(str(exc))
             return
-        self.ctx.toast(f"Downloading {job.display_name}. Progress is in Storage.", "info")
-        self.ollama_status.setText(f"Queued {job.display_name}. You can close this window; the download continues.")
+        self.ctx.toast(tr("external_download.downloading_display_name_progress_is", "Downloading {display_name}. Progress is in Storage.", display_name=job.display_name), "info")
+        self.ollama_status.setText(tr("external_download.queued_display_name_you_can", "Queued {display_name}. You can close this window; the download continues.", display_name=job.display_name))
 
     # --------------------------------------------------------------- LM Studio
     def _build_lmstudio(self) -> QWidget:
@@ -214,14 +215,14 @@ class ExternalDownloadDialog(QDialog):
         layout.setContentsMargins(4, 12, 4, 4)
         layout.setSpacing(10)
         folder = self.ctx.downloads.lmstudio_dir()
-        layout.addWidget(label(f"Saved to LM Studio's model folder: {folder}/<publisher>/<repository>", "faint",
+        layout.addWidget(label(tr("external_download.saved_to_lm_studio_s", "Saved to LM Studio's model folder: {folder}/<publisher>/<repository>", folder=folder), "faint",
                                wrap=True, selectable=True))
         row = QHBoxLayout()
         self.lm_search = QLineEdit()
-        self.lm_search.setPlaceholderText("Search GGUF models on Hugging Face, or paste a repository id")
+        self.lm_search.setPlaceholderText(tr("external_download.search_gguf_models_on_hugging", "Search GGUF models on Hugging Face, or paste a repository id"))
         self.lm_search.returnPressed.connect(self._search)
         row.addWidget(self.lm_search, 1)
-        search = button("Search", "search", "ghost")
+        search = button(tr("external_download.search", "Search"), "search", "ghost")
         search.clicked.connect(self._search)
         row.addWidget(search)
         layout.addLayout(row)
@@ -235,20 +236,20 @@ class ExternalDownloadDialog(QDialog):
         self.lm_repo_title = label("", "h3", selectable=True)
         right.addWidget(self.lm_repo_title)
         self.lm_files = QTreeWidget()
-        self.lm_files.setHeaderLabels(["Quantization", "Size", "File"])
+        self.lm_files.setHeaderLabels([tr("external_download.quantization", "Quantization"), tr("external_download.size", "Size"), tr("external_download.file", "File")])
         self.lm_files.setRootIsDecorated(False)
         self.lm_files.setColumnWidth(0, 110)
         self.lm_files.setColumnWidth(1, 80)
         self.lm_files.currentItemChanged.connect(lambda *_: self._lm_update())
         right.addWidget(self.lm_files, 1)
-        self.lm_projector = QCheckBox("Include the vision projector")
+        self.lm_projector = QCheckBox(tr("external_download.include_the_vision_projector", "Include the vision projector"))
         self.lm_projector.setChecked(True)
         self.lm_projector.hide()
         right.addWidget(self.lm_projector)
         actions = QHBoxLayout()
         self.lm_status = label("", "muted", wrap=True)
         actions.addWidget(self.lm_status, 1)
-        self.lm_download_btn = button("Download", "download", "primary")
+        self.lm_download_btn = button(tr("external_download.download", "Download"), "download", "primary")
         self.lm_download_btn.clicked.connect(self._lm_download)
         self.lm_download_btn.setEnabled(False)
         actions.addWidget(self.lm_download_btn, 0, Qt.AlignmentFlag.AlignTop)
@@ -269,7 +270,7 @@ class ExternalDownloadDialog(QDialog):
             self._load_repo(query)
             return
         author = None if query else LMSTUDIO_DEFAULT_AUTHOR
-        self.lm_status.setText("Searching…")
+        self.lm_status.setText(tr("external_download.searching", "Searching…"))
 
         def done(ids: list[str]) -> None:
             if not widget_alive(self):
@@ -279,7 +280,7 @@ class ExternalDownloadDialog(QDialog):
                 item = QListWidgetItem(repo)
                 item.setData(ROLE_FILE, repo)
                 self.lm_repos.addItem(item)
-            self.lm_status.setText("" if ids else "No GGUF repositories found.")
+            self.lm_status.setText("" if ids else tr("external_download.no_gguf_repositories_found", "No GGUF repositories found."))
 
         runner().submit(lambda: HFClient().search_gguf(query or None, author=author), on_result=done,
                         on_error=lambda message: widget_alive(self) and self.lm_status.setText(message),
@@ -298,7 +299,7 @@ class ExternalDownloadDialog(QDialog):
         self.lm_projector.hide()
         self.lm_download_btn.setEnabled(False)
         self.lm_repo_title.setText(repo_id)
-        self.lm_status.setText("Loading files…")
+        self.lm_status.setText(tr("external_download.loading_files", "Loading files…"))
 
         def done(summary: Any) -> None:
             if not widget_alive(self) or self.lm_repo_title.text() != repo_id:
@@ -318,20 +319,22 @@ class ExternalDownloadDialog(QDialog):
         folder = self.ctx.downloads.lmstudio_dir() / summary.id
         for choice in self._choices:
             have = (folder / choice["file"]).is_file()
+            shown = (tr("external_download_dialog.file_already_in_lm_studio", "{file}   (already in LM Studio)",
+                        file=choice["file"]) if have else choice["file"])
             item = QTreeWidgetItem([choice["quant"] or "—", format_bytes(choice["size"]) if choice["size"] else "?",
-                                    choice["file"] + ("   (already in LM Studio)" if have else "")])
+                                    shown])
             item.setData(0, ROLE_FILE, choice["file"])
             self.lm_files.addTopLevelItem(item)
         projector = projector_file(siblings)
-        self.lm_projector.setText(f"Include the vision projector ({projector})" if projector else "")
+        self.lm_projector.setText(tr("external_download.include_the_vision_projector_projector", "Include the vision projector ({projector})", projector=projector) if projector else "")
         self.lm_projector.setVisible(projector is not None)
         default = next((i for i, c in enumerate(self._choices) if c["quant"].upper() == "Q4_K_M"), 0)
         if self._choices:
             self.lm_files.setCurrentItem(self.lm_files.topLevelItem(default))
         gated = getattr(summary, "gated", False)
-        self.lm_status.setText("This repository has no GGUF files." if not self._choices else
-                               "This model is gated: accept its license on huggingface.co and add your token in "
-                               "Settings first." if gated else "")
+        self.lm_status.setText(tr("external_download.this_repository_has_no_gguf", "This repository has no GGUF files.") if not self._choices else
+                               tr("external_download.this_model_is_gated_accept", "This model is gated: accept its license on huggingface.co and add your token in "
+                               "Settings first.") if gated else "")
         self._lm_update()
 
     def _selected_choice(self) -> dict[str, Any] | None:
@@ -357,17 +360,26 @@ class ExternalDownloadDialog(QDialog):
         except ValueError as exc:
             self.lm_status.setText(str(exc))
             return
-        self.ctx.toast(f"Downloading {job.display_name}. Progress is in Storage.", "info")
-        self.lm_status.setText("Queued. You can close this window; the download continues.")
+        self.ctx.toast(tr("external_download.downloading_display_name_progress_is", "Downloading {display_name}. Progress is in Storage.", display_name=job.display_name), "info")
+        self.lm_status.setText(tr("external_download.queued_you_can_close_this", "Queued. You can close this window; the download continues."))
 
 
 def _describe_ollama(info: dict[str, Any]) -> str:
     details = [str(v) for v in (info.get("quantization"), info.get("family"), info.get("parameters")) if v]
-    head = f"{info.get('reference')}: " + (" · ".join(details) if details else "model")
+    reference = info.get("reference")
+    described = " · ".join(details) if details else tr("external_download_dialog.model", "model")
     if not info.get("gguf"):
-        return head + ". This entry has no GGUF model layer, so Noelle cannot run it (Ollama may still)."
+        return tr("external_download_dialog.ollama_no_gguf_layer",
+                  "{reference}: {details}. This entry has no GGUF model layer, so Noelle cannot run it "
+                  "(Ollama may still).", reference=reference, details=described)
     if info.get("installed"):
-        return head + f". Already in Ollama ({format_bytes(info.get('total_bytes'))})."
+        return tr("external_download_dialog.ollama_already_installed", "{reference}: {details}. Already in Ollama ({size}).",
+                  reference=reference, details=described, size=format_bytes(info.get("total_bytes")))
     total, needed = info.get("total_bytes") or 0, info.get("download_bytes") or 0
-    shared = f", {format_bytes(total - needed)} already on disk" if total > needed else ""
-    return head + f". {format_bytes(needed)} to download{shared}."
+    if total > needed:
+        return tr("external_download_dialog.ollama_to_download_shared",
+                  "{reference}: {details}. {needed} to download, {shared} already on disk.",
+                  reference=reference, details=described, needed=format_bytes(needed),
+                  shared=format_bytes(total - needed))
+    return tr("external_download_dialog.ollama_to_download", "{reference}: {details}. {needed} to download.",
+              reference=reference, details=described, needed=format_bytes(needed))

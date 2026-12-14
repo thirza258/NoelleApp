@@ -48,7 +48,7 @@
   <script src="../agent.js" defer></script>
   <script src="../main.js" defer></script>
 </head>
-<body>
+<body data-page="landing">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
@@ -83,7 +83,7 @@
       <nav class="nav-links" aria-label="Utama" data-i18n-attr="aria-label:nav.main">
         <a href="#features" data-i18n="nav.features">Fitur</a>
         <a href="#how" data-i18n="nav.how">Cara kerja</a>
-        <a href="../docs/" data-i18n="nav.docs">Dokumentasi</a>
+        <a href="docs/" data-i18n="nav.docs">Dokumentasi</a>
         <a href="#developers" data-i18n="nav.developers">Pengembang</a>
         <a href="#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
@@ -92,7 +92,7 @@
           <span class="visually-hidden" data-i18n="nav.language">Bahasa</span>
           <select data-language-switch aria-label="Bahasa" data-i18n-attr="aria-label:nav.language">
             <option value="en">English</option>
-            <option value="id">Bahasa Indonesia</option>
+            <option value="id" selected>Bahasa Indonesia</option>
             <option value="ja">日本語</option>
             <option value="es">Español</option>
             <option value="ru">Русский</option>
@@ -138,7 +138,7 @@
       </div>
       <ul class="stack container" aria-label="Berfungsi dengan" data-i18n-attr="aria-label:hero.stack">
         <li>Hugging Face Hub</li><li>Transformers</li><li>MLX</li><li>llama.cpp</li><li>Diffusers</li>
-        <li>Sentence Transformers</li><li>OpenAI-compatible API</li><li>Model Context Protocol</li>
+        <li>Sentence Transformers</li><li data-i18n="hero.stackApi">API kompatibel OpenAI</li><li>Model Context Protocol</li>
       </ul>
     </section>
 
@@ -313,7 +313,7 @@
           <p class="eyebrow" data-i18n="privacy.eyebrow">Privat sejak dirancang</p>
           <h2 data-i18n="privacy.title">Data Anda tetap di komputer Anda.</h2>
           <p class="lead" data-i18n="privacy.lead">Noelle terhubung ke internet hanya untuk menjelajah dan mengunduh model. Semua yang Anda ketik, setiap dokumen yang Anda indeks, dan setiap jawaban diproses secara lokal.</p>
-          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="../docs/privacy/" data-i18n="privacy.link">Baca Kebijakan Privasi &amp; Jaminan Keamanan lengkap →</a></p>
+          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="docs/privacy/" data-i18n="privacy.link">Baca Kebijakan Privasi &amp; Jaminan Keamanan lengkap →</a></p>
         </div>
         <ul class="checks big">
           <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check1">Model berjalan di proses terpisah yang bekerja offline dan tidak pernah melihat token Hugging Face Anda</span></li>
@@ -372,7 +372,7 @@ claude mcp add noelle -- noelle mcp
           <li><code>/v1/audio/transcriptions</code></li><li><code>/v1/images/generations</code></li>
           <li><code>/v1/models</code></li><li><code>/v1/knowledge</code></li>
         </ul>
-        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">Referensi lengkap: <a href="../docs/api/">API Lokal</a> · <a href="../docs/mcp/">Server MCP</a> · <a href="../docs/cli/">Command line</a> · <a href="../docs/evaluation/">Laboratorium Evaluasi</a></p>
+        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">Referensi lengkap: <a href="docs/api/">API Lokal</a> · <a href="docs/mcp/">Server MCP</a> · <a href="docs/cli/">Baris perintah</a> · <a href="docs/evaluation/">Laboratorium Evaluasi</a></p>
       </div>
     </section>
 
@@ -414,7 +414,7 @@ claude mcp add noelle -- noelle mcp
     <section id="faq" class="section section-alt">
       <div class="container faq">
         <h2 data-i18n="faq.title">Pertanyaan</h2>
-        <p class="lead" data-i18n-html="faq.leadHtml">Jawaban lainnya ada di <a href="../docs/">dokumentasi</a> dan <a href="../docs/troubleshooting/">panduan pemecahan masalah</a>.</p>
+        <p class="lead" data-i18n-html="faq.leadHtml">Jawaban lainnya ada di <a href="docs/">dokumentasi</a> dan <a href="docs/troubleshooting/">panduan pemecahan masalah</a>.</p>
         <details>
           <summary data-i18n="faq.q1">Apakah Noelle benar-benar gratis?</summary>
           <p data-i18n="faq.a1">Ya. Noelle adalah sumber terbuka di bawah lisensi MIT. Model yang Anda unduh tetap memiliki lisensinya masing-masing, yang ditampilkan Noelle di setiap halaman model.</p>
@@ -452,14 +452,14 @@ claude mcp add noelle -- noelle mcp
           <p data-i18n="footer.about">Laboratorium model AI lokal Anda — temukan, jalankan, evaluasi, dan sajikan model terbuka di komputer Anda sendiri.</p>
         </div>
         <div><h4 data-i18n="footer.product">Produk</h4><ul><li><a href="./#features" data-i18n="footer.features">Fitur</a></li><li><a href="./#how" data-i18n="footer.how">Cara kerja</a></li><li><a href="./#privacy" data-i18n="footer.privacy">Privasi</a></li><li><a href="./#developers" data-i18n="footer.developers">Pengembang</a></li><li><a href="./#download" data-i18n="footer.download">Unduh</a></li><li><a href="./#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
-        <div><h4 data-i18n="footer.docs">Dokumentasi</h4><ul><li><a href="../docs/" data-i18n="footer.docsOverview">Ringkasan</a></li><li><a href="../docs/install/" data-i18n="footer.install">Pasang</a></li><li><a href="../docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a></li><li><a href="../docs/mission/" data-i18n="footer.mission">Mode Mission</a></li><li><a href="../docs/models/" data-i18n="footer.models">Model &amp; build</a></li><li><a href="../docs/evaluation/" data-i18n="footer.evaluation">Laboratorium Evaluasi</a></li><li><a href="../docs/knowledge/" data-i18n="footer.knowledge">Pengetahuan</a></li><li><a href="../docs/storage/" data-i18n="footer.storage">Penyimpanan</a></li></ul></div>
-        <div><h4 data-i18n="footer.dev">Pengembang &amp; referensi</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">API Lokal</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">Server MCP</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">Command line</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">Privasi &amp; keamanan</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">Pemecahan masalah</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Dokumentasi</h4><ul><li><a href="docs/" data-i18n="footer.docsOverview">Ringkasan</a></li><li><a href="docs/install/" data-i18n="footer.install">Pasang</a></li><li><a href="docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a></li><li><a href="docs/mission/" data-i18n="footer.mission">Mode Mission</a></li><li><a href="docs/models/" data-i18n="footer.models">Model &amp; build</a></li><li><a href="docs/evaluation/" data-i18n="footer.evaluation">Laboratorium Evaluasi</a></li><li><a href="docs/knowledge/" data-i18n="footer.knowledge">Pengetahuan</a></li><li><a href="docs/storage/" data-i18n="footer.storage">Penyimpanan</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Pengembang &amp; referensi</h4><ul><li><a href="docs/api/" data-i18n="footer.api">API Lokal</a></li><li><a href="docs/mcp/" data-i18n="footer.mcp">Server MCP</a></li><li><a href="docs/cli/" data-i18n="footer.cli">Baris perintah</a></li><li><a href="docs/privacy/" data-i18n="footer.privacySecurity">Privasi &amp; keamanan</a></li><li><a href="docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a></li><li><a href="docs/troubleshooting/" data-i18n="footer.troubleshooting">Pemecahan masalah</a></li><li><a href="docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a></li></ul></div>
       </div>
       <div class="footer-bottom">
         <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Lisensi MIT</span></span>
-        <span><a href="../docs/privacy/" data-i18n="footer.privacyPolicy">Kebijakan Privasi</a> ·
-          <a href="../docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a> ·
-          <a href="../docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a> ·
+        <span><a href="docs/privacy/" data-i18n="footer.privacyPolicy">Kebijakan Privasi</a> ·
+          <a href="docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a> ·
+          <a href="docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a> ·
           <a href="../llms.txt">llms.txt</a> ·
           <a href="../auth.md">auth.md</a> ·
           <a href="./#download" data-link="source" data-i18n="footer.source">Kode sumber</a> ·

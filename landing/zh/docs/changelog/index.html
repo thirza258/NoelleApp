@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>更新日志 — Noelle 文档</title>
+  <meta name="description" content="Noelle 每个版本的完整发布历史、新功能和改进。">
+  <link rel="canonical" href="https://noelle.nevatal.id/zh/docs/changelog/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/changelog/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/changelog/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/changelog/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/changelog/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/changelog/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/changelog/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/changelog/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="更新日志 — Noelle 文档">
+  <meta property="og:description" content="Noelle 每个版本的完整发布历史、新功能和改进。">
+  <meta property="og:url" content="https://noelle.nevatal.id/zh/docs/changelog/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../zh/" aria-label="Noelle 首页" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../zh/#features" data-i18n="nav.features">功能</a>
+        <a href="../../../zh/docs/" aria-current="page" data-i18n="nav.docs">文档</a>
+        <a href="../../../zh/docs/quickstart/" data-i18n="footer.quickstart">快速开始</a>
+        <a href="../../../zh/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../zh/#faq" data-i18n="nav.faq">常见问题</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">语言</span><select data-language-switch aria-label="语言" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh" selected>简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="菜单" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="切换浅色和深色" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../zh/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">下载</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="文档"><h4 data-i18n="docs.section.getStarted">快速上手</h4><ul><li><a href="../../../zh/docs/">概览</a></li><li><a href="../../../zh/docs/install/">安装</a></li><li><a href="../../../zh/docs/quickstart/">快速开始</a></li></ul><h4 data-i18n="docs.section.using">使用 Noelle</h4><ul><li><a href="../../../zh/docs/mission/">Mission 模式</a></li><li><a href="../../../zh/docs/models/">模型与构建</a></li><li><a href="../../../zh/docs/evaluation/">评估实验室</a></li><li><a href="../../../zh/docs/knowledge/">知识库</a></li><li><a href="../../../zh/docs/storage/">存储</a></li></ul><h4 data-i18n="docs.section.developers">开发者</h4><ul><li><a href="../../../zh/docs/api/">本地 API</a></li><li><a href="../../../zh/docs/mcp/">MCP 服务器</a></li><li><a href="../../../zh/docs/cli/">命令行</a></li></ul><h4 data-i18n="docs.section.reference">参考</h4><ul><li><a href="../../../zh/docs/privacy/">隐私与安全</a></li><li><a href="../../../zh/docs/terms/">服务条款</a></li><li><a href="../../../zh/docs/troubleshooting/">故障排除</a></li><li><a href="../../../zh/docs/changelog/" aria-current="page">更新日志</a></li></ul></aside>
+    <article class="prose">
+      <h1>更新日志</h1>
+      <p class="page-lead">Noelle 每个版本的完整发布历史、新功能和改进。</p>
+<p>Noelle Desktop AI Studio、CLI、本地 API 及相关生态的所有重要变更都记录在此。版本号遵循<a href="https://semver.org/" rel="noopener">语义化版本</a>规范。</p>
+<hr />
+<h2 id="version-1-2-0-november-26-2026">版本 1.2.0——2026 年 11 月 26 日<a class="heading-anchor" href="#version-1-2-0-november-26-2026" aria-label="链接到此部分">#</a></h2>
+<p>1.2.0 版引入了运行时可运行性预检、受限模型访问流程、更具韧性的界面错误处理、自主代理工作流的基础，以及更多本地服务后端。</p>
+<h3 id="model-runnability-compatibility-preflight">模型可运行性与兼容性预检<a class="heading-anchor" href="#model-runnability-compatibility-preflight" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>共享的纯 Python 可运行性规则</strong>：用统一的评估引擎（<code>noelle/runtime/runnability.py</code>）取代了仅基于标签的启发式判断，该引擎同时在桌面界面和进程外的工作进程守护程序中执行。</li>
+<li><strong>工作进程能力通告</strong>：工作进程的 <code>HELLO</code> 握手现在会发布动态的 <code>RUNTIME_CAPS</code>，确保界面准确反映已安装的加速器和库。</li>
+<li><strong>Discover 页面的“可在 Noelle 中运行”筛选器</strong>：在 Discover 页面上新增即时开关，可隐藏无法在当前电脑上运行的模型。</li>
+<li><strong>可运行性结论徽章</strong>：每张模型卡片和详情页标题都会显示清晰明了的结论（<code>Runs natively</code>、<code>Needs 4-bit build</code>、<code>CPU fallback</code>、<code>Requires newer runtime</code> 或 <code>Unsupported architecture</code>）。</li>
+<li><strong>类型化的加载失败代码</strong>：加载失败时现在会报告清晰的代码（<code>UNSUPPORTED</code>、<code>NEEDS_NEWER_RUNTIME</code>、<code>GATED</code>），而不是原始的库堆栈跟踪，并且所有本地文件系统缓存路径都会经过清理和脱敏。</li>
+</ul>
+<h3 id="gated-model-access-download-flow">受限模型访问与下载流程<a class="heading-anchor" href="#gated-model-access-download-flow" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>预检身份验证</strong>：下载请求会在开始传输数 GB 的文件之前，通过 <code>HfApi.auth_check</code> 验证访问权限。</li>
+<li><strong>终止性的 GATED 状态</strong>：用专门的 <code>GATED</code> 状态取代了通用的重试循环，并提供即时的<strong>打开模型页面</strong>操作，方便你在 Hugging Face 上接受许可协议或申请仓库权限。</li>
+</ul>
+<h3 id="ui-diagnostics-error-resilience">界面诊断与错误恢复能力<a class="heading-anchor" href="#ui-diagnostics-error-resilience" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>共享的 <code>ErrorLine</code> 组件</strong>：模型错误显示在一个可选择、可复制且自动换行的容器中，并集成了<strong>打开日志</strong>按钮。</li>
+<li><strong>通知提示生命周期保护</strong>：绑定下载槽和状态计时器，防止在快速切换界面标签页时出现竞态条件和崩溃。</li>
+<li><strong>诊断包导出器</strong>：内置诊断服务（<code>noelle/app/services/diagnostics.py</code>），用于收集匿名化的运行时状态、设备遥测数据和日志摘录，以便排查问题。</li>
+</ul>
+<h3 id="autonomous-agent-runtime-foundation">自主代理运行时基础<a class="heading-anchor" href="#autonomous-agent-runtime-foundation" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>仓库分析器</strong>：新增 <code>noelle/runtime/agent/repository_analyzer.py</code>，用于自动代码检查、依赖发现和代理任务规划。</li>
+<li><strong>环境规划器</strong>：构建了 <code>noelle/runtime/agent/environment_planner.py</code>，提供自动化的环境验证和解析循环。</li>
+<li><strong>运行时适配器工厂</strong>：引入了模块化的适配器接口（<code>noelle/runtime/adapters/</code>），实现可扩展的代理执行。</li>
+</ul>
+<h3 id="v1-2-core-services-multi-model-routing">v1.2 核心服务与多模型路由<a class="heading-anchor" href="#v1-2-core-services-multi-model-routing" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>对话存储</strong>：基于 SQLite 的多轮对话持久化（<code>noelle/app/services/conversation_store.py</code>）。</li>
+<li><strong>后台更新检查器</strong>：为桌面应用和已下载的 Hub 模型提供保护隐私的更新通知（<code>noelle/app/services/update_checker.py</code>），严格限制为每 24 小时检查一次，并在启用仅本地模式时停用。</li>
+<li><strong>外部模型发现</strong>：扫描并登记来自 Ollama 和 LM Studio 的本地模型（<code>noelle/app/services/external_models.py</code>）。</li>
+<li><strong>提供商管理与成本账本</strong>：跟踪本地和远程后端的查询成本与 token 配额（<code>noelle/app/services/provider_manager.py</code>、<code>noelle/app/services/cost_ledger.py</code>）。</li>
+<li><strong>智能模型路由器</strong>：根据能力和成本，将传入的任务自动路由到最合适的可用模型（<code>noelle/app/services/model_router.py</code>）。</li>
+</ul>
+<h3 id="verification-tests">验证与测试<a class="heading-anchor" href="#verification-tests" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li>全面的测试夹具矩阵，覆盖所有受支持的检查点系列：ASR（CTranslate2、NeMo）、扩散模型（单文件、SD）、嵌入（Model2Vec、Sentence-Transformers）、文本（GGUF、ONNX、Transformers）、TTS（Kokoro、OmniVoice、Stable Audio 3）以及视觉/VLM。</li>
+<li>针对桌面界面生命周期稳定性的端到端和单元回归测试套件。</li>
+</ul>
+<hr />
+<h2 id="version-1-1-1-november-25-2026">版本 1.1.1——2026 年 11 月 25 日<a class="heading-anchor" href="#version-1-1-1-november-25-2026" aria-label="链接到此部分">#</a></h2>
+<p>1.1.1 版为 Windows 带来了 PyTorch CUDA 13.2 支持，并为低延迟节点提供高精度遥测。</p>
+<h3 id="performance-hardware-builds">性能与硬件构建<a class="heading-anchor" href="#performance-hardware-builds" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>Windows 版 CUDA 13.2</strong>：更新了 Windows 独立安装包，为 CPython 3.11–3.14 提供 PyTorch CUDA 13.2 wheel 包（<code>cu132</code>）。</li>
+<li><strong>优化的 Linux 体积</strong>：Linux 版本继续保持轻量的 CPU 优化发行版，使下载大小保持在 2 GB 以内。</li>
+<li><strong>Windows 高精度遥测</strong>：Windows 上的节点延迟测量从 <code>time.monotonic()</code>（约 15.6 ms 分辨率）改为 <code>time.perf_counter()</code>，实现微秒级的性能分析精度。</li>
+</ul>
+<hr />
+<h2 id="version-1-1-0-november-25-2026">版本 1.1.0——2026 年 11 月 25 日<a class="heading-anchor" href="#version-1-1-0-november-25-2026" aria-label="链接到此部分">#</a></h2>
+<p>1.1.0 版新增了混合云 + 本地 AI 工作流 Studio、全面的财务成本建模，以及对抗性模型评估实验室。</p>
+<h3 id="hybrid-cloud-local-ai-workflow-studio">混合云 + 本地 AI 工作流 Studio<a class="heading-anchor" href="#hybrid-cloud-local-ai-workflow-studio" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>可视化工作流画布</strong>：基于节点的图形化工作区（<code>noelle/workflow/</code>），用户可以组合 LLM、嵌入、语音转文字、语音合成、视觉和 RAG 节点，搭建多阶段流水线。</li>
+<li><strong>环路检测与图验证</strong>：严格的拓扑执行图，可即时检测环路。</li>
+<li><strong>零出站的仅本地模式强制执行</strong>：内置隐私关卡，保证敏感的本地流水线绝不会跨越外部网络边界传输数据或 token。</li>
+<li><strong>统一提供商引擎</strong>：在本地模型、OpenAI 和 OpenRouter 后端之间无缝切换或串联节点（<code>noelle/providers/</code>）。</li>
+<li><strong>实时遥测</strong>：按节点和端到端的延迟跟踪、显存分配分析，以及按提供商实时费率计算的 token 价格。</li>
+</ul>
+<h3 id="financial-decision-advisor-cost-accounting">财务决策顾问与成本核算<a class="heading-anchor" href="#financial-decision-advisor-cost-accounting" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>成本顾问</strong>：内置财务分析引擎（<code>noelle/services/cost_advisor.py</code>），通过比较本地硬件投资与云端 API 费率，计算盈亏平衡的查询量阈值、总拥有成本（TCO）以及资本支出回收期。</li>
+</ul>
+<h3 id="adversarial-evaluation-labs">对抗性评估实验室<a class="heading-anchor" href="#adversarial-evaluation-labs" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>对抗性测试生成器</strong>：为高难度评估领域构建了生成器（<code>noelle/evaluation/generators/</code>），包括印尼货币与技术术语的 TTS 合成、基于 Levenshtein 距离的 STT 词错误率 / 字符错误率（WER/CER）评分，以及稠密嵌入检索基准测试。</li>
+<li><strong>领域实验室</strong>：新增专门的音频 A/B 实验室（<code>audio_ab_lab.py</code>）和嵌入实验室（<code>embedding_lab.py</code>）。</li>
+</ul>
+<h3 id="cli-workflow-tools">CLI 工作流工具<a class="heading-anchor" href="#cli-workflow-tools" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li>新增用于无界面自动化的命令行接口：
+<ul>
+<li><code>noelle workflow run</code>：在 CI 或脚本中以无界面方式执行工作流流水线。</li>
+<li><code>noelle workflow test-gen</code>：合成可复现的对抗性测试数据集。</li>
+<li><code>noelle workflow advisor</code>：从命令行运行财务盈亏平衡分析。</li>
+</ul>
+</li>
+</ul>
+<h3 id="system-hardening">系统加固<a class="heading-anchor" href="#system-hardening" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>原子化设置持久化</strong>：实现了经过 fsync 的原子化配置写入，避免意外关机时配置损坏。</li>
+<li><strong>有界的 IPC 负载</strong>：保护 ZeroMQ IPC 通信，防止超大消息导致缓冲区溢出。</li>
+<li><strong>优雅终止子进程</strong>：干净地清理下载和解压子进程。</li>
+<li><strong>Qt 未处理异常日志</strong>：集中记录未捕获的 PySide6 异常。</li>
+</ul>
+<hr />
+<h2 id="version-1-0-1-november-23-24-2026">版本 1.0.1——2026 年 11 月 23–24 日<a class="heading-anchor" href="#version-1-0-1-november-23-24-2026" aria-label="链接到此部分">#</a></h2>
+<p>1.0.1 版上线了文档门户、官方分发渠道、安全加固以及代理发现元数据。</p>
+<h3 id="documentation-web-portal">文档与网站门户<a class="heading-anchor" href="#documentation-web-portal" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>官方文档</strong>：在 <code>noelle.nevatal.id</code> 上发布了 14 篇全面的指南，涵盖设置、量化、评估、RAG、API、MCP 和故障排除。</li>
+<li><strong>自动化站点生成器</strong>：自定义静态站点生成器（<code>landing/build.py</code>），支持自动生成站点地图、主题同步和导航编译。</li>
+<li><strong>SourceForge 分发</strong>：在 SourceForge 上配置了官方分发镜像，提供 Windows <code>.exe</code>、macOS <code>.pkg</code>/<code>.dmg</code> 和 Linux <code>.deb</code> 安装程序。</li>
+</ul>
+<h3 id="ai-agent-discovery-standards">AI 代理发现与标准<a class="heading-anchor" href="#ai-agent-discovery-standards" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>代理卡片与目录</strong>：新增符合 RFC 的发现元数据，包括 <code>.well-known/agent-card.json</code>、<code>ai-catalog.json</code>、<code>api-catalog</code> 以及 OAuth 授权服务器清单。</li>
+<li><strong>LLM 上下文概览</strong>：通过 <code>llms.txt</code> 新增机器可读的架构与使用规范。</li>
+<li><strong>WebMCP 集成</strong>：为基于浏览器的代理提供可通过 Web 访问的 MCP 工具定义。</li>
+</ul>
+<h3 id="security-platform-packaging">安全与平台打包<a class="heading-anchor" href="#security-platform-packaging" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>本地 API 安全加固</strong>：新增 <code>HostGuardMiddleware</code>，将 <code>Host</code> 请求头限制为回环地址（<code>127.0.0.1</code>、<code>localhost</code>、<code>[::1]</code>），从而阻止 DNS 重绑定攻击。要求严格使用 <code>application/json</code> 内容类型，以阻止跨站的简单 POST 请求。</li>
+<li><strong>Windows Unicode 修复</strong>：解决了 Windows PyInstaller 启动器中的 UTF-8 命令行编码问题。</li>
+<li><strong>生态品牌</strong>：在桌面应用和文档中统一采用 Nevatal 黄色主题配色。</li>
+</ul>
+<hr />
+<h2 id="version-1-0-0-november-23-2026">版本 1.0.0——2026 年 11 月 23 日<a class="heading-anchor" href="#version-1-0-0-november-23-2026" aria-label="链接到此部分">#</a></h2>
+<p>Noelle Desktop AI Studio 的首个主要版本，将项目转变为一个本地优先的开源 AI 模型工作台。</p>
+<h3 id="desktop-ai-studio-architecture">Desktop AI Studio 架构<a class="heading-anchor" href="#desktop-ai-studio-architecture" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>PySide6 原生桌面外壳</strong>：现代化的桌面界面，支持浅色、深色和跟随系统的主题。界面进程从不导入重量级的机器学习框架，从而保证响应流畅。</li>
+<li><strong>隔离的 ZeroMQ 工作进程</strong>：专用的工作进程守护程序，通过回环 IPC 通信并使用会话 token 认证。具备单 GPU 通道排队、显存预检、LRU 缓存淘汰和内存不足隔离等功能。</li>
+<li><strong>多引擎执行</strong>：在 Hugging Face Transformers（CUDA、MPS、CPU）、llama.cpp（GGUF）、MLX（Apple Silicon Metal）、Diffusers 和 Sentence-Transformers 上提供原生加速。</li>
+</ul>
+<h3 id="core-studios-features">核心工作室与功能<a class="heading-anchor" href="#core-studios-features" aria-label="链接到此部分">#</a></h3>
+<ul>
+<li><strong>Hub Discover</strong>：模型浏览器，提供即时的硬件兼容性评分（0–100 分）、模态筛选和搜索。</li>
+<li><strong>模型工作区与 Analysis</strong>：细致拆解内存适配、精度权衡（FP16、INT8、NF4、AWQ、GPTQ、GGUF）、上下文窗口限制，并为附带自定义 Python 代码的仓库提供信任控制。</li>
+<li><strong>交互式 Playground</strong>：内置的测试台，涵盖聊天、视觉问答、物体检测、语音转文字（ASR）、语音合成（TTS）、文字生成图像（扩散模型）和嵌入。</li>
+<li><strong>RAG 工作室（知识画布）</strong>：本地文档导入（PDF、DOCX、Markdown、代码）、向量嵌入，以及基于 <code>sqlite-vec</code> 的语义搜索，并支持检索准确度评估（命中率、MRR、nDCG@k）。</li>
+<li><strong>Mission 模式</strong>：高层规划器，可将用自然语言描述的项目需求转换为量身定制的本地 AI 硬件和模型推荐。</li>
+<li><strong>评估实验室</strong>：8 个内置基准数据集、确定性的本地评分、历史实验跟踪，以及通过 <code>noelle eval</code> 实现的回归门禁。</li>
+<li><strong>llama.cpp 集成</strong>：集成 GGUF 量化与推理，并提供二进制文件自动验证和 SHA-256 完整性检查。</li>
+<li><strong>本地 OpenAI API 服务器</strong>：可直接替换使用的兼容端点 <code>/v1/chat/completions</code>、<code>/v1/embeddings</code>、<code>/v1/audio/transcriptions</code>、<code>/v1/images/generations</code> 和 <code>/v1/models</code>，监听地址为 <code>http://127.0.0.1:8765/v1</code>。</li>
+<li><strong>Model Context Protocol（MCP）</strong>：原生 stdio MCP 服务器（<code>noelle mcp</code>），用于 Claude Code、Cursor 和开发者工具集成。</li>
+</ul>
+
+      <nav class="pager" aria-label="上一页和下一页"><a class="prev" href="../../../zh/docs/troubleshooting/"><span>上一页</span><b>故障排除</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../zh/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">你的本地 AI 模型实验室——在你自己的电脑上发现、运行、评估并提供开源模型。</p>
+        </div>
+        <div><h4 data-i18n="footer.product">产品</h4><ul><li><a href="../../../zh/#features" data-i18n="footer.features">功能</a></li><li><a href="../../../zh/#how" data-i18n="footer.how">工作原理</a></li><li><a href="../../../zh/#privacy" data-i18n="footer.privacy">隐私</a></li><li><a href="../../../zh/#developers" data-i18n="footer.developers">开发者</a></li><li><a href="../../../zh/#download" data-i18n="footer.download">下载</a></li><li><a href="../../../zh/#faq" data-i18n="footer.faq">常见问题</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">文档</h4><ul><li><a href="../../../zh/docs/" data-i18n="footer.docsOverview">概览</a></li><li><a href="../../../zh/docs/install/" data-i18n="footer.install">安装</a></li><li><a href="../../../zh/docs/quickstart/" data-i18n="footer.quickstart">快速开始</a></li><li><a href="../../../zh/docs/mission/" data-i18n="footer.mission">Mission 模式</a></li><li><a href="../../../zh/docs/models/" data-i18n="footer.models">模型与构建</a></li><li><a href="../../../zh/docs/evaluation/" data-i18n="footer.evaluation">评估实验室</a></li><li><a href="../../../zh/docs/knowledge/" data-i18n="footer.knowledge">知识库</a></li><li><a href="../../../zh/docs/storage/" data-i18n="footer.storage">存储</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">开发者与参考</h4><ul><li><a href="../../../zh/docs/api/" data-i18n="footer.api">本地 API</a></li><li><a href="../../../zh/docs/mcp/" data-i18n="footer.mcp">MCP 服务器</a></li><li><a href="../../../zh/docs/cli/" data-i18n="footer.cli">命令行</a></li><li><a href="../../../zh/docs/privacy/" data-i18n="footer.privacySecurity">隐私与安全</a></li><li><a href="../../../zh/docs/terms/" data-i18n="footer.terms">服务条款</a></li><li><a href="../../../zh/docs/troubleshooting/" data-i18n="footer.troubleshooting">故障排除</a></li><li><a href="../../../zh/docs/changelog/" data-i18n="footer.changelog">更新日志</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT 许可证</span></span>
+        <span><a href="../../../zh/docs/privacy/" data-i18n="footer.privacyPolicy">隐私政策</a> ·
+          <a href="../../../zh/docs/terms/" data-i18n="footer.terms">服务条款</a> ·
+          <a href="../../../zh/docs/changelog/" data-i18n="footer.changelog">更新日志</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../zh/#download" data-link="source" data-i18n="footer.source">源代码</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

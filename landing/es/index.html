@@ -48,7 +48,7 @@
   <script src="../agent.js" defer></script>
   <script src="../main.js" defer></script>
 </head>
-<body>
+<body data-page="landing">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
@@ -83,7 +83,7 @@
       <nav class="nav-links" aria-label="Principal" data-i18n-attr="aria-label:nav.main">
         <a href="#features" data-i18n="nav.features">Funciones</a>
         <a href="#how" data-i18n="nav.how">Cómo funciona</a>
-        <a href="../docs/" data-i18n="nav.docs">Documentación</a>
+        <a href="docs/" data-i18n="nav.docs">Documentación</a>
         <a href="#developers" data-i18n="nav.developers">Desarrolladores</a>
         <a href="#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
@@ -94,7 +94,7 @@
             <option value="en">English</option>
             <option value="id">Bahasa Indonesia</option>
             <option value="ja">日本語</option>
-            <option value="es">Español</option>
+            <option value="es" selected>Español</option>
             <option value="ru">Русский</option>
             <option value="zh">简体中文</option>
           </select>
@@ -138,7 +138,7 @@
       </div>
       <ul class="stack container" aria-label="Compatible con" data-i18n-attr="aria-label:hero.stack">
         <li>Hugging Face Hub</li><li>Transformers</li><li>MLX</li><li>llama.cpp</li><li>Diffusers</li>
-        <li>Sentence Transformers</li><li>OpenAI-compatible API</li><li>Model Context Protocol</li>
+        <li>Sentence Transformers</li><li data-i18n="hero.stackApi">API compatible con OpenAI</li><li>Model Context Protocol</li>
       </ul>
     </section>
 
@@ -313,7 +313,7 @@
           <p class="eyebrow" data-i18n="privacy.eyebrow">Privado por diseño</p>
           <h2 data-i18n="privacy.title">Tus datos se quedan en tu ordenador.</h2>
           <p class="lead" data-i18n="privacy.lead">Noelle se conecta a internet solo para explorar y descargar modelos. Todo lo que escribes, cada documento que indexas y cada respuesta se procesan localmente.</p>
-          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="../docs/privacy/" data-i18n="privacy.link">Leer la Política de Privacidad y Garantía de Seguridad completa →</a></p>
+          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="docs/privacy/" data-i18n="privacy.link">Leer la Política de Privacidad y Garantía de Seguridad completa →</a></p>
         </div>
         <ul class="checks big">
           <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check1">Los modelos se ejecutan en un proceso separado que funciona sin conexión y nunca ve tu token de Hugging Face</span></li>
@@ -372,7 +372,7 @@ claude mcp add noelle -- noelle mcp
           <li><code>/v1/audio/transcriptions</code></li><li><code>/v1/images/generations</code></li>
           <li><code>/v1/models</code></li><li><code>/v1/knowledge</code></li>
         </ul>
-        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">Referencia completa: <a href="../docs/api/">API local</a> · <a href="../docs/mcp/">Servidor MCP</a> · <a href="../docs/cli/">Línea de comandos</a> · <a href="../docs/evaluation/">Laboratorio de Evaluación</a></p>
+        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">Referencia completa: <a href="docs/api/">API local</a> · <a href="docs/mcp/">Servidor MCP</a> · <a href="docs/cli/">Línea de comandos</a> · <a href="docs/evaluation/">Laboratorio de Evaluación</a></p>
       </div>
     </section>
 
@@ -414,7 +414,7 @@ claude mcp add noelle -- noelle mcp
     <section id="faq" class="section section-alt">
       <div class="container faq">
         <h2 data-i18n="faq.title">Preguntas</h2>
-        <p class="lead" data-i18n-html="faq.leadHtml">Más respuestas en la <a href="../docs/">documentación</a> y la <a href="../docs/troubleshooting/">guía de solución de problemas</a>.</p>
+        <p class="lead" data-i18n-html="faq.leadHtml">Más respuestas en la <a href="docs/">documentación</a> y la <a href="docs/troubleshooting/">guía de solución de problemas</a>.</p>
         <details>
           <summary data-i18n="faq.q1">¿Noelle es realmente gratis?</summary>
           <p data-i18n="faq.a1">Sí. Noelle es de código abierto bajo la licencia MIT. Los modelos que descargas mantienen sus propias licencias, que Noelle muestra en cada página de modelo.</p>
@@ -452,14 +452,14 @@ claude mcp add noelle -- noelle mcp
           <p data-i18n="footer.about">Tu laboratorio local de modelos de IA — encuentra, ejecuta, evalúa y sirve modelos abiertos en tu propio ordenador.</p>
         </div>
         <div><h4 data-i18n="footer.product">Producto</h4><ul><li><a href="./#features" data-i18n="footer.features">Funciones</a></li><li><a href="./#how" data-i18n="footer.how">Cómo funciona</a></li><li><a href="./#privacy" data-i18n="footer.privacy">Privacidad</a></li><li><a href="./#developers" data-i18n="footer.developers">Desarrolladores</a></li><li><a href="./#download" data-i18n="footer.download">Descargar</a></li><li><a href="./#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
-        <div><h4 data-i18n="footer.docs">Documentación</h4><ul><li><a href="../docs/" data-i18n="footer.docsOverview">Resumen</a></li><li><a href="../docs/install/" data-i18n="footer.install">Instalar</a></li><li><a href="../docs/quickstart/" data-i18n="footer.quickstart">Inicio rápido</a></li><li><a href="../docs/mission/" data-i18n="footer.mission">Modo Mission</a></li><li><a href="../docs/models/" data-i18n="footer.models">Modelos y builds</a></li><li><a href="../docs/evaluation/" data-i18n="footer.evaluation">Laboratorio de Evaluación</a></li><li><a href="../docs/knowledge/" data-i18n="footer.knowledge">Conocimiento</a></li><li><a href="../docs/storage/" data-i18n="footer.storage">Almacenamiento</a></li></ul></div>
-        <div><h4 data-i18n="footer.dev">Desarrolladores y referencia</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">API local</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">Servidor MCP</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">Línea de comandos</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">Privacidad y seguridad</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">Términos del servicio</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">Solución de problemas</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Documentación</h4><ul><li><a href="docs/" data-i18n="footer.docsOverview">Resumen</a></li><li><a href="docs/install/" data-i18n="footer.install">Instalar</a></li><li><a href="docs/quickstart/" data-i18n="footer.quickstart">Inicio rápido</a></li><li><a href="docs/mission/" data-i18n="footer.mission">Modo Mission</a></li><li><a href="docs/models/" data-i18n="footer.models">Modelos y builds</a></li><li><a href="docs/evaluation/" data-i18n="footer.evaluation">Laboratorio de Evaluación</a></li><li><a href="docs/knowledge/" data-i18n="footer.knowledge">Conocimiento</a></li><li><a href="docs/storage/" data-i18n="footer.storage">Almacenamiento</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Desarrolladores y referencia</h4><ul><li><a href="docs/api/" data-i18n="footer.api">API local</a></li><li><a href="docs/mcp/" data-i18n="footer.mcp">Servidor MCP</a></li><li><a href="docs/cli/" data-i18n="footer.cli">Línea de comandos</a></li><li><a href="docs/privacy/" data-i18n="footer.privacySecurity">Privacidad y seguridad</a></li><li><a href="docs/terms/" data-i18n="footer.terms">Términos del servicio</a></li><li><a href="docs/troubleshooting/" data-i18n="footer.troubleshooting">Solución de problemas</a></li><li><a href="docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a></li></ul></div>
       </div>
       <div class="footer-bottom">
         <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Licencia MIT</span></span>
-        <span><a href="../docs/privacy/" data-i18n="footer.privacyPolicy">Política de privacidad</a> ·
-          <a href="../docs/terms/" data-i18n="footer.terms">Términos del servicio</a> ·
-          <a href="../docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a> ·
+        <span><a href="docs/privacy/" data-i18n="footer.privacyPolicy">Política de privacidad</a> ·
+          <a href="docs/terms/" data-i18n="footer.terms">Términos del servicio</a> ·
+          <a href="docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a> ·
           <a href="../llms.txt">llms.txt</a> ·
           <a href="../auth.md">auth.md</a> ·
           <a href="./#download" data-link="source" data-i18n="footer.source">Código fuente</a> ·

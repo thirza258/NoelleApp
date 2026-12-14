@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from noelle.app.i18n import tr
 from noelle.evaluation.labs.common import LabInputError
 
 _ID_KEYS = ("id", "_id", "doc_id", "query_id", "qid", "pid")
@@ -62,10 +63,11 @@ class Corpus:
         seen: set[str] = set()
         for doc in self.documents:
             if doc.doc_id in seen:
-                raise LabInputError(f"duplicate document id '{doc.doc_id}'")
+                raise LabInputError(tr("corpus.duplicate_document_id", "duplicate document id '{doc_id}'",
+                                       doc_id=doc.doc_id))
             seen.add(doc.doc_id)
         if not self.documents:
-            raise LabInputError("the corpus has no documents")
+            raise LabInputError(tr("corpus.no_documents", "the corpus has no documents"))
         kept: list[QueryItem] = []
         unknown = 0
         for query in self.queries:
@@ -82,7 +84,8 @@ class Corpus:
                               "were skipped")
         self.queries = kept
         if not self.queries:
-            raise LabInputError("no query has a relevant document in the corpus")
+            raise LabInputError(tr("corpus.no_query_with_relevant_document",
+                                   "no query has a relevant document in the corpus"))
         return self
 
     def stats(self) -> dict[str, Any]:
@@ -115,7 +118,8 @@ def _document(record: dict[str, Any], line: int) -> DocumentItem:
     doc_id = _first(record, _ID_KEYS)
     text = _first(record, _TEXT_KEYS)
     if doc_id is None or text is None:
-        raise LabInputError(f"document {line}: needs an 'id' and a 'text'")
+        raise LabInputError(tr("corpus.document_needs_id_and_text", "document {line}: needs an 'id' and a 'text'",
+                               line=line))
     title = record.get("title")
     body = f"{title}. {text}" if title else str(text)
     return DocumentItem(str(doc_id), body)
@@ -144,7 +148,8 @@ def _query(record: dict[str, Any], line: int) -> QueryItem:
     query_id = _first(record, _ID_KEYS)
     text = _first(record, ("query", "question", "text"))
     if query_id is None or text is None:
-        raise LabInputError(f"query {line}: needs an 'id' and a 'text'")
+        raise LabInputError(tr("corpus.query_needs_id_and_text", "query {line}: needs an 'id' and a 'text'",
+                               line=line))
     return QueryItem(str(query_id), str(text), _relevant_ids(_first(record, _REL_KEYS)))
 
 
@@ -159,7 +164,8 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
-        raise LabInputError(f"cannot read {path}: {exc}") from exc
+        raise LabInputError(tr("labs_engine_common.cannot_read", "cannot read {path}: {error}", path=path,
+                               error=exc)) from exc
     suffix = path.suffix.lower()
     if suffix == ".csv" or suffix == ".tsv":
         reader = csv.DictReader(io.StringIO(text), delimiter="\t" if suffix == ".tsv" else ",")
@@ -168,7 +174,8 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
         try:
             data = json.loads(text)
         except ValueError as exc:
-            raise LabInputError(f"{path.name}: invalid JSON: {exc}") from exc
+            raise LabInputError(tr("corpus.invalid_json", "{file}: invalid JSON: {error}", file=path.name,
+                                   error=exc)) from exc
         if isinstance(data, dict):
             records: list[dict[str, Any]] = []
             for doc in data.get("documents") or data.get("corpus") or []:
@@ -178,7 +185,8 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
             return records
         if isinstance(data, list):
             return [r for r in data if isinstance(r, dict)]
-        raise LabInputError(f"{path.name}: expected an object or a list")
+        raise LabInputError(tr("corpus.expected_object_or_list", "{file}: expected an object or a list",
+                               file=path.name))
     records = []
     for number, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
@@ -187,9 +195,11 @@ def _read_records(path: Path) -> list[dict[str, Any]]:
         try:
             record = json.loads(stripped)
         except ValueError as exc:
-            raise LabInputError(f"{path.name} line {number}: invalid JSON ({exc.msg})") from exc
+            raise LabInputError(tr("labs_engine_common.line_invalid_json", "{file} line {line}: invalid JSON "
+                                   "({error})", file=path.name, line=number, error=exc.msg)) from exc
         if not isinstance(record, dict):
-            raise LabInputError(f"{path.name} line {number}: expected a JSON object")
+            raise LabInputError(tr("labs_engine_common.line_expected_object", "{file} line {line}: expected a "
+                                   "JSON object", file=path.name, line=number))
         records.append(record)
     return records
 
@@ -201,7 +211,8 @@ def load_beir(directory: str | Path, split: str = "test") -> Corpus:
     if not qrels.is_file():
         candidates = sorted((root / "qrels").glob("*.tsv")) if (root / "qrels").is_dir() else []
         if not candidates:
-            raise LabInputError(f"{root.name}: no qrels/<split>.tsv found (BEIR layout)")
+            raise LabInputError(tr("corpus.no_qrels", "{folder}: no qrels/<split>.tsv found (BEIR layout)",
+                                   folder=root.name))
         qrels = candidates[0]
     documents = [_document(r, i) for i, r in enumerate(_read_records(corpus_file), start=1)]
     texts = {str(_first(r, _ID_KEYS)): str(_first(r, ("text", "query")) or "") for r in _read_records(queries_file)}
@@ -225,7 +236,7 @@ def load_corpus(path: str | Path, queries_path: str | Path | None = None, *, spl
     if source.is_dir():
         return load_beir(source, split)
     if not source.is_file():
-        raise LabInputError(f"{source} does not exist")
+        raise LabInputError(tr("corpus.does_not_exist", "{path} does not exist", path=source))
     records = _read_records(source)
     if queries_path:
         query_records = _read_records(Path(queries_path).expanduser())

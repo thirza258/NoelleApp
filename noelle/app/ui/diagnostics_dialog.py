@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle import __version__, error_codes, logging_setup, paths
 from noelle.app import theme
@@ -133,7 +134,7 @@ class DiagnosticsDialog(QDialog):
     def __init__(self, ctx: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle("Diagnostics")
+        self.setWindowTitle(tr("diagnostics.diagnostics", "Diagnostics"))
         self.setModal(False)
         self.resize(940, 640)
         self._active_ids: tuple[str, ...] = ()
@@ -144,56 +145,65 @@ class DiagnosticsDialog(QDialog):
         root.setContentsMargins(18, 16, 18, 14)
         root.setSpacing(10)
         head = QHBoxLayout()
-        head.addWidget(label("Diagnostics", "h2"))
+        head.addWidget(label(tr("diagnostics.diagnostics", "Diagnostics"), "h2"))
         head.addStretch(1)
         self.updated = label("", "faint")
         head.addWidget(self.updated)
         root.addLayout(head)
 
         self.tabs = QTabWidget()
-        self.process_table = _table(["Process", "State", "PID", "Uptime", "Memory", "Details"])
-        self.tabs.addTab(self.process_table, "Processes")
+        self.process_table = _table([tr("diagnostics_dialog.col_process", "Process"), tr("diagnostics_dialog.col_state", "State"),
+                                     "PID", tr("diagnostics_dialog.col_uptime", "Uptime"),
+                                     tr("diagnostics_dialog.col_memory", "Memory"), tr("diagnostics_dialog.col_details", "Details")])
+        self.tabs.addTab(self.process_table, tr("diagnostics.processes", "Processes"))
 
         tasks = QWidget()
         tasks_layout = QVBoxLayout(tasks)
         tasks_layout.setContentsMargins(0, 8, 0, 0)
-        tasks_layout.addWidget(label("Active tasks", "h3"))
-        self.active_table = _table(["Kind", "Title", "State", "Progress", "Elapsed", ""])
+        tasks_layout.addWidget(label(tr("diagnostics.active_tasks", "Active tasks"), "h3"))
+        self.active_table = _table([tr("diagnostics_dialog.col_kind", "Kind"), tr("diagnostics_dialog.col_title", "Title"),
+                                    tr("diagnostics_dialog.col_state", "State"), tr("diagnostics_dialog.col_progress", "Progress"),
+                                    tr("diagnostics_dialog.col_elapsed", "Elapsed"), ""])
         tasks_layout.addWidget(self.active_table, 1)
-        tasks_layout.addWidget(label("Recent tasks", "h3"))
-        self.recent_table = _table(["Kind", "Title", "State", "Duration", "Code", "Message"])
+        tasks_layout.addWidget(label(tr("diagnostics.recent_tasks", "Recent tasks"), "h3"))
+        self.recent_table = _table([tr("diagnostics_dialog.col_kind", "Kind"), tr("diagnostics_dialog.col_title", "Title"),
+                                    tr("diagnostics_dialog.col_state", "State"), tr("diagnostics_dialog.col_duration", "Duration"),
+                                    tr("diagnostics_dialog.col_code", "Code"), tr("diagnostics_dialog.col_message", "Message")])
         tasks_layout.addWidget(self.recent_table, 2)
-        self.tabs.addTab(tasks, "Tasks")
+        self.tabs.addTab(tasks, tr("diagnostics.tasks", "Tasks"))
 
-        self.errors_table = _table(["Time", "Code", "Source", "Message", "Hint"])
-        self.tabs.addTab(self.errors_table, "Errors")
+        self.errors_table = _table([tr("diagnostics_dialog.col_time", "Time"), tr("diagnostics_dialog.col_code", "Code"),
+                                    tr("diagnostics_dialog.col_source", "Source"), tr("diagnostics_dialog.col_message", "Message"),
+                                    tr("diagnostics_dialog.col_hint", "Hint")])
+        self.tabs.addTab(self.errors_table, tr("diagnostics.errors", "Errors"))
 
         self.resources_view = QPlainTextEdit()
         self.resources_view.setReadOnly(True)
         self.resources_view.setStyleSheet(f"font-family: {theme.MONO};")
-        self.tabs.addTab(self.resources_view, "Resources")
+        self.tabs.addTab(self.resources_view, tr("diagnostics.resources", "Resources"))
 
-        self.integrity_table = _table(["Severity", "Code", "Title", "Detail"])
-        self.tabs.addTab(self.integrity_table, "Integrity")
+        self.integrity_table = _table([tr("diagnostics_dialog.col_severity", "Severity"), tr("diagnostics_dialog.col_code", "Code"),
+                                       tr("diagnostics_dialog.col_title", "Title"), tr("diagnostics_dialog.col_detail", "Detail")])
+        self.tabs.addTab(self.integrity_table, tr("diagnostics.integrity", "Integrity"))
         root.addWidget(self.tabs, 1)
 
         self.status = label("", "faint", wrap=True, selectable=True)
         root.addWidget(self.status)
         buttons = QHBoxLayout()
-        self.export_btn = button("Export diagnostics report", "download", "primary")
+        self.export_btn = button(tr("diagnostics.export_diagnostics_report", "Export diagnostics report"), "download", "primary")
         self.export_btn.clicked.connect(self._export_clicked)
         buttons.addWidget(self.export_btn)
-        self.logs_btn = button("Open logs folder", "folder", "ghost")
+        self.logs_btn = button(tr("diagnostics.open_logs_folder", "Open logs folder"), "folder", "ghost")
         self.logs_btn.clicked.connect(self.open_logs_folder)
         buttons.addWidget(self.logs_btn)
-        self.restart_btn = button("Restart runtime", "refresh", "ghost")
+        self.restart_btn = button(tr("diagnostics.restart_runtime", "Restart runtime"), "refresh", "ghost")
         self.restart_btn.clicked.connect(self.restart_runtime)
         buttons.addWidget(self.restart_btn)
-        self.copy_btn = button("Copy summary", "copy", "ghost")
+        self.copy_btn = button(tr("diagnostics.copy_summary", "Copy summary"), "copy", "ghost")
         self.copy_btn.clicked.connect(self.copy_summary)
         buttons.addWidget(self.copy_btn)
         buttons.addStretch(1)
-        close = button("Close", None, "ghost")
+        close = button(tr("diagnostics.close", "Close"), None, "ghost")
         close.clicked.connect(self.close)
         buttons.addWidget(close)
         root.addLayout(buttons)
@@ -274,7 +284,7 @@ class DiagnosticsDialog(QDialog):
         for entry in logging_setup.recent_errors(limit):
             code = entry.get("noelle_code")
             entry = dict(entry)
-            entry["hint"] = error_codes.lookup(code).hint if code else ""
+            entry["hint"] = error_codes.lookup(code).localized_hint() if code else ""
             items.append(entry)
         return items
 
@@ -310,7 +320,7 @@ class DiagnosticsDialog(QDialog):
                 section()
             except Exception:  # noqa: BLE001 - one broken section must not blank the others
                 log.debug("diagnostics section failed", exc_info=True)
-        self.updated.setText(f"Updated {time.strftime('%H:%M:%S')}")
+        self.updated.setText(tr("diagnostics.updated_strftime", "Updated {strftime}", strftime=time.strftime('%H:%M:%S')))
 
     def _refresh_processes(self) -> None:
         metrics = self.hardware_metrics()
@@ -320,41 +330,53 @@ class DiagnosticsDialog(QDialog):
         training = self.training_status()
         rows: list[list[Any]] = []
         colors: list[str | None] = []
-        rows.append(["Desktop", "running", desktop.get("pid"), human_duration(desktop.get("uptime_s")),
-                     human_bytes(desktop.get("rss")), f"{desktop.get('threads', '?')} threads, "
-                                                      f"Noelle {__version__}"])
+        rows.append([tr("diagnostics_dialog.process_desktop", "Desktop"), "running", desktop.get("pid"),
+                     human_duration(desktop.get("uptime_s")), human_bytes(desktop.get("rss")),
+                     tr("diagnostics_dialog.desktop_details", "{threads} threads, Noelle {version}",
+                        threads=desktop.get('threads', '?'), version=__version__)])
         colors.append(None)
         details = []
-        for key, text in (("restarts", "restarts"), ("consecutive_crashes", "consecutive crashes"),
-                          ("pending_requests", "pending requests")):
-            if runtime.get(key) is not None:
-                details.append(f"{runtime[key]} {text}")
+        if runtime.get("restarts") is not None:
+            details.append(tr("diagnostics_dialog.detail_restarts", "{count} restarts", count=runtime["restarts"]))
+        if runtime.get("consecutive_crashes") is not None:
+            details.append(tr("diagnostics_dialog.detail_consecutive_crashes", "{count} consecutive crashes",
+                              count=runtime["consecutive_crashes"]))
+        if runtime.get("pending_requests") is not None:
+            details.append(tr("diagnostics_dialog.detail_pending_requests", "{count} pending requests",
+                              count=runtime["pending_requests"]))
         if runtime.get("circuit_open"):
-            details.append("auto-restart paused")
+            details.append(tr("diagnostics_dialog.detail_auto_restart_paused", "auto-restart paused"))
         if runtime.get("next_restart_in_s") is not None:
-            details.append(f"restart in {float(runtime['next_restart_in_s']):.0f} s")
+            details.append(tr("diagnostics_dialog.detail_restart_in", "restart in {seconds:.0f} s",
+                              seconds=float(runtime['next_restart_in_s'])))
         crash = runtime.get("last_crash")
         if isinstance(crash, dict) and crash:
-            details.append(f"last crash {crash.get('noelle_code') or crash.get('code') or ''}: "
-                           f"{redact_secrets(str(crash.get('diagnosis') or ''))[:120]}")
-        for key in ("worker_version", "protocol_version"):
-            if runtime.get(key):
-                details.append(f"{key.replace('_', ' ')} {runtime[key]}")
+            details.append(tr("diagnostics_dialog.detail_last_crash", "last crash {code}: {diagnosis}",
+                              code=crash.get('noelle_code') or crash.get('code') or '',
+                              diagnosis=redact_secrets(str(crash.get('diagnosis') or ''))[:120]))
+        if runtime.get("worker_version"):
+            details.append(tr("diagnostics_dialog.detail_worker_version", "worker version {version}",
+                              version=runtime["worker_version"]))
+        if runtime.get("protocol_version"):
+            details.append(tr("diagnostics_dialog.detail_protocol_version", "protocol version {version}",
+                              version=runtime["protocol_version"]))
         state = str(runtime.get("state") or "unknown")
-        rows.append(["Runtime", state, runtime.get("pid") or "—", human_duration(runtime.get("uptime_s")),
+        rows.append([tr("diagnostics_dialog.process_runtime", "Runtime"), state, runtime.get("pid") or "—", human_duration(runtime.get("uptime_s")),
                      human_bytes(getattr(metrics, "worker_rss", None)), ", ".join(details)])
         colors.append(theme.DANGER if state in ("crashed", "failed", "unresponsive")
                       else theme.WARNING if state in ("reconnecting", "restarting", "starting", "warming") else None)
         children = getattr(metrics, "worker_children_rss", None)
         if children:
-            rows.append(["Runtime helpers", "", "", "", human_bytes(children), "llama-server, voice bridge, …"])
+            rows.append([tr("diagnostics_dialog.process_runtime_helpers", "Runtime helpers"), "", "", "", human_bytes(children),
+                         tr("diagnostics_dialog.runtime_helpers_details", "llama-server, voice bridge, …")])
             colors.append(None)
-        rows.append(["API server", str(server.get("state") or "unknown"), server.get("pid") or "—", "", "",
-                     f"port {server['port']}" if server.get("port") else ""])
+        rows.append([tr("diagnostics_dialog.process_api_server", "API server"), str(server.get("state") or "unknown"),
+                     server.get("pid") or "—", "", "",
+                     tr("diagnostics_dialog.detail_port", "port {port}", port=server['port']) if server.get("port") else ""])
         colors.append(theme.DANGER if server.get("state") == "error" else None)
         runs = training.get("active_runs") or []
-        rows.append(["Training", str(training.get("state")), "", "", "",
-                     ", ".join(runs) if runs else "no active runs"])
+        rows.append([tr("diagnostics_dialog.process_training", "Training"), str(training.get("state")), "", "", "",
+                     ", ".join(runs) if runs else tr("diagnostics_dialog.no_active_runs", "no active runs")])
         colors.append(None)
         _set_rows(self.process_table, rows, colors)
 
@@ -372,7 +394,7 @@ class DiagnosticsDialog(QDialog):
         _set_rows(self.active_table, rows)
         if ids != self._active_ids:
             for row, task_id in enumerate(ids):
-                cancel = button("Cancel", None, "ghost")
+                cancel = button(tr("diagnostics.cancel", "Cancel"), None, "ghost")
                 cancel.setProperty("task_id", task_id)
                 cancel.clicked.connect(lambda _checked=False, tid=task_id: self.cancel_task(tid))
                 self.active_table.setCellWidget(row, 5, cancel)
@@ -411,49 +433,61 @@ class DiagnosticsDialog(QDialog):
         lines: list[str] = []
         metrics = self.hardware_metrics()
         if metrics is not None:
-            lines.append("Memory")
-            lines.append(f"  desktop RSS        {human_bytes(getattr(metrics, 'app_rss', None))}")
-            lines.append(f"  runtime RSS        {human_bytes(getattr(metrics, 'worker_rss', None))}")
-            lines.append(f"  runtime helpers    {human_bytes(getattr(metrics, 'worker_children_rss', None))}")
-            lines.append(f"  accelerator alloc  {human_bytes(getattr(metrics, 'worker_allocated', None))}")
-            lines.append(f"  system RAM used    {human_bytes(getattr(metrics, 'ram_used', None))} of "
-                         f"{human_bytes(getattr(metrics, 'ram_total', None))}")
+            lines.append(tr("diagnostics_dialog.res_memory", "Memory"))
+            lines.append(tr("diagnostics_dialog.res_desktop_rss", "  desktop RSS        {value}",
+                            value=human_bytes(getattr(metrics, 'app_rss', None))))
+            lines.append(tr("diagnostics_dialog.res_runtime_rss", "  runtime RSS        {value}",
+                            value=human_bytes(getattr(metrics, 'worker_rss', None))))
+            lines.append(tr("diagnostics_dialog.res_runtime_helpers", "  runtime helpers    {value}",
+                            value=human_bytes(getattr(metrics, 'worker_children_rss', None))))
+            lines.append(tr("diagnostics_dialog.res_accelerator_alloc", "  accelerator alloc  {value}",
+                            value=human_bytes(getattr(metrics, 'worker_allocated', None))))
+            lines.append(tr("diagnostics_dialog.res_system_ram_used", "  system RAM used    {used} of {total}",
+                            used=human_bytes(getattr(metrics, 'ram_used', None)),
+                            total=human_bytes(getattr(metrics, 'ram_total', None))))
             lines.append("")
-            lines.append("Disk")
-            lines.append(f"  data folder        {human_bytes(getattr(metrics, 'disk_free', None))} free of "
-                         f"{human_bytes(getattr(metrics, 'disk_total', None))}")
-            lines.append(f"  model cache        {human_bytes(getattr(metrics, 'hf_cache_free', None))} free of "
-                         f"{human_bytes(getattr(metrics, 'hf_cache_total', None))}")
+            lines.append(tr("diagnostics_dialog.res_disk", "Disk"))
+            lines.append(tr("diagnostics_dialog.res_data_folder", "  data folder        {free} free of {total}",
+                            free=human_bytes(getattr(metrics, 'disk_free', None)),
+                            total=human_bytes(getattr(metrics, 'disk_total', None))))
+            lines.append(tr("diagnostics_dialog.res_model_cache", "  model cache        {free} free of {total}",
+                            free=human_bytes(getattr(metrics, 'hf_cache_free', None)),
+                            total=human_bytes(getattr(metrics, 'hf_cache_total', None))))
             if getattr(metrics, "disk_low", False):
-                lines.append("  LOW DISK SPACE: downloads, training and exports may fail")
+                lines.append(tr("diagnostics_dialog.res_low_disk", "  LOW DISK SPACE: downloads, training and exports may fail"))
             lines.append("")
         summary = self.resources_summary()
         if summary:
             peaks = summary.get("peaks") or {}
-            lines.append(f"Resource history ({summary.get('samples', 0)} samples)")
+            lines.append(tr("diagnostics_dialog.res_history", "Resource history ({samples} samples)",
+                            samples=summary.get('samples', 0)))
             for key in ("app_rss", "worker_rss", "worker_children_rss", "accel_allocated"):
                 if key in peaks:
-                    lines.append(f"  peak {key:<20} {human_bytes(peaks[key])}")
+                    lines.append(tr("diagnostics_dialog.res_peak", "  peak {name:<20} {value}", name=key,
+                                    value=human_bytes(peaks[key])))
             points = summary.get("worker_idle_points") or []
             if points:
-                lines.append("  runtime idle RSS   " + " -> ".join(human_bytes(p.get("rss")) for p in points[-8:]))
+                lines.append(tr("diagnostics_dialog.res_runtime_idle_rss", "  runtime idle RSS   {values}",
+                                values=" -> ".join(human_bytes(p.get("rss")) for p in points[-8:])))
             warnings = summary.get("warnings") or []
-            lines.append("  leak warnings      " + ("none" if not warnings else ""))
+            lines.append(tr("diagnostics_dialog.res_leak_warnings", "  leak warnings      {value}",
+                            value="" if warnings else tr("diagnostics_dialog.res_none", "none")))
             lines.extend(f"    ! {warning}" for warning in warnings)
         else:
-            lines.append("Resource history: not recording")
+            lines.append(tr("diagnostics_dialog.res_history_not_recording", "Resource history: not recording"))
         watchdog = (getattr(self.ctx, "extras", None) or {}).get("ui_watchdog")
         stalls = _call(watchdog, "summary") if watchdog is not None else None
         if isinstance(stalls, dict):
-            lines += ["", f"UI stalls: {stalls.get('stalls', 0)} (longest {stalls.get('longest_s', 0):.1f} s, "
-                          f"threshold {stalls.get('threshold_s', 0):.1f} s)"]
+            lines += ["", tr("diagnostics_dialog.res_ui_stalls", "UI stalls: {count} (longest {longest:.1f} s, threshold {threshold:.1f} s)",
+                             count=stalls.get('stalls', 0), longest=stalls.get('longest_s', 0),
+                             threshold=stalls.get('threshold_s', 0))]
         return "\n".join(lines)
 
     # ------------------------------------------------------------------ actions
     def cancel_task(self, task_id: str) -> None:
         registry = self.registry()
         if _call(registry, "cancel", task_id, default=False) is not False:
-            self.status.setText(f"Cancellation requested for task {task_id}.")
+            self.status.setText(tr("diagnostics.cancellation_requested_for_task_task", "Cancellation requested for task {task_id}.", task_id=task_id))
         self.refresh()
 
     def open_logs_folder(self) -> None:
@@ -467,11 +501,12 @@ class DiagnosticsDialog(QDialog):
     def restart_runtime(self) -> None:
         runtime = getattr(self.ctx, "runtime", None)
         if _call(runtime, "restart", default=False) is not False:
-            self.status.setText("Runtime restart requested.")
+            self.status.setText(tr("diagnostics.runtime_restart_requested", "Runtime restart requested."))
         else:
-            self.status.setText("The runtime cannot be restarted from here.")
+            self.status.setText(tr("diagnostics.the_runtime_cannot_be_restarted", "The runtime cannot be restarted from here."))
 
     def summary_text(self) -> str:
+        # A support summary for bug reports: kept in English on purpose, like the exported report.
         status = self.process_status()
         desktop, runtime, server = status["desktop"], status["runtime"], status["server"]
         lines = [f"Noelle {__version__} diagnostics — {time.strftime('%Y-%m-%d %H:%M:%S')}",
@@ -506,7 +541,7 @@ class DiagnosticsDialog(QDialog):
 
     def copy_summary(self) -> None:
         QGuiApplication.clipboard().setText(self.summary_text())
-        self.status.setText("Summary copied to the clipboard.")
+        self.status.setText(tr("diagnostics.summary_copied_to_the_clipboard", "Summary copied to the clipboard."))
 
     def report_kwargs(self) -> dict[str, Any]:
         """Everything :func:`diagnostics.build_report` needs, collected on the GUI thread."""
@@ -542,7 +577,7 @@ class DiagnosticsDialog(QDialog):
         from noelle.app.services.task_runner import runner
 
         self.export_btn.setEnabled(False)
-        self.status.setText("Building the diagnostics report…")
+        self.status.setText(tr("diagnostics.building_the_diagnostics_report", "Building the diagnostics report…"))
 
         def finished(path: Path) -> None:
             self._exported(path)
@@ -560,17 +595,17 @@ class DiagnosticsDialog(QDialog):
     def _exported(self, path: Path) -> None:
         self.last_export = Path(path)
         if widget_alive(self):
-            self.status.setText(f"Saved to {path}. Review it before sharing; Noelle did not upload anything.")
+            self.status.setText(tr("diagnostics.saved_to_path_review_it", "Saved to {path}. Review it before sharing; Noelle did not upload anything.", path=path))
         toast = getattr(self.ctx, "toast", None)
         if callable(toast):
             try:
-                toast("Diagnostics report saved", "success")
+                toast(tr("diagnostics_dialog.report_saved", "Diagnostics report saved"), "success")
             except Exception:  # noqa: BLE001
                 pass
 
     def _export_failed(self, message: str) -> None:
         if widget_alive(self):
-            self.status.setText(f"The report could not be saved: {redact_secrets(str(message))}")
+            self.status.setText(tr("diagnostics.the_report_could_not_be", "The report could not be saved: {redact_secrets}", redact_secrets=redact_secrets(str(message))))
 
     def _export_clicked(self) -> None:
         default = self.default_export_path()
@@ -578,7 +613,7 @@ class DiagnosticsDialog(QDialog):
             default.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
-        target, _ = QFileDialog.getSaveFileName(self, "Export diagnostics report", str(default), "Zip (*.zip)")
+        target, _ = QFileDialog.getSaveFileName(self, tr("diagnostics.export_diagnostics_report", "Export diagnostics report"), str(default), "Zip (*.zip)")
         if target:
             self.export_report(target, background=True)
 

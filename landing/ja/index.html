@@ -48,7 +48,7 @@
   <script src="../agent.js" defer></script>
   <script src="../main.js" defer></script>
 </head>
-<body>
+<body data-page="landing">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
@@ -83,7 +83,7 @@
       <nav class="nav-links" aria-label="メイン" data-i18n-attr="aria-label:nav.main">
         <a href="#features" data-i18n="nav.features">機能</a>
         <a href="#how" data-i18n="nav.how">仕組み</a>
-        <a href="../docs/" data-i18n="nav.docs">ドキュメント</a>
+        <a href="docs/" data-i18n="nav.docs">ドキュメント</a>
         <a href="#developers" data-i18n="nav.developers">開発者</a>
         <a href="#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
@@ -93,7 +93,7 @@
           <select data-language-switch aria-label="言語" data-i18n-attr="aria-label:nav.language">
             <option value="en">English</option>
             <option value="id">Bahasa Indonesia</option>
-            <option value="ja">日本語</option>
+            <option value="ja" selected>日本語</option>
             <option value="es">Español</option>
             <option value="ru">Русский</option>
             <option value="zh">简体中文</option>
@@ -138,7 +138,7 @@
       </div>
       <ul class="stack container" aria-label="対応技術" data-i18n-attr="aria-label:hero.stack">
         <li>Hugging Face Hub</li><li>Transformers</li><li>MLX</li><li>llama.cpp</li><li>Diffusers</li>
-        <li>Sentence Transformers</li><li>OpenAI-compatible API</li><li>Model Context Protocol</li>
+        <li>Sentence Transformers</li><li data-i18n="hero.stackApi">OpenAI 互換 API</li><li>Model Context Protocol</li>
       </ul>
     </section>
 
@@ -313,7 +313,7 @@
           <p class="eyebrow" data-i18n="privacy.eyebrow">設計からプライベート</p>
           <h2 data-i18n="privacy.title">データはあなたのコンピューターに残ります。</h2>
           <p class="lead" data-i18n="privacy.lead">Noelle がインターネットに接続するのは、モデルの閲覧とダウンロードのみです。入力した内容、インデックスした文書、すべての回答はローカルで処理されます。</p>
-          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="../docs/privacy/" data-i18n="privacy.link">プライバシーポリシーとセキュリティ保証の全文を読む →</a></p>
+          <p style="margin-top: 24px;"><a class="btn btn-ghost" href="docs/privacy/" data-i18n="privacy.link">プライバシーポリシーとセキュリティ保証の全文を読む →</a></p>
         </div>
         <ul class="checks big">
           <li><svg class="icon"><use href="#i-shield"/></svg><span data-i18n="privacy.check1">モデルはオフラインで動作する別プロセスで実行され、Hugging Face トークンを見ることはありません</span></li>
@@ -372,7 +372,7 @@ claude mcp add noelle -- noelle mcp
           <li><code>/v1/audio/transcriptions</code></li><li><code>/v1/images/generations</code></li>
           <li><code>/v1/models</code></li><li><code>/v1/knowledge</code></li>
         </ul>
-        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">完全なリファレンス：<a href="../docs/api/">ローカル API</a> · <a href="../docs/mcp/">MCP サーバー</a> · <a href="../docs/cli/">コマンドライン</a> · <a href="../docs/evaluation/">評価ラボ</a></p>
+        <p class="fine" style="margin-top:18px" data-i18n-html="dev.fineHtml">完全なリファレンス：<a href="docs/api/">ローカル API</a> · <a href="docs/mcp/">MCP サーバー</a> · <a href="docs/cli/">コマンドライン</a> · <a href="docs/evaluation/">評価ラボ</a></p>
       </div>
     </section>
 
@@ -414,7 +414,7 @@ claude mcp add noelle -- noelle mcp
     <section id="faq" class="section section-alt">
       <div class="container faq">
         <h2 data-i18n="faq.title">よくある質問</h2>
-        <p class="lead" data-i18n-html="faq.leadHtml">さらに詳しくは<a href="../docs/">ドキュメント</a>と<a href="../docs/troubleshooting/">トラブルシューティングガイド</a>をご覧ください。</p>
+        <p class="lead" data-i18n-html="faq.leadHtml">さらに詳しくは<a href="docs/">ドキュメント</a>と<a href="docs/troubleshooting/">トラブルシューティングガイド</a>をご覧ください。</p>
         <details>
           <summary data-i18n="faq.q1">Noelle は本当に無料ですか？</summary>
           <p data-i18n="faq.a1">はい。Noelle は MIT ライセンスのオープンソースです。ダウンロードするモデルはそれぞれ独自のライセンスを保持しており、Noelle はすべてのモデルページにそれを表示します。</p>
@@ -452,14 +452,14 @@ claude mcp add noelle -- noelle mcp
           <p data-i18n="footer.about">あなたのローカル AI モデルラボ — オープンモデルを見つけ、実行し、評価して、自分のコンピューターで提供します。</p>
         </div>
         <div><h4 data-i18n="footer.product">製品</h4><ul><li><a href="./#features" data-i18n="footer.features">機能</a></li><li><a href="./#how" data-i18n="footer.how">仕組み</a></li><li><a href="./#privacy" data-i18n="footer.privacy">プライバシー</a></li><li><a href="./#developers" data-i18n="footer.developers">開発者</a></li><li><a href="./#download" data-i18n="footer.download">ダウンロード</a></li><li><a href="./#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
-        <div><h4 data-i18n="footer.docs">ドキュメント</h4><ul><li><a href="../docs/" data-i18n="footer.docsOverview">概要</a></li><li><a href="../docs/install/" data-i18n="footer.install">インストール</a></li><li><a href="../docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a></li><li><a href="../docs/mission/" data-i18n="footer.mission">Mission モード</a></li><li><a href="../docs/models/" data-i18n="footer.models">モデルとビルド</a></li><li><a href="../docs/evaluation/" data-i18n="footer.evaluation">評価ラボ</a></li><li><a href="../docs/knowledge/" data-i18n="footer.knowledge">ナレッジ</a></li><li><a href="../docs/storage/" data-i18n="footer.storage">ストレージ</a></li></ul></div>
-        <div><h4 data-i18n="footer.dev">開発者とリファレンス</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">ローカル API</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">MCP サーバー</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">コマンドライン</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">プライバシーとセキュリティ</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">利用規約</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">トラブルシューティング</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">変更履歴</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">ドキュメント</h4><ul><li><a href="docs/" data-i18n="footer.docsOverview">概要</a></li><li><a href="docs/install/" data-i18n="footer.install">インストール</a></li><li><a href="docs/quickstart/" data-i18n="footer.quickstart">クイックスタート</a></li><li><a href="docs/mission/" data-i18n="footer.mission">Mission モード</a></li><li><a href="docs/models/" data-i18n="footer.models">モデルとビルド</a></li><li><a href="docs/evaluation/" data-i18n="footer.evaluation">評価ラボ</a></li><li><a href="docs/knowledge/" data-i18n="footer.knowledge">ナレッジ</a></li><li><a href="docs/storage/" data-i18n="footer.storage">ストレージ</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">開発者とリファレンス</h4><ul><li><a href="docs/api/" data-i18n="footer.api">ローカル API</a></li><li><a href="docs/mcp/" data-i18n="footer.mcp">MCP サーバー</a></li><li><a href="docs/cli/" data-i18n="footer.cli">コマンドライン</a></li><li><a href="docs/privacy/" data-i18n="footer.privacySecurity">プライバシーとセキュリティ</a></li><li><a href="docs/terms/" data-i18n="footer.terms">利用規約</a></li><li><a href="docs/troubleshooting/" data-i18n="footer.troubleshooting">トラブルシューティング</a></li><li><a href="docs/changelog/" data-i18n="footer.changelog">変更履歴</a></li></ul></div>
       </div>
       <div class="footer-bottom">
         <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT ライセンス</span></span>
-        <span><a href="../docs/privacy/" data-i18n="footer.privacyPolicy">プライバシーポリシー</a> ·
-          <a href="../docs/terms/" data-i18n="footer.terms">利用規約</a> ·
-          <a href="../docs/changelog/" data-i18n="footer.changelog">変更履歴</a> ·
+        <span><a href="docs/privacy/" data-i18n="footer.privacyPolicy">プライバシーポリシー</a> ·
+          <a href="docs/terms/" data-i18n="footer.terms">利用規約</a> ·
+          <a href="docs/changelog/" data-i18n="footer.changelog">変更履歴</a> ·
           <a href="../llms.txt">llms.txt</a> ·
           <a href="../auth.md">auth.md</a> ·
           <a href="./#download" data-link="source" data-i18n="footer.source">ソースコード</a> ·

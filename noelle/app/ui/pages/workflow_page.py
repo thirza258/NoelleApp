@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.context import AppContext
 from noelle.app.ui.widgets.breakeven_chart import BreakEvenChart
@@ -60,10 +61,10 @@ from noelle.workflow.consent import ConsentDecision, DispatchPreview, describe_p
 from noelle.workflow.graph import ManifestError, PrivacyMode, WorkflowGraph
 from noelle.workflow.nodes import (
     NODE_PARAMETER_SPECS,
-    NODE_TYPE_LABELS,
     BaseNode,
     ParamSpec,
     create_node,
+    node_type_label,
     parameter_notes,
     provider_is_cloud,
 )
@@ -76,10 +77,13 @@ from noelle.workflow.runner import (
 
 log = logging.getLogger("noelle.ui")
 
-MANIFEST_FILTER = "Workflow files (*.json *.yaml *.yml);;JSON (*.json);;YAML (*.yaml *.yml)"
 # Registry model families listed in the model picker for the on-device engine.
 _LOCAL_FAMILIES = {"llm": "text", "vision": "vision", "embedding": "embedding", "stt": "asr", "tts": "tts"}
 _ON_DEVICE_PROVIDER = "local"
+
+
+def _manifest_filter() -> str:
+    return tr("workflow_page.manifest_filter", "Workflow files (*.json *.yaml *.yml);;JSON (*.json);;YAML (*.yaml *.yml)")
 
 
 class _RunSignals(QObject):
@@ -159,39 +163,39 @@ class WorkflowPage(QWidget):
         # Top Control & Privacy Header
         header = QHBoxLayout()
         title_box = QVBoxLayout()
-        title_box.addWidget(label("Workflow Lab", "h2"))
-        title_box.addWidget(label("Hybrid Cloud + Local Multi-Modal Composition & Empirical Benchmarks", "muted"))
+        title_box.addWidget(label(tr("workflow.workflow_lab", "Workflow Lab"), "h2"))
+        title_box.addWidget(label(tr("workflow.hybrid_cloud_local_multi_modal", "Hybrid Cloud + Local Multi-Modal Composition & Empirical Benchmarks"), "muted"))
         header.addLayout(title_box, 1)
 
         # Privacy Mode Selector
-        header.addWidget(label("Privacy Mode:", "strong"))
+        header.addWidget(label(tr("workflow.privacy_mode", "Privacy Mode:"), "strong"))
         self.privacy_combo = QComboBox()
-        self.privacy_combo.addItem("🔒 Local-Only (Zero Egress)", PrivacyMode.LOCAL_ONLY)
-        self.privacy_combo.addItem("⚡ Hybrid (Controlled Egress)", PrivacyMode.HYBRID)
-        self.privacy_combo.addItem("☁ Cloud-Only (Full Hosted)", PrivacyMode.CLOUD_ONLY)
+        self.privacy_combo.addItem(tr("workflow.local_only_zero_egress", "🔒 Local-Only (Zero Egress)"), PrivacyMode.LOCAL_ONLY)
+        self.privacy_combo.addItem(tr("workflow.hybrid_controlled_egress", "⚡ Hybrid (Controlled Egress)"), PrivacyMode.HYBRID)
+        self.privacy_combo.addItem(tr("workflow.cloud_only_full_hosted", "☁ Cloud-Only (Full Hosted)"), PrivacyMode.CLOUD_ONLY)
         self.privacy_combo.setCurrentIndex(1)
         self.privacy_combo.currentIndexChanged.connect(self._on_privacy_changed)
         header.addWidget(self.privacy_combo)
 
         # Template Selector
-        header.addWidget(label("Template:", "faint"))
+        header.addWidget(label(tr("workflow.template", "Template:"), "faint"))
         self.template_combo = QComboBox()
-        self.template_combo.addItem("Voice Assistant (STT → LLM → TTS)", "voice_assistant")
-        self.template_combo.addItem("Hybrid Multimodal RAG", "multimodal_rag")
-        self.template_combo.addItem("Local vs. Cloud LLM Compare", "llm_compare")
-        self.template_combo.addItem("Embedding Retrieval Lab", "embedding_lab")
+        self.template_combo.addItem(tr("workflow.voice_assistant_stt_llm_tts", "Voice Assistant (STT → LLM → TTS)"), "voice_assistant")
+        self.template_combo.addItem(tr("workflow.hybrid_multimodal_rag", "Hybrid Multimodal RAG"), "multimodal_rag")
+        self.template_combo.addItem(tr("workflow.local_vs_cloud_llm_compare", "Local vs. Cloud LLM Compare"), "llm_compare")
+        self.template_combo.addItem(tr("workflow.embedding_retrieval_lab", "Embedding Retrieval Lab"), "embedding_lab")
         self.template_combo.currentIndexChanged.connect(self._on_template_selected)
         header.addWidget(self.template_combo)
 
-        self.open_btn = button("Open…", "folder", tooltip="Open a workflow manifest (JSON or YAML)")
+        self.open_btn = button(tr("workflow.open", "Open…"), "folder", tooltip=tr("workflow.open_a_workflow_manifest_json", "Open a workflow manifest (JSON or YAML)"))
         self.open_btn.clicked.connect(self._open_manifest_dialog)
         header.addWidget(self.open_btn)
-        self.save_btn = button("Save…", "save", tooltip="Save this workflow as a JSON or YAML manifest")
+        self.save_btn = button(tr("workflow.save", "Save…"), "save", tooltip=tr("workflow.save_this_workflow_as_a", "Save this workflow as a JSON or YAML manifest"))
         self.save_btn.clicked.connect(self._save_manifest_dialog)
         header.addWidget(self.save_btn)
 
         # Execution Button
-        self.run_btn = button("▶ Run Pipeline", "play", "primary")
+        self.run_btn = button(tr("workflow.run_pipeline", "▶ Run Pipeline"), "play", "primary")
         self.run_btn.clicked.connect(self._run_pipeline)
         header.addWidget(self.run_btn)
 
@@ -204,9 +208,9 @@ class WorkflowPage(QWidget):
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(10, 10, 10, 10)
         left_layout.setSpacing(8)
-        left_layout.addWidget(label("Pipeline Canvas", "strong"))
-        left_layout.addWidget(label("Drag from an output port (right) to an input port (left) to connect. "
-                                    "Ctrl+wheel zooms, drag the background to pan, Delete removes the selection.",
+        left_layout.addWidget(label(tr("workflow.pipeline_canvas", "Pipeline Canvas"), "strong"))
+        left_layout.addWidget(label(tr("workflow.drag_from_an_output_port", "Drag from an output port (right) to an input port (left) to connect. "
+                                    "Ctrl+wheel zooms, drag the background to pan, Delete removes the selection."),
                                     "faint", wrap=True))
         self.canvas = WorkflowCanvas(self.graph)
         self.canvas.node_selected.connect(self._on_node_selected)
@@ -222,10 +226,10 @@ class WorkflowPage(QWidget):
         # Right Panel: Tabbed Workspaces (Inspector, Telemetry, Decision Advisor, Test Generator)
         tabs = QTabWidget()
         tabs.setDocumentMode(True)
-        tabs.addTab(self._build_inspector_tab(), "Node Inspector")
-        tabs.addTab(self._build_telemetry_tab(), "Results & Telemetry")
-        tabs.addTab(self._build_decision_advisor_tab(), "Decision Advisor (TCO)")
-        tabs.addTab(self._build_adversarial_tab(), "Adversarial Test Suite")
+        tabs.addTab(self._build_inspector_tab(), tr("workflow.node_inspector", "Node Inspector"))
+        tabs.addTab(self._build_telemetry_tab(), tr("workflow.results_telemetry", "Results & Telemetry"))
+        tabs.addTab(self._build_decision_advisor_tab(), tr("workflow.decision_advisor_tco", "Decision Advisor (TCO)"))
+        tabs.addTab(self._build_adversarial_tab(), tr("workflow.adversarial_test_suite", "Adversarial Test Suite"))
         self.tabs = tabs
         splitter.addWidget(tabs)
         splitter.setSizes([640, 460])
@@ -242,37 +246,37 @@ class WorkflowPage(QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(page)
 
-        self.inspector_banner = Banner("info", "Select a node on the canvas to configure parameters and execution target.")
+        self.inspector_banner = Banner("info", tr("workflow.select_a_node_on_the", "Select a node on the canvas to configure parameters and execution target."))
         layout.addWidget(self.inspector_banner)
 
         form = QFormLayout()
         self.node_kind_label = label("—", "muted")
-        form.addRow("Node:", self.node_kind_label)
+        form.addRow(tr("workflow.node", "Node:"), self.node_kind_label)
 
         self.node_title_edit = QLineEdit()
         self.node_title_edit.textChanged.connect(self._on_title_changed)
-        form.addRow("Title:", self.node_title_edit)
+        form.addRow(tr("workflow.title", "Title:"), self.node_title_edit)
 
         self.provider_combo = QComboBox()
         self.provider_combo.currentIndexChanged.connect(self._on_provider_changed)
-        form.addRow("Target Provider:", self.provider_combo)
+        form.addRow(tr("workflow.target_provider", "Target Provider:"), self.provider_combo)
 
         self.destination_label = label("", "faint", wrap=True, selectable=True)
-        form.addRow("Destination:", self.destination_label)
+        form.addRow(tr("workflow.destination", "Destination:"), self.destination_label)
 
         self.model_combo = QComboBox()
         self.model_combo.setEditable(True)
         self.model_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.model_combo.setToolTip("Pick a discovered model or type any model identifier.")
+        self.model_combo.setToolTip(tr("workflow.pick_a_discovered_model_or", "Pick a discovered model or type any model identifier."))
         self.model_edit = self.model_combo.lineEdit()
-        self.model_edit.setPlaceholderText("Model identifier (e.g. gpt-4o, BAAI/bge-m3)")
+        self.model_edit.setPlaceholderText(tr("workflow.model_identifier_e_g_gpt", "Model identifier (e.g. gpt-4o, BAAI/bge-m3)"))
         self.model_edit.textChanged.connect(self._on_model_changed)
-        form.addRow("Model ID:", self.model_combo)
+        form.addRow(tr("workflow.model_id", "Model ID:"), self.model_combo)
 
         self.prompt_edit = QPlainTextEdit()
-        self.prompt_edit.setPlaceholderText("Input prompt, template, or text payload...")
+        self.prompt_edit.setPlaceholderText(tr("workflow.input_prompt_template_or_text", "Input prompt, template, or text payload..."))
         self.prompt_edit.textChanged.connect(self._on_prompt_changed)
-        form.addRow("Prompt / Content:", self.prompt_edit)
+        form.addRow(tr("workflow.prompt_content", "Prompt / Content:"), self.prompt_edit)
 
         layout.addLayout(form)
 
@@ -284,7 +288,7 @@ class WorkflowPage(QWidget):
         alt_layout = QVBoxLayout(self.alternatives_host)
         alt_layout.setContentsMargins(0, 0, 0, 0)
         alt_layout.setSpacing(4)
-        alt_layout.addWidget(label("Compatible alternatives (click to switch):", "strong"))
+        alt_layout.addWidget(label(tr("workflow.compatible_alternatives_click_to_switch", "Compatible alternatives (click to switch):"), "strong"))
         self.alternatives_layout = QVBoxLayout()
         self.alternatives_layout.setSpacing(4)
         alt_layout.addLayout(self.alternatives_layout)
@@ -292,7 +296,7 @@ class WorkflowPage(QWidget):
         layout.addWidget(self.alternatives_host)
 
         # Node parameters (PRD §4), rebuilt for the selected node's type.
-        self.params_title = label("Parameters", "strong")
+        self.params_title = label(tr("workflow.parameters", "Parameters"), "strong")
         layout.addWidget(self.params_title)
         self.params_host = QWidget()
         self.params_form = QFormLayout(self.params_host)
@@ -303,13 +307,13 @@ class WorkflowPage(QWidget):
         self.vram_label = label("", "faint", wrap=True)
         layout.addWidget(self.vram_label)
 
-        self.local_only_check = QCheckBox("Local only (sensitive): never send this node's data to a cloud provider")
+        self.local_only_check = QCheckBox(tr("workflow.local_only_sensitive_never_send", "Local only (sensitive): never send this node's data to a cloud provider"))
         self.local_only_check.toggled.connect(self._on_local_only_toggled)
         layout.addWidget(self.local_only_check)
 
-        self.approve_check = QCheckBox("Always allow this node to send to a cloud provider")
-        self.approve_check.setToolTip("Skip the payload review for this node while it targets this provider. "
-                                      "Changing the provider clears the approval.")
+        self.approve_check = QCheckBox(tr("workflow.always_allow_this_node_to", "Always allow this node to send to a cloud provider"))
+        self.approve_check.setToolTip(tr("workflow.skip_the_payload_review_for", "Skip the payload review for this node while it targets this provider. "
+                                      "Changing the provider clears the approval."))
         self.approve_check.toggled.connect(self._on_approval_toggled)
         layout.addWidget(self.approve_check)
 
@@ -319,9 +323,9 @@ class WorkflowPage(QWidget):
         discovery_row = QHBoxLayout()
         self.discovery_status = label("", "faint", wrap=True)
         discovery_row.addWidget(self.discovery_status, 1)
-        self.refresh_providers_btn = button("Refresh providers", "refresh",
-                                            tooltip="Check which providers and models are available now "
-                                                    "(Ollama, and cloud providers that have an API key)")
+        self.refresh_providers_btn = button(tr("workflow.refresh_providers", "Refresh providers"), "refresh",
+                                            tooltip=tr("workflow.check_which_providers_and_models", "Check which providers and models are available now "
+                                                    "(Ollama, and cloud providers that have an API key)"))
         self.refresh_providers_btn.clicked.connect(lambda: self.refresh_capabilities(force=True))
         discovery_row.addWidget(self.refresh_providers_btn)
         layout.addLayout(discovery_row)
@@ -337,10 +341,10 @@ class WorkflowPage(QWidget):
 
         # Summary Cards
         cards_layout = QHBoxLayout()
-        self.stat_latency = label("Latency: —", "strong")
-        self.stat_cost = label("Cost: —", "strong")
-        self.stat_tokens = label("Tokens: —", "strong")
-        self.stat_speed = label("Speed: —", "strong")
+        self.stat_latency = label(tr("workflow.latency", "Latency: —"), "strong")
+        self.stat_cost = label(tr("workflow.cost", "Cost: —"), "strong")
+        self.stat_tokens = label(tr("workflow.tokens", "Tokens: —"), "strong")
+        self.stat_speed = label(tr("workflow.speed", "Speed: —"), "strong")
         cards_layout.addWidget(self.stat_latency)
         cards_layout.addWidget(self.stat_cost)
         cards_layout.addWidget(self.stat_tokens)
@@ -349,12 +353,12 @@ class WorkflowPage(QWidget):
 
         # Step breakdown table
         self.telemetry_table = QTableWidget(0, 5)
-        self.telemetry_table.setHorizontalHeaderLabels(["Node", "Provider", "Latency", "Cost", "Tokens"])
+        self.telemetry_table.setHorizontalHeaderLabels([tr("workflow.node_2", "Node"), tr("workflow.provider", "Provider"), tr("workflow.latency_2", "Latency"), tr("workflow.cost_2", "Cost"), tr("workflow.tokens_2", "Tokens")])
         self.telemetry_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.telemetry_table, 1)
 
         # Output payload viewer
-        layout.addWidget(label("Output Payload:", "strong"))
+        layout.addWidget(label(tr("workflow.output_payload", "Output Payload:"), "strong"))
         self.output_view = QPlainTextEdit()
         self.output_view.setReadOnly(True)
         layout.addWidget(self.output_view, 1)
@@ -367,8 +371,8 @@ class WorkflowPage(QWidget):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
 
-        layout.addWidget(label("Cloud vs. Local Infrastructure Decision Advisor", "h3"))
-        layout.addWidget(label("Predictive TCO modeling comparing hosted cloud tokens against dedicated workstation amortization and power.", "muted"))
+        layout.addWidget(label(tr("workflow.cloud_vs_local_infrastructure_decision", "Cloud vs. Local Infrastructure Decision Advisor"), "h3"))
+        layout.addWidget(label(tr("workflow.predictive_tco_modeling_comparing_hosted", "Predictive TCO modeling comparing hosted cloud tokens against dedicated workstation amortization and power."), "muted"))
 
         form = QFormLayout()
         self.queries_spin = QSpinBox()
@@ -376,32 +380,32 @@ class WorkflowPage(QWidget):
         self.queries_spin.setSingleStep(50_000)
         self.queries_spin.setValue(500_000)
         self.queries_spin.valueChanged.connect(self._recalculate_decision)
-        form.addRow("Monthly Queries:", self.queries_spin)
+        form.addRow(tr("workflow.monthly_queries", "Monthly Queries:"), self.queries_spin)
 
         self.input_tokens_spin = QSpinBox()
         self.input_tokens_spin.setRange(10, 32_000)
         self.input_tokens_spin.setValue(1200)
         self.input_tokens_spin.valueChanged.connect(self._recalculate_decision)
-        form.addRow("Avg Input Tokens / Query:", self.input_tokens_spin)
+        form.addRow(tr("workflow.avg_input_tokens_query", "Avg Input Tokens / Query:"), self.input_tokens_spin)
 
         self.output_tokens_spin = QSpinBox()
         self.output_tokens_spin.setRange(10, 8_000)
         self.output_tokens_spin.setValue(350)
         self.output_tokens_spin.valueChanged.connect(self._recalculate_decision)
-        form.addRow("Avg Output Tokens / Query:", self.output_tokens_spin)
+        form.addRow(tr("workflow.avg_output_tokens_query", "Avg Output Tokens / Query:"), self.output_tokens_spin)
 
         layout.addLayout(form)
 
         # Decision Summary Banner
-        self.decision_banner = Banner("info", "Calculating...")
+        self.decision_banner = Banner("info", tr("workflow.calculating", "Calculating..."))
         layout.addWidget(self.decision_banner)
 
         # Break-even chart (PRD §6.2) next to the comparison table
         chart_row = QHBoxLayout()
-        chart_row.addWidget(label("Break-even view:", "faint"))
+        chart_row.addWidget(label(tr("workflow.break_even_view", "Break-even view:"), "faint"))
         self.breakeven_mode = QComboBox()
-        self.breakeven_mode.addItem("Monthly cost by query volume", VOLUME)
-        self.breakeven_mode.addItem("Cumulative cost over days", DAYS)
+        self.breakeven_mode.addItem(tr("workflow.monthly_cost_by_query_volume", "Monthly cost by query volume"), VOLUME)
+        self.breakeven_mode.addItem(tr("workflow.cumulative_cost_over_days", "Cumulative cost over days"), DAYS)
         self.breakeven_mode.currentIndexChanged.connect(self._recalculate_decision)
         chart_row.addWidget(self.breakeven_mode)
         chart_row.addStretch(1)
@@ -411,7 +415,7 @@ class WorkflowPage(QWidget):
 
         # Comparison Table
         self.decision_table = QTableWidget(7, 3)
-        self.decision_table.setHorizontalHeaderLabels(["Metric Dimension", "Cloud API (OpenAI)", "Local Workstation (RTX 4090)"])
+        self.decision_table.setHorizontalHeaderLabels([tr("workflow.metric_dimension", "Metric Dimension"), tr("workflow.cloud_api_openai", "Cloud API (OpenAI)"), tr("workflow.local_workstation_rtx_4090", "Local Workstation (RTX 4090)")])
         self.decision_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         results = QSplitter(Qt.Orientation.Vertical)
         chart_box = QWidget()
@@ -432,11 +436,11 @@ class WorkflowPage(QWidget):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(12, 12, 12, 12)
 
-        layout.addWidget(label("Adversarial Test Suite Generator", "h3"))
-        layout.addWidget(label("Generates realistic, domain-specific evaluation cases targeting difficult pronunciation, currency numbers, and technical terminology in Indonesian.", "muted"))
+        layout.addWidget(label(tr("workflow.adversarial_test_suite_generator", "Adversarial Test Suite Generator"), "h3"))
+        layout.addWidget(label(tr("workflow.generates_realistic_domain_specific_evaluation", "Generates realistic, domain-specific evaluation cases targeting difficult pronunciation, currency numbers, and technical terminology in Indonesian."), "muted"))
 
         btn_row = QHBoxLayout()
-        gen_tts_btn = button("Generate Indonesian TTS Suite", "sparkles", "primary")
+        gen_tts_btn = button(tr("workflow.generate_indonesian_tts_suite", "Generate Indonesian TTS Suite"), "sparkles", "primary")
         gen_tts_btn.clicked.connect(self._generate_tts_suite)
         btn_row.addWidget(gen_tts_btn)
         layout.addLayout(btn_row)
@@ -461,8 +465,9 @@ class WorkflowPage(QWidget):
         if self._selected_node_id:
             self._on_node_selected(self._selected_node_id)
         if mode == PrivacyMode.LOCAL_ONLY and self.graph.has_cloud_nodes():
-            self._show_run_banner("warning", "Local-Only mode: cloud nodes are blocked. Switch them to a local "
-                                             "provider to run this workflow.")
+            self._show_run_banner("warning", tr("workflow_page.local_only_mode_cloud_nodes_blocked",
+                                                "Local-Only mode: cloud nodes are blocked. Switch them to a local "
+                                                "provider to run this workflow."))
         elif self._run_banner_kind == "warning" and not self._running:
             self._show_run_banner("", "")
 
@@ -474,10 +479,10 @@ class WorkflowPage(QWidget):
         graph = WorkflowGraph(name=template_id, privacy_mode=self._selected_privacy_mode())
 
         if template_id == "voice_assistant":
-            n1 = create_node("input", "in_1", title="Microphone Input", parameters={"value": "Transkripsikan laporan fiskal 2026."})
-            n2 = create_node("stt", "stt_1", title="Whisper Local", provider_id="local", model_id="openai/whisper-large-v3")
-            n3 = create_node("llm", "llm_1", title="Qwen 2.5 Cloud", provider_id="openrouter", model_id="qwen/qwen-2.5-72b-instruct")
-            n4 = create_node("tts", "tts_1", title="Local SpeechT5", provider_id="local", model_id="microsoft/speecht5_tts")
+            n1 = create_node("input", "in_1", title=tr("workflow_page.template_microphone_input", "Microphone Input"), parameters={"value": "Transkripsikan laporan fiskal 2026."})
+            n2 = create_node("stt", "stt_1", title=tr("workflow_page.template_whisper_local", "Whisper Local"), provider_id="local", model_id="openai/whisper-large-v3")
+            n3 = create_node("llm", "llm_1", title=tr("workflow_page.template_qwen_cloud", "Qwen 2.5 Cloud"), provider_id="openrouter", model_id="qwen/qwen-2.5-72b-instruct")
+            n4 = create_node("tts", "tts_1", title=tr("workflow_page.template_local_speecht5", "Local SpeechT5"), provider_id="local", model_id="microsoft/speecht5_tts")
             graph.add_node(n1)
             graph.add_node(n2)
             graph.add_node(n3)
@@ -487,9 +492,9 @@ class WorkflowPage(QWidget):
             graph.connect("llm_1", "text", "tts_1", "text")
 
         elif template_id == "embedding_lab":
-            n1 = create_node("input", "in_1", title="Corpus Ingestion", parameters={"value": "Analisis dampak AI lokal terhadap efisiensi infrastruktur."})
-            n2 = create_node("embedding", "emb_local", title="Local BGE-M3", provider_id="local", model_id="BAAI/bge-m3")
-            n3 = create_node("embedding", "emb_cloud", title="OpenAI Embeddings", provider_id="openai", model_id="text-embedding-3-small")
+            n1 = create_node("input", "in_1", title=tr("workflow_page.template_corpus_ingestion", "Corpus Ingestion"), parameters={"value": "Analisis dampak AI lokal terhadap efisiensi infrastruktur."})
+            n2 = create_node("embedding", "emb_local", title=tr("workflow_page.template_local_bge_m3", "Local BGE-M3"), provider_id="local", model_id="BAAI/bge-m3")
+            n3 = create_node("embedding", "emb_cloud", title=tr("workflow_page.template_openai_embeddings", "OpenAI Embeddings"), provider_id="openai", model_id="text-embedding-3-small")
             graph.add_node(n1)
             graph.add_node(n2)
             graph.add_node(n3)
@@ -497,10 +502,10 @@ class WorkflowPage(QWidget):
             graph.connect("in_1", "output", "emb_cloud", "text")
 
         elif template_id == "multimodal_rag":
-            n1 = create_node("input", "in_1", title="Invoice Document", parameters={"value": "Berapa total tagihan invoice ini?"})
-            n2 = create_node("vision", "vis_1", title="Cloud Vision (GPT-4o)", provider_id="openai", model_id="gpt-4o")
-            n3 = create_node("rag", "rag_1", title="Local Knowledge Index", provider_id="local", parameters={"top_k": 3})
-            n4 = create_node("llm", "llm_1", title="Local Reasoning (Qwen)", provider_id="local", model_id="Qwen/Qwen2.5-7B-Instruct")
+            n1 = create_node("input", "in_1", title=tr("workflow_page.template_invoice_document", "Invoice Document"), parameters={"value": "Berapa total tagihan invoice ini?"})
+            n2 = create_node("vision", "vis_1", title=tr("workflow_page.template_cloud_vision", "Cloud Vision (GPT-4o)"), provider_id="openai", model_id="gpt-4o")
+            n3 = create_node("rag", "rag_1", title=tr("workflow_page.template_local_knowledge_index", "Local Knowledge Index"), provider_id="local", parameters={"top_k": 3})
+            n4 = create_node("llm", "llm_1", title=tr("workflow_page.template_local_reasoning", "Local Reasoning (Qwen)"), provider_id="local", model_id="Qwen/Qwen2.5-7B-Instruct")
             graph.add_node(n1)
             graph.add_node(n2)
             graph.add_node(n3)
@@ -516,7 +521,7 @@ class WorkflowPage(QWidget):
         if self._running:
             # The run owns a snapshot; replacing the visible graph would apply its statuses and
             # telemetry to nodes that never executed.
-            self._show_run_banner("warning", "A run is in progress. Stop it before opening another workflow.")
+            self._show_run_banner("warning", tr("workflow_page.a_run_is_in_progress", "A run is in progress. Stop it before opening another workflow."))
             return
         self.graph = graph
         index = self.privacy_combo.findData(graph.privacy_mode)
@@ -547,7 +552,7 @@ class WorkflowPage(QWidget):
         except ManifestError as exc:
             self._show_run_banner("danger", str(exc))
             return False
-        self.ctx.toast(f"Saved workflow to {target.name}", "success")
+        self.ctx.toast(tr("workflow.saved_workflow_to_name", "Saved workflow to {name}", name=target.name), "success")
         return True
 
     def load_manifest(self, path: str | Path) -> bool:
@@ -563,12 +568,14 @@ class WorkflowPage(QWidget):
 
     def _save_manifest_dialog(self) -> None:
         suggested = f"{self.graph.name or 'workflow'}.json"
-        path, _selected = QFileDialog.getSaveFileName(self, "Save workflow", suggested, MANIFEST_FILTER)
+        path, _selected = QFileDialog.getSaveFileName(self, tr("workflow.save_workflow", "Save workflow"), suggested,
+                                                      _manifest_filter())
         if path:
             self.save_manifest(path)
 
     def _open_manifest_dialog(self) -> None:
-        path, _selected = QFileDialog.getOpenFileName(self, "Open workflow", "", MANIFEST_FILTER)
+        path, _selected = QFileDialog.getOpenFileName(self, tr("workflow.open_workflow", "Open workflow"), "",
+                                                      _manifest_filter())
         if path:
             self.load_manifest(path)
 
@@ -600,14 +607,15 @@ class WorkflowPage(QWidget):
                 self.local_only_check.setChecked(False)
                 self.approve_check.setChecked(False)
                 self.destination_label.setText("")
-                self.inspector_banner.set_text("Select a node on the canvas to configure parameters and "
-                                               "execution target.")
+                self.inspector_banner.set_text(tr("workflow.select_a_node_on_the", "Select a node on the canvas to configure parameters and "
+                                               "execution target."))
                 self._build_param_controls(None)
                 self._update_compatibility(None)
                 self.vram_label.setText("")
                 return
-            self.inspector_banner.set_text(html.escape(f"Editing “{node.title}”. Changes apply immediately."))
-            self.node_kind_label.setText(f"{NODE_TYPE_LABELS.get(node.node_type, node.node_type)} · {node.id}")
+            self.inspector_banner.set_text(html.escape(tr("workflow_page.editing_node_changes_apply_immediately",
+                                                          "Editing “{title}”. Changes apply immediately.", title=node.title)))
+            self.node_kind_label.setText(f"{node_type_label(node.node_type)} · {node.id}")
             self.node_title_edit.setText(node.title)
             self._fill_provider_combo(node)
             self._fill_model_combo(node)
@@ -629,7 +637,8 @@ class WorkflowPage(QWidget):
         known = False
         for provider in list_providers():
             cloud = provider_is_cloud(provider.id)
-            combo.addItem(f"{provider.name} ({'Cloud' if cloud else 'Local'})", provider.id)
+            combo.addItem(tr("workflow_page.provider_cloud", "{name} (Cloud)", name=provider.name) if cloud
+                          else tr("workflow_page.provider_local", "{name} (Local)", name=provider.name), provider.id)
             if cloud and not allowed:
                 item = combo.model().item(combo.count() - 1)
                 if item is not None:
@@ -637,22 +646,25 @@ class WorkflowPage(QWidget):
                     item.setToolTip(reason)
             known = known or provider.id == node.provider_id
         if not known:
-            combo.addItem(f"{node.provider_id} (not available)", node.provider_id)
+            combo.addItem(tr("workflow.provider_id_not_available", "{provider_id} (not available)", provider_id=node.provider_id), node.provider_id)
         combo.setCurrentIndex(combo.findData(node.provider_id))
 
     def _update_cloud_controls(self, node: BaseNode) -> None:
         if node.is_cloud:
             name, url, host = describe_provider(node.provider_id)
-            self.destination_label.setText(f"Sends data to {host}" + (f" ({url})" if url else ""))
+            self.destination_label.setText(
+                tr("workflow_page.sends_data_to_host_url", "Sends data to {host} ({url})", host=host, url=url) if url
+                else tr("workflow_page.sends_data_to_host", "Sends data to {host}", host=host))
             allowed, reason = self.canvas.cloud_allowed(node)
-            self.approve_check.setText(f"Always allow this node to send to {name}")
+            self.approve_check.setText(tr("workflow.always_allow_this_node_to_2", "Always allow this node to send to {name}", name=name))
             self.approve_check.setEnabled(allowed)
             self.approve_check.setChecked(node.cloud_approved)
             if not allowed:
-                self.inspector_hint.setText(f"{reason}. Choose a local provider to run this node.")
+                self.inspector_hint.setText(tr("workflow_page.reason_choose_a_local_provider",
+                                               "{reason}. Choose a local provider to run this node.", reason=reason))
         else:
-            self.destination_label.setText("Runs on this device; nothing is sent to the cloud.")
-            self.approve_check.setText("Always allow this node to send to a cloud provider")
+            self.destination_label.setText(tr("workflow.runs_on_this_device_nothing", "Runs on this device; nothing is sent to the cloud."))
+            self.approve_check.setText(tr("workflow.always_allow_this_node_to", "Always allow this node to send to a cloud provider"))
             self.approve_check.setChecked(False)
             self.approve_check.setEnabled(False)
 
@@ -734,12 +746,13 @@ class WorkflowPage(QWidget):
         self.compat_banner.setProperty("banner", "danger" if result.blocking else "warning")
         self.compat_banner.style().unpolish(self.compat_banner)
         self.compat_banner.style().polish(self.compat_banner)
-        title = "This provider cannot run this node." if result.blocking else "Check this node's model."
+        title = (tr("workflow_page.this_provider_cannot_run_this_node", "This provider cannot run this node.")
+                 if result.blocking else tr("workflow_page.check_this_node_s_model", "Check this node's model."))
         self.compat_banner.set_text(f"<b>{html.escape(title)}</b> {html.escape(result.reason)}")
         self.compat_banner.setVisible(True)
         options = self.canvas.alternatives(node) if result.blocking else []
         for option in options:
-            widget = button(f"Use {option.label()}", tooltip="Switch this node to this provider")
+            widget = button(tr("workflow.use_label", "Use {label}", label=option.label()), tooltip=tr("workflow.switch_this_node_to_this", "Switch this node to this provider"))
             widget.clicked.connect(lambda _checked=False, o=option: self._apply_alternative(o))
             self.alternatives_layout.addWidget(widget)
             self.alternative_buttons.append(widget)
@@ -752,14 +765,14 @@ class WorkflowPage(QWidget):
         ok, reason = self.canvas.set_node_target(node.id, option.provider_id, option.model_id or None)
         self._on_node_selected(node.id)
         if ok:
-            self.inspector_hint.setText(f"Switched to {option.provider_name}.")
+            self.inspector_hint.setText(tr("workflow.switched_to_provider_name", "Switched to {provider_name}.", provider_name=option.provider_name))
         else:
             self.inspector_hint.setText(reason)
 
     def compatibility_problems(self, graph: WorkflowGraph | None = None) -> list[str]:
         """User-facing reasons why nodes of ``graph`` cannot run (same check as the runner)."""
         target = graph or self.graph
-        return [f"'{node.title}': {result.reason}"
+        return [tr("workflow_page.node_title_reason", "'{title}': {reason}", title=node.title, reason=result.reason)
                 for node, result in target.compatibility_issues(self.canvas.capability_matrix())]
 
     # ---------------------------------------------------------------- Node parameters
@@ -773,9 +786,9 @@ class WorkflowPage(QWidget):
         for spec in specs:
             widget = self._param_widget(spec, node.parameters.get(spec.key, spec.default))
             if spec.tooltip:
-                widget.setToolTip(spec.tooltip)
+                widget.setToolTip(spec.display_tooltip())
             self.param_widgets[spec.key] = widget
-            self.params_form.addRow(f"{spec.label}:", widget)
+            self.params_form.addRow(f"{spec.display_label()}:", widget)
         self._update_param_notes(node)
 
     def _param_widget(self, spec: ParamSpec, value: Any) -> QWidget:
@@ -787,7 +800,7 @@ class WorkflowPage(QWidget):
             return widget
         if spec.kind == "choice":
             widget = QComboBox()
-            for text, data in spec.choices:
+            for text, data in spec.display_choices():
                 widget.addItem(text, data)
             index = next((i for i, (_t, data) in enumerate(spec.choices) if data == value), -1)
             widget.setCurrentIndex(index if index >= 0 else 0)
@@ -800,7 +813,7 @@ class WorkflowPage(QWidget):
                             int(spec.maximum if spec.maximum is not None else 1_000_000))
             widget.setSingleStep(int(spec.step or 1))
             if spec.suffix:
-                widget.setSuffix(spec.suffix)
+                widget.setSuffix(spec.display_suffix())
             try:
                 widget.setValue(int(float(value)))
             except (TypeError, ValueError):
@@ -814,7 +827,7 @@ class WorkflowPage(QWidget):
                             float(spec.maximum if spec.maximum is not None else 1_000.0))
             widget.setSingleStep(float(spec.step or 0.1))
             if spec.suffix:
-                widget.setSuffix(spec.suffix)
+                widget.setSuffix(spec.display_suffix())
             try:
                 widget.setValue(float(value))
             except (TypeError, ValueError):
@@ -850,8 +863,7 @@ class WorkflowPage(QWidget):
     def _show_vram_limit(self, node: BaseNode) -> None:
         limit = node.parameters.get("vram_context_limit") if node.node_type == "llm" else None
         if limit and not node.is_cloud:
-            self.vram_label.setText(f"On this device the context is clamped to {int(limit):,} tokens "
-                                    "(what fits in memory, from the advisor).")
+            self.vram_label.setText(tr("workflow.on_this_device_the_context", "On this device the context is clamped to {int:,} tokens (what fits in memory, from the advisor).", int=int(limit)))
         else:
             self.vram_label.setText("")
 
@@ -912,7 +924,7 @@ class WorkflowPage(QWidget):
 
         self._discovering = True
         self.refresh_providers_btn.setEnabled(False)
-        self.discovery_status.setText("Checking providers…")
+        self.discovery_status.setText(tr("workflow.checking_providers", "Checking providers…"))
         facts = getattr(getattr(self.ctx, "runtime", None), "runtime_caps", None) or None
         service = discovery.service()
 
@@ -937,20 +949,25 @@ class WorkflowPage(QWidget):
             return
         self._discovering = False
         self.refresh_providers_btn.setEnabled(True)
-        self.discovery_status.setText(f"Provider check failed: {message}")
+        self.discovery_status.setText(tr("workflow.provider_check_failed_message", "Provider check failed: {message}", message=message))
 
     def _show_discovery_status(self, matrix: Any) -> None:
         matrix = matrix or self.canvas.capability_matrix()
         live = [e for e in matrix.providers.values() if e.live]
         if not matrix.created_at:
-            self.discovery_status.setText("Provider capabilities: built-in table (not checked yet).")
+            self.discovery_status.setText(tr("workflow.provider_capabilities_built_in_table", "Provider capabilities: built-in table (not checked yet)."))
             return
-        parts = [f"{e.name}: {len(e.models)} models" for e in live]
+        parts = [tr("workflow_page.provider_model_count", "{name}: {count} models", name=e.name, count=len(e.models))
+                 for e in live]
         ollama = matrix.entry("ollama")
         if ollama is not None and ollama.status == "unavailable":
-            parts.append("Ollama is not running")
-        self.discovery_status.setText("Providers checked. " + ("; ".join(parts) if parts else
-                                                              "No live model lists (no keys or servers)."))
+            parts.append(tr("workflow_page.ollama_is_not_running", "Ollama is not running"))
+        if parts:
+            self.discovery_status.setText(tr("workflow_page.providers_checked_details", "Providers checked. {details}",
+                                             details="; ".join(parts)))
+        else:
+            self.discovery_status.setText(tr("workflow_page.providers_checked_no_live_lists",
+                                             "Providers checked. No live model lists (no keys or servers)."))
 
     _PROMPT_PARAMETERS = {"input": "value", "tts": "text", "embedding": "text", "rag": "query"}
 
@@ -1007,14 +1024,20 @@ class WorkflowPage(QWidget):
         lines = []
         for node in graph.get_cloud_nodes():
             name, _url, host = describe_provider(node.provider_id)
-            note = "always allowed" if node.cloud_approved else "you review the payload first"
+            note = (tr("workflow_page.always_allowed", "always allowed") if node.cloud_approved
+                    else tr("workflow_page.you_review_the_payload_first", "you review the payload first"))
             lines.append(f"• {node.title}: {name} → {host} ({note})")
-        mode = "Cloud-Only" if graph.privacy_mode == PrivacyMode.CLOUD_ONLY else "Hybrid"
         dlg = QMessageBox(self)
-        dlg.setWindowTitle("Confirm Cloud Egress")
+        dlg.setWindowTitle(tr("workflow.confirm_cloud_egress", "Confirm Cloud Egress"))
         dlg.setIcon(QMessageBox.Icon.Warning)
-        dlg.setText(f"{mode} mode: this workflow will dispatch data to external cloud APIs:\n\n"
-                    + "\n".join(lines) + "\n\nProceed?")
+        if graph.privacy_mode == PrivacyMode.CLOUD_ONLY:
+            dlg.setText(tr("workflow_page.confirm_cloud_only_run",
+                           "Cloud-Only mode: this workflow will dispatch data to external cloud APIs:\n\n"
+                           "{lines}\n\nProceed?", lines="\n".join(lines)))
+        else:
+            dlg.setText(tr("workflow_page.confirm_hybrid_run",
+                           "Hybrid mode: this workflow will dispatch data to external cloud APIs:\n\n"
+                           "{lines}\n\nProceed?", lines="\n".join(lines)))
         dlg.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
         dlg.setDefaultButton(QMessageBox.StandardButton.Cancel)
         # exec() returns a plain int; compare as the enum so the check never depends on int/enum equality.
@@ -1028,11 +1051,12 @@ class WorkflowPage(QWidget):
         # Capability check first: never ask for cloud consent for a run the runner would refuse.
         problems = self.compatibility_problems(graph)
         if problems:
-            message = "Run refused: incompatible provider. " + " ".join(problems)
+            message = tr("workflow_page.run_refused_incompatible_provider", "Run refused: incompatible provider. {problems}",
+                         problems=" ".join(problems))
             self._show_run_banner("danger", message)
             for node_id in self.canvas.incompatible_nodes():
                 self.canvas.set_node_status(node_id, "error")
-            self.ctx.toast("Some nodes cannot run on their provider.", "error")
+            self.ctx.toast(tr("workflow.some_nodes_cannot_run_on", "Some nodes cannot run on their provider."), "error")
             return
         # Pre-dispatch Privacy Check (Local-Only graphs with cloud nodes are refused by the runner)
         if graph.privacy_mode in (PrivacyMode.HYBRID, PrivacyMode.CLOUD_ONLY) and graph.has_cloud_nodes():
@@ -1049,10 +1073,10 @@ class WorkflowPage(QWidget):
         self.canvas.clear_statuses()
         self._consent_gate.timeout_s = self._consent_timeout()
         self.run_btn.setEnabled(False)
-        self.run_btn.setText("Running...")
+        self.run_btn.setText(tr("workflow.running", "Running..."))
         for widget in (self.template_combo, self.open_btn, self.canvas):
             widget.setEnabled(False)
-        self._show_run_banner("info", "Running workflow…")
+        self._show_run_banner("info", tr("workflow_page.running_workflow", "Running workflow…"))
         gate = self._consent_gate
         signals = self._run_signals
         records = self._local_llm_records(snapshot)
@@ -1074,11 +1098,12 @@ class WorkflowPage(QWidget):
             if res.error_code == ERROR_INCOMPATIBLE_PROVIDER:
                 self.canvas.refresh_node()
             kind = "warning" if res.error_code == ERROR_CONSENT_DENIED else "danger"
-            message = res.error_message or "Execution failed."
+            message = res.error_message or tr("workflow_page.execution_failed", "Execution failed.")
             self._show_run_banner(kind, message)
             self.ctx.toast(message, "warning" if kind == "warning" else "error")
             return
-        self._show_run_banner("success", f"Run finished in {res.total_latency_ms:.0f} ms.")
+        self._show_run_banner("success", tr("workflow_page.run_finished_in_ms", "Run finished in {latency_ms:.0f} ms.",
+                                            latency_ms=res.total_latency_ms))
         self.tabs.setCurrentIndex(1)
 
     def _on_run_failed(self, message: str) -> None:
@@ -1087,9 +1112,9 @@ class WorkflowPage(QWidget):
         self.ctx.toast(message, "error")
 
     def _show_telemetry(self, res: WorkflowResult, graph: WorkflowGraph) -> None:
-        self.stat_latency.setText(f"Latency: {res.total_latency_ms:.1f} ms")
-        self.stat_cost.setText(f"Cost: ${res.total_cost_usd:.6f}")
-        self.stat_tokens.setText(f"Tokens: {res.total_tokens}")
+        self.stat_latency.setText(tr("workflow.latency_total_latency_ms_1f", "Latency: {total_latency_ms:.1f} ms", total_latency_ms=res.total_latency_ms))
+        self.stat_cost.setText(tr("workflow.cost_total_cost_usd_6f", "Cost: ${total_cost_usd:.6f}", total_cost_usd=res.total_cost_usd))
+        self.stat_tokens.setText(tr("workflow.tokens_total_tokens", "Tokens: {total_tokens}", total_tokens=res.total_tokens))
         self.telemetry_table.setRowCount(0)
         for nid, tel in res.telemetry.items():
             node = graph.nodes.get(nid)
@@ -1105,7 +1130,7 @@ class WorkflowPage(QWidget):
     def _finish_run(self) -> None:
         self._running = False
         self.run_btn.setEnabled(True)
-        self.run_btn.setText("▶ Run Pipeline")
+        self.run_btn.setText(tr("workflow.run_pipeline", "▶ Run Pipeline"))
         for widget in (self.template_combo, self.open_btn, self.canvas):
             widget.setEnabled(True)
 
@@ -1174,17 +1199,26 @@ class WorkflowPage(QWidget):
         assessment = self._advisor.evaluate(queries, in_toks, out_toks)
 
         self.decision_banner.set_text(
-            f"Recommended Strategy: {assessment.recommended_strategy}\n{assessment.strategic_rationale}"
+            tr("workflow.recommended_strategy_recommended_strategy_strategic", "Recommended Strategy: {recommended_strategy}\n{strategic_rationale}", recommended_strategy=assessment.recommended_strategy, strategic_rationale=assessment.strategic_rationale)
         )
 
+        def per_month(value: float) -> str:
+            return tr("workflow_page.usd_per_month", "${value:,.2f} / month", value=value)
+
         rows = [
-            ("Direct API Costs", f"${assessment.cloud_monthly_cost_usd:,.2f} / month", "$0.00 / month"),
-            ("Local Electricity Overhead", "$0.00 / month", f"${self._advisor.hardware.monthly_electricity_usd:,.2f} / month"),
-            ("Hardware Amortization", "$0.00 / month", f"${self._advisor.hardware.monthly_amortization_usd:,.2f} / month"),
-            ("Total Monthly Net Cost", f"${assessment.cloud_monthly_cost_usd:,.2f} / month", f"${assessment.local_monthly_cost_usd:,.2f} / month"),
-            ("Monthly Net Savings", f"— (${assessment.monthly_savings_usd:,.2f} difference)", f"${assessment.monthly_savings_usd:,.2f} ({assessment.savings_percentage:.1f}%)"),
-            ("Average Latency", f"{assessment.latency_cloud_ms:.1f} ms (network + compute)", f"{assessment.latency_local_ms:.1f} ms (PCIe direct)"),
-            ("Break-Even Threshold", f"{assessment.break_even_queries_per_day:,} queries / day", f"Parity reached in {assessment.break_even_days:.1f} days"),
+            (tr("workflow_page.direct_api_costs", "Direct API Costs"), per_month(assessment.cloud_monthly_cost_usd), per_month(0.0)),
+            (tr("workflow_page.local_electricity_overhead", "Local Electricity Overhead"), per_month(0.0), per_month(self._advisor.hardware.monthly_electricity_usd)),
+            (tr("workflow_page.hardware_amortization", "Hardware Amortization"), per_month(0.0), per_month(self._advisor.hardware.monthly_amortization_usd)),
+            (tr("workflow_page.total_monthly_net_cost", "Total Monthly Net Cost"), per_month(assessment.cloud_monthly_cost_usd), per_month(assessment.local_monthly_cost_usd)),
+            (tr("workflow_page.monthly_net_savings", "Monthly Net Savings"),
+             tr("workflow_page.usd_difference", "— (${value:,.2f} difference)", value=assessment.monthly_savings_usd),
+             f"${assessment.monthly_savings_usd:,.2f} ({assessment.savings_percentage:.1f}%)"),
+            (tr("workflow_page.average_latency", "Average Latency"),
+             tr("workflow_page.latency_network_compute", "{latency_ms:.1f} ms (network + compute)", latency_ms=assessment.latency_cloud_ms),
+             tr("workflow_page.latency_pcie_direct", "{latency_ms:.1f} ms (PCIe direct)", latency_ms=assessment.latency_local_ms)),
+            (tr("workflow_page.break_even_threshold", "Break-Even Threshold"),
+             tr("workflow_page.queries_per_day", "{count:,} queries / day", count=assessment.break_even_queries_per_day),
+             tr("workflow_page.parity_reached_in_days", "Parity reached in {days:.1f} days", days=assessment.break_even_days)),
         ]
 
         for r_idx, (dimension, cloud_val, local_val) in enumerate(rows):
@@ -1202,5 +1236,5 @@ class WorkflowPage(QWidget):
         self.test_suite_list.clear()
         for tc in suite:
             challenges = ", ".join(tc.expected_challenges)
-            item = QListWidgetItem(f"[{tc.category.upper()}]  {tc.text}\n  ↳ Challenges: {challenges}")
+            item = QListWidgetItem(tr("workflow.upper_text_challenges_challenges", "[{upper}]  {text}\n  ↳ Challenges: {challenges}", upper=tc.category.upper(), text=tc.text, challenges=challenges))
             self.test_suite_list.addItem(item)

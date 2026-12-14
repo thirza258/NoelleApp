@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QCompleter, QFrame, QHBoxLayout, QWidget
 
 from noelle.app.ui.widgets.common import SearchField, icon_button
+from noelle.app.i18n import tr
 
 
 class AppToolBar(QFrame):
@@ -27,7 +28,7 @@ class AppToolBar(QFrame):
         layout.setContentsMargins(12, 5, 10, 5)
         layout.setSpacing(8)
 
-        self.search = SearchField("Search pages and commands")
+        self.search = SearchField(tr("app_bar.search_pages_and_commands", "Search pages and commands"))
         self.search.setMinimumWidth(220)
         self.search.setMaximumWidth(360)
         self.search.returnPressed.connect(self._emit_search)
@@ -36,22 +37,22 @@ class AppToolBar(QFrame):
         self.model = QComboBox()
         self.model.setMinimumWidth(230)
         self.model.setMaximumWidth(340)
-        self.model.setToolTip("Active model — selecting one opens it in the Workspace")
-        self.model.addItem("No active model", None)
+        self.model.setToolTip(tr("app_bar.active_model_selecting_one_opens", "Active model — selecting one opens it in the Workspace"))
+        self.model.addItem(tr("app_bar.no_active_model", "No active model"), None)
         self.model.currentIndexChanged.connect(self._model_changed)
         layout.addWidget(self.model)
 
         layout.addStretch(1)
 
-        self.inspector_btn = icon_button("columns", "Toggle inspector", checkable=True)
+        self.inspector_btn = icon_button("columns", tr("app_bar.toggle_inspector", "Toggle inspector"), checkable=True)
         self.inspector_btn.toggled.connect(self.inspector_toggled)
         layout.addWidget(self.inspector_btn)
 
-        self.notify_btn = icon_button("bell", "Notifications")
+        self.notify_btn = icon_button("bell", tr("app_bar.notifications", "Notifications"))
         self.notify_btn.clicked.connect(self.notifications_requested)
         layout.addWidget(self.notify_btn)
 
-        self.settings_btn = icon_button("sliders", "Settings")
+        self.settings_btn = icon_button("sliders", tr("app_bar.settings", "Settings"))
         self.settings_btn.clicked.connect(self.settings_requested)
         layout.addWidget(self.settings_btn)
 
@@ -70,7 +71,7 @@ class AppToolBar(QFrame):
         self._populating = True
         try:
             self.model.clear()
-            self.model.addItem("No active model", None)
+            self.model.addItem(tr("app_bar.no_active_model", "No active model"), None)
             for repo_id in repo_ids:
                 self.model.addItem(repo_id, repo_id)
             if active:
@@ -100,7 +101,7 @@ class AppToolBar(QFrame):
         self.inspector_btn.blockSignals(False)
 
     def set_notification_count(self, count: int) -> None:
-        self.notify_btn.setToolTip(f"Notifications ({count})" if count else "Notifications")
+        self.notify_btn.setToolTip(tr("app_bar.notifications_count", "Notifications ({count})", count=count) if count else tr("app_bar.notifications", "Notifications"))
 
     # -------------------------------------------------------------- internal
     def _emit_search(self) -> None:

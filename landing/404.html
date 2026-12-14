@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Page not found — Noelle</title>
-  <meta name="description" content="This page doesn&#x27;t exist.">
+  <meta name="description" content="This page doesn’t exist.">
   <link rel="canonical" href="https://noelle.nevatal.id/404.html">
   <link rel="describedby" type="text/markdown" href="/auth.md">
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Overview">
-  <meta property="og:type" content="article">
+  <meta property="og:type" content="website">
   <meta property="og:title" content="Page not found — Noelle">
-  <meta property="og:description" content="This page doesn&#x27;t exist.">
+  <meta property="og:description" content="This page doesn’t exist.">
   <meta property="og:url" content="https://noelle.nevatal.id/404.html">
+  <meta property="og:locale" content="en_US">
   <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
@@ -21,10 +22,11 @@
   <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
     if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
   <script src="/config.js"></script>
+  <script src="/i18n.js" defer></script>
   <script src="/agent.js" defer></script>
   <script src="/main.js" defer></script>
 </head>
-<body>
+<body data-page="404">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
       <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
       <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
@@ -49,31 +51,32 @@
     </defs></svg>
   <header class="site-header">
     <div class="container nav">
-      <a class="brand" href="/" aria-label="Noelle home">
+      <a class="brand" href="/" aria-label="Noelle home" data-i18n-attr="aria-label:nav.home">
         <img src="/assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
       </a>
-      <nav class="nav-links" aria-label="Main">
-        <a href="/#features">Features</a>
-        <a href="/docs/">Docs</a>
-        <a href="/docs/quickstart/">Quick start</a>
-        <a href="/docs/api/">API</a>
-        <a href="/#faq">FAQ</a>
+      <nav class="nav-links" aria-label="Main" data-i18n-attr="aria-label:nav.main">
+        <a href="/#features" data-i18n="nav.features">Features</a>
+        <a href="/docs/" data-i18n="nav.docs">Docs</a>
+        <a href="/docs/quickstart/" data-i18n="footer.quickstart">Quick start</a>
+        <a href="/docs/api/" data-i18n="docs.api">API</a>
+        <a href="/#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
       <div class="nav-actions">
-        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Language</span><select data-language-switch aria-label="Language" data-i18n-attr="aria-label:nav.language"><option value="en" selected>English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
           <svg class="icon"><use href="#i-menu"/></svg></button>
-        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark" data-i18n-attr="aria-label:nav.theme">
           <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
         </button>
         <a class="btn btn-primary btn-small" href="/#download" data-link="download">
-          <svg class="icon"><use href="#i-download"/></svg><span>Download</span></a>
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Download</span></a>
       </div>
     </div>
   </header>
   <main class="container notfound">
-    <h1>Page not found</h1>
-    <p class="lead" style="margin-inline:auto">That page doesn't exist — it may have moved.</p>
-    <p><a class="btn btn-primary" href="/">Go to the home page</a> <a class="btn btn-ghost" href="/docs/">Read the docs</a></p>
+    <h1 data-i18n="notfound.title">Page not found</h1>
+    <p class="lead" style="margin-inline:auto" data-i18n="notfound.lead">That page doesn’t exist — it may have moved.</p>
+    <p><a class="btn btn-primary" href="/" data-i18n="notfound.home">Go to the home page</a> <a class="btn btn-ghost" href="/docs/" data-i18n="notfound.docs">Read the docs</a></p>
   </main>
   <footer class="site-footer">
     <div class="container">
@@ -91,8 +94,8 @@
         <span><a href="/docs/privacy/" data-i18n="footer.privacyPolicy">Privacy Policy</a> ·
           <a href="/docs/terms/" data-i18n="footer.terms">Terms of Service</a> ·
           <a href="/docs/changelog/" data-i18n="footer.changelog">Changelog</a> ·
-          <a href="llms.txt">llms.txt</a> ·
-          <a href="auth.md">auth.md</a> ·
+          <a href="/llms.txt">llms.txt</a> ·
+          <a href="/auth.md">auth.md</a> ·
           <a href="/#download" data-link="source" data-i18n="footer.source">Source code</a> ·
           <a href="/sitemap.xml">sitemap.xml</a></span>
       </div>

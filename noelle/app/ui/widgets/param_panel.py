@@ -8,15 +8,20 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSlider, QSpinBox, QVBoxLayout, QWidget
 
 from noelle.app.ui.widgets.common import label
+from noelle.app.i18n import tr
 
 # key, label, minimum, maximum, step, decimals, tooltip
 SPECS: list[tuple[str, str, float, float, float, int, str]] = [
-    ("temperature", "Temperature", 0.0, 2.0, 0.05, 2, "0 = greedy decoding; higher = more random"),
-    ("top_p", "Top-p", 0.05, 1.0, 0.01, 2, "Nucleus sampling: keep the smallest token set with this probability mass"),
-    ("top_k", "Top-k", 0, 200, 1, 0, "Keep only the k most likely tokens (0 = disabled)"),
-    ("repetition_penalty", "Repetition penalty", 0.8, 2.0, 0.01, 2, "Values above 1 discourage repeating tokens"),
-    ("max_new_tokens", "Max new tokens", 16, 8192, 16, 0,
-     "Upper bound; the runtime clamps it to the context window and free memory"),
+    ("temperature", tr("evaluate.temperature", "Temperature"), 0.0, 2.0, 0.05, 2,
+     tr("param_panel.temperature_tip", "0 = greedy decoding; higher = more random")),
+    ("top_p", tr("param_panel.top_p", "Top-p"), 0.05, 1.0, 0.01, 2,
+     tr("param_panel.top_p_tip", "Nucleus sampling: keep the smallest token set with this probability mass")),
+    ("top_k", tr("param_panel.top_k", "Top-k"), 0, 200, 1, 0,
+     tr("param_panel.top_k_tip", "Keep only the k most likely tokens (0 = disabled)")),
+    ("repetition_penalty", tr("param_panel.repetition_penalty", "Repetition penalty"), 0.8, 2.0, 0.01, 2,
+     tr("param_panel.repetition_penalty_tip", "Values above 1 discourage repeating tokens")),
+    ("max_new_tokens", tr("evaluate.max_new_tokens", "Max new tokens"), 16, 8192, 16, 0,
+     tr("param_panel.max_new_tokens_tip", "Upper bound; the runtime clamps it to the context window and free memory")),
 ]
 
 
@@ -82,13 +87,13 @@ class ParamPanel(QWidget):
         self.seed = QSpinBox()
         self.seed.setRange(-1, 2_147_483_647)
         self.seed.setValue(int(defaults.get("seed", -1) if defaults.get("seed") is not None else -1))
-        self.seed.setSpecialValueText("random")
-        self.seed.setToolTip("Fix the sampling seed for reproducible outputs (-1 = random)")
+        self.seed.setSpecialValueText(tr("param_panel.random", "random"))
+        self.seed.setToolTip(tr("param.fix_the_sampling_seed_for", "Fix the sampling seed for reproducible outputs (-1 = random)"))
         if show_seed:
             seed_row = QWidget()
             seed_layout = QHBoxLayout(seed_row)
             seed_layout.setContentsMargins(0, 0, 0, 0)
-            seed_layout.addWidget(label("Seed", "muted"))
+            seed_layout.addWidget(label(tr("param.seed", "Seed"), "muted"))
             seed_layout.addStretch(1)
             seed_layout.addWidget(self.seed)
             grid.addWidget(seed_row, len(SPECS) // columns + (1 if len(SPECS) % columns else 0), 0)

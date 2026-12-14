@@ -24,6 +24,7 @@ from noelle.app.context import AppContext
 from noelle.app.services.task_runner import runner
 from noelle.app.ui.widgets.chat_canvas import doc_css
 from noelle.app.ui.widgets.common import Pill, Spinner, button, label, open_external_url
+from noelle.app.i18n import tr
 
 ALLOWED_HOSTS = ("huggingface.co", "cdn-uploads.huggingface.co", "cdn-avatars.huggingface.co",
                  "cas-bridge.xethub.hf.co")
@@ -135,7 +136,7 @@ class DocsViewer(QWidget):
         root.setContentsMargins(18, 12, 18, 0)
         root.setSpacing(10)
         head = QHBoxLayout()
-        head.addWidget(label("Model card", "h2"))
+        head.addWidget(label(tr("docs_viewer.model_card", "Model card"), "h2"))
         self.license = Pill("", "unknown")
         head.addWidget(self.license)
         self.sandbox = label("", "faint")
@@ -143,18 +144,18 @@ class DocsViewer(QWidget):
         head.addStretch(1)
         self.spinner = Spinner(16)
         head.addWidget(self.spinner)
-        self.license_btn = button("License on the Hub", "shield", "ghost")
+        self.license_btn = button(tr("docs_viewer.license_on_the_hub", "License on the Hub"), "shield", "ghost")
         self.license_btn.clicked.connect(self._open_license)
         head.addWidget(self.license_btn)
         root.addLayout(head)
         use_web = bool(ctx.settings.get("ui.use_webengine", False)) and _webengine_usable()
         self.web = _make_web_view() if use_web else None
         if self.web is not None:
-            self.sandbox.setText("sandboxed · scripts disabled")
+            self.sandbox.setText(tr("docs_viewer.sandboxed_scripts_disabled", "sandboxed · scripts disabled"))
             root.addWidget(self.web, 1)
             self.text = None
         else:
-            self.sandbox.setText("plain-text renderer")
+            self.sandbox.setText(tr("docs_viewer.plain_text_renderer", "plain-text renderer"))
             self.text = QTextBrowser()
             self.text.setOpenLinks(False)
             self.text.anchorClicked.connect(open_external_url)
@@ -165,7 +166,7 @@ class DocsViewer(QWidget):
         if summary is None or summary.id == self._repo:
             return
         self._repo = summary.id
-        self.license.set_text(str(summary.license or "license unknown"))
+        self.license.set_text(str(summary.license or tr("docs_viewer.license_unknown", "license unknown")))
         self.spinner.start()
         record = self.ctx.registry.get_model(summary.id, source="hub")
         local = Path(record.local_path) / "README.md" if record and record.local_path else None
@@ -176,13 +177,15 @@ class DocsViewer(QWidget):
             return self.ctx.hf.fetch_readme(summary.id)
 
         runner().submit(fetch, on_result=lambda text, repo=summary.id: self._render(repo, text),
-                        on_error=lambda msg: self._render(summary.id, f"Could not load the model card: {msg}"))
+                        on_error=lambda msg: self._render(summary.id, tr("docs_viewer.could_not_load_model_card",
+                                                                         "Could not load the model card: {msg}",
+                                                                         msg=msg)))
 
     def _render(self, repo: str, markdown: str) -> None:
         if repo != self._repo:
             return
         self.spinner.stop()
-        body, meta = strip_front_matter(markdown or "*This repository has no README.*")
+        body, meta = strip_front_matter(markdown or tr("docs_viewer.no_readme", "*This repository has no README.*"))
         if meta.get("license") and not self.license.text().strip("● ").strip():
             self.license.set_text(meta["license"])
         if self.web is not None:

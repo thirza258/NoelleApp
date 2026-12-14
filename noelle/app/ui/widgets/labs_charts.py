@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, Q
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from noelle.app import theme
+from noelle.app.i18n import tr
 
 
 def series_colors() -> list[str]:
@@ -22,8 +23,6 @@ def pct(value: float) -> str:
 
 
 class _Chart(QWidget):
-    empty_text = "Run the lab to see this chart."
-
     def __init__(self, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.title = title
@@ -50,7 +49,8 @@ class _Chart(QWidget):
     def _empty(self, painter: QPainter) -> None:
         painter.setFont(self._font(12))
         painter.setPen(QColor(theme.TEXT_FAINT))
-        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.empty_text)
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                         tr("labs_charts.run_the_lab_to_see_this_chart", "Run the lab to see this chart."))
 
     def _legend(self, painter: QPainter, entries: Sequence[tuple[str, str]], top: float) -> None:
         painter.setFont(self._font(11))
@@ -150,7 +150,8 @@ class LineChart(_Chart):
                 painter.drawText(QRectF(x - 24, plot.bottom() + 3, 48, 14), Qt.AlignmentFlag.AlignCenter,
                                  self.x_format(tick))
             painter.drawText(QRectF(plot.left(), plot.bottom() + 16, plot.width(), 14), Qt.AlignmentFlag.AlignCenter,
-                             f"{self.x_label}   ·   y: {self.y_label}")
+                             tr("labs_charts.axis_caption", "{x_label}   ·   y: {y_label}",
+                                x_label=self.x_label, y_label=self.y_label))
             for index, (_name, points) in enumerate(self.series):
                 color = QColor(colors[index % len(colors)])
                 pen = QPen(color, 2)
@@ -240,7 +241,8 @@ class HistogramChart(_Chart):
                 painter.drawText(QRectF(x - 24, plot.bottom() + 3, 48, 14), Qt.AlignmentFlag.AlignCenter,
                                  f"{self.edges[b]:.2f}")
             painter.drawText(QRectF(plot.left(), plot.bottom() + 16, plot.width(), 14), Qt.AlignmentFlag.AlignCenter,
-                             f"{self.x_label}   ·   y: share of each group")
+                             tr("labs_charts.axis_caption_share", "{x_label}   ·   y: share of each group",
+                                x_label=self.x_label))
             self._legend(painter, [(name, color) for name, (_n, _c, color) in zip(names, self.series)],
                          plot.bottom() + 35)
         finally:

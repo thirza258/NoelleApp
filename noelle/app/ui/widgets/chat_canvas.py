@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app import icons, theme
 from noelle.app.ui.widgets.common import Spinner, icon_button, label, open_external_url
@@ -103,7 +104,7 @@ class MessageView(QFrame):
         badge.setPixmap(icons.pixmap("user" if is_user else ("alert" if role == "error" else "sparkles"),
                                      theme.TEXT_MUTED if is_user else theme.ACCENT, 15))
         head.addWidget(badge)
-        head.addWidget(label("You" if is_user else (name or "Assistant"), "h3"))
+        head.addWidget(label(tr("chat_canvas.you", "You") if is_user else (name or tr("chat_canvas.assistant", "Assistant")), "h3"))
         self.status = label("", "faint")
         head.addWidget(self.status)
         self.spinner = Spinner(14)
@@ -111,7 +112,7 @@ class MessageView(QFrame):
         head.addStretch(1)
         self.metrics = label("", "faint")
         head.addWidget(self.metrics)
-        self.copy_btn = icon_button("copy", "Copy", size=24, icon_size=13)
+        self.copy_btn = icon_button("copy", tr("chat_canvas.copy", "Copy"), size=24, icon_size=13)
         self.copy_btn.clicked.connect(lambda: QGuiApplication.clipboard().setText(self._text))
         head.addWidget(self.copy_btn)
         root.addLayout(head)
@@ -153,18 +154,19 @@ class MessageView(QFrame):
     def set_metrics(self, metrics: dict[str, Any]) -> None:
         parts = []
         if metrics.get("ttft_ms") is not None:
-            parts.append(f"TTFT {metrics['ttft_ms']:.0f} ms")
+            parts.append(tr("chat_canvas.ttft_ms", "TTFT {ms:.0f} ms", ms=metrics["ttft_ms"]))
         if metrics.get("tokens_per_second"):
-            parts.append(f"{metrics['tokens_per_second']:.1f} tok/s")
+            parts.append(tr("chat_canvas.tokens_per_second", "{rate:.1f} tok/s", rate=metrics["tokens_per_second"]))
         if metrics.get("completion_tokens") is not None:
-            parts.append(f"{metrics['completion_tokens']} tokens")
+            parts.append(tr("chat_canvas.completion_tokens", "{count} tokens", count=metrics["completion_tokens"]))
         if metrics.get("peak_memory_bytes"):
-            parts.append(f"peak {format_bytes(metrics['peak_memory_bytes'])}")
+            parts.append(tr("chat_canvas.peak_memory", "peak {size}", size=format_bytes(metrics["peak_memory_bytes"])))
         if metrics.get("finish_reason") and metrics["finish_reason"] != "stop":
             parts.append(metrics["finish_reason"])
         tuning = metrics.get("tuning") or {}
         if tuning.get("clamped"):
-            parts.append(f"max tokens clamped to {tuning.get('max_new_tokens')}")
+            parts.append(tr("chat_canvas.max_tokens_clamped", "max tokens clamped to {count}",
+                            count=tuning.get("max_new_tokens")))
             self.metrics.setToolTip(str(tuning.get("reason") or ""))
         self.metrics.setText(" · ".join(parts))
 
@@ -174,9 +176,10 @@ class MessageView(QFrame):
             return
         names = []
         for source in sources[:8]:
-            title = source.get("source") or source.get("title") or source.get("url") or "source"
+            title = (source.get("source") or source.get("title") or source.get("url")
+                     or tr("chat_canvas.source", "source"))
             names.append(f"[{source.get('index', '?')}] {title}")
-        self.sources.setText("Sources: " + "  ·  ".join(names))
+        self.sources.setText(tr("chat_canvas.sources_list", "Sources: {names}", names="  ·  ".join(names)))
         self.sources.show()
 
     def set_error(self, message: str, hint: str | None = None) -> None:

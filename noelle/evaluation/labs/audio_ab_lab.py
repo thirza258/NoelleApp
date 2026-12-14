@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from noelle.app.i18n import tr
 from noelle.evaluation import stats
 from noelle.evaluation.labs.common import (
     LabCancelled,
@@ -328,7 +329,8 @@ class ABSession:
         try:
             data = json.loads(file.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise LabInputError(f"cannot read A/B session {file}: {exc}") from exc
+            raise LabInputError(tr("audio_ab_lab.cannot_read_session", "cannot read A/B session {path}: {error}",
+                                   path=file, error=exc)) from exc
         trials = []
         for item in data.get("trials") or []:
             candidates = {}
@@ -423,7 +425,7 @@ class AudioABLab:
         """Synthesize every sentence with both systems and shuffle the A/B order per trial."""
         sentences = [t.strip() for t in texts if t and t.strip()]
         if not sentences:
-            raise LabInputError("add at least one sentence")
+            raise LabInputError(tr("audio_ab_lab.add_a_sentence", "add at least one sentence"))
         rng = random.Random(seed)
         session = ABSession(session_id=f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}",
                             system_x=system_x.to_dict(), system_y=system_y.to_dict(), trials=[], seed=seed)

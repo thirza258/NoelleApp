@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle import APP_NAME, __version__, paths
 from noelle.app import icons, theme
@@ -43,6 +44,18 @@ WORKSPACE_PROFILES: dict[str, dict[str, bool]] = {
 }
 
 
+def _profile_name(key: str) -> str:
+    """Display name of a :data:`WORKSPACE_PROFILES` key (the keys stay English: console commands use them)."""
+    names = {
+        "Standard": tr("main_window.profile_standard", "Standard"),
+        "Model development": tr("main_window.profile_model_development", "Model development"),
+        "Research & evaluation": tr("main_window.profile_research_evaluation", "Research & evaluation"),
+        "Monitoring": tr("main_window.profile_monitoring", "Monitoring"),
+        "Developer": tr("main_window.profile_developer", "Developer"),
+    }
+    return names.get(key, key)
+
+
 def _field(item: Any, name: str) -> Any:
     return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
 
@@ -51,7 +64,7 @@ class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
-        self.setWindowTitle(f"{APP_NAME} — AI Studio")
+        self.setWindowTitle(tr("main.app_name_ai_studio", "{app_name} — AI Studio", app_name=APP_NAME))
         self.setWindowIcon(icons.app_icon())
         self.setMinimumSize(1280, 800)
         self.resize(1440, 900)
@@ -96,8 +109,8 @@ class MainWindow(QMainWindow):
         content_layout.setSpacing(0)
 
         self.crash_banner = Banner("danger", "")
-        self.crash_banner.add_action("Restart runtime", self._restart_runtime, "primary")
-        self.crash_banner.add_action("Show log", self._show_worker_log)
+        self.crash_banner.add_action(tr("diagnostics.restart_runtime", "Restart runtime"), self._restart_runtime, "primary")
+        self.crash_banner.add_action(tr("main_window.show_log", "Show log"), self._show_worker_log)
         self.crash_banner.hide()
         banner_host = QWidget()
         banner_layout = QVBoxLayout(banner_host)
@@ -209,7 +222,7 @@ class MainWindow(QMainWindow):
 
         def done(added: list[str]) -> None:
             if added:
-                self.toast(f"Found {len(added)} model(s) already on this machine — see Discover › Downloaded.", "success")
+                self.toast(tr("main.found_len_model_s_already", "Found {len} model(s) already on this machine — see Discover › Downloaded.", len=len(added)), "success")
                 self._refresh_model_selector()
                 for key in ("discover", "evaluate", "labs", "compare", "storage"):
                     refresh = getattr(self.pages[key], "on_library_changed", None)
@@ -228,13 +241,14 @@ class MainWindow(QMainWindow):
             interrupted = tasks.start()
             if interrupted:
                 names = ", ".join(sorted({r.title or r.kind for r in interrupted})[:3])
-                more = f" and {len(interrupted) - 3} more" if len(interrupted) > 3 else ""
-                self.toast(f"{len(interrupted)} operation(s) were interrupted when Noelle last closed: "
-                           f"{names}{more}. Start them again if needed.", "warning")
+                if len(interrupted) > 3:
+                    self.toast(tr("main_window.operations_interrupted_and_more", "{len} operation(s) were interrupted when Noelle last closed: {names} and {more} more. Start them again if needed.", len=len(interrupted), names=names, more=len(interrupted) - 3), "warning")
+                else:
+                    self.toast(tr("main.len_operation_s_were_interrupted", "{len} operation(s) were interrupted when Noelle last closed: {names}{more}. Start them again if needed.", len=len(interrupted), names=names, more=""), "warning")
         problem = getattr(self.ctx.settings, "load_problem", None)
         if problem:
             message = problem.get("message") if isinstance(problem, dict) else None
-            self.toast(str(message or f"Your settings file could not be read, so defaults are in use ({problem})."),
+            self.toast(str(message or tr("main_window.settings_file_unreadable", "Your settings file could not be read, so defaults are in use ({problem}).", problem=problem)),
                        "error")
         self._run_integrity_checks()
         try:
@@ -278,8 +292,7 @@ class MainWindow(QMainWindow):
     def _on_restart_scheduled(self, seconds: float) -> None:
         status = self.ctx.runtime.supervisor_status()
         crash = status.get("last_crash") or {}
-        self.crash_banner.set_text(f"<b>The model runtime stopped unexpectedly.</b> {crash.get('diagnosis', '')} "
-                                   f"Restarting it automatically in {seconds:.0f} s — your work in the app is safe.")
+        self.crash_banner.set_text(tr("main.b_the_model_runtime_stopped", "<b>The model runtime stopped unexpectedly.</b> {get} Restarting it automatically in {seconds:.0f} s — your work in the app is safe.", get=crash.get('diagnosis', ''), seconds=seconds))
         self._banner_host.show()
         self._update_restart_countdown()
         self._restart_countdown.start()
@@ -296,13 +309,12 @@ class MainWindow(QMainWindow):
         try:
             free = f"{float(free_bytes) / 1024 ** 3:.1f} GB"
         except (TypeError, ValueError):
-            free = "little space"
-        self.toast(f"Low disk space: {free} free on the drive holding {path}. Downloads, quantization and "
-                   "training need room; free some space in Storage.", "warning")
+            free = tr("main_window.little_space", "little space")
+        self.toast(tr("main.low_disk_space_free_free", "Low disk space: {free} free on the drive holding {path}. Downloads, quantization and training need room; free some space in Storage.", free=free, path=path), "warning")
 
     def _on_circuit_opened(self, message: str) -> None:
         self._restart_countdown.stop()
-        self.crash_banner.set_text(f"<b>Automatic restarts paused.</b> {message}")
+        self.crash_banner.set_text(tr("main.b_automatic_restarts_paused_b", "<b>Automatic restarts paused.</b> {message}", message=message))
         self._banner_host.show()
 
     def navigate(self, key: str) -> None:
@@ -357,16 +369,25 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.ctx, self)
         if dialog.exec():
             self._refresh_account()
-            if dialog.theme_changed:
-                answer = QMessageBox.question(self, "Restart Noelle?",
-                                              "The new appearance settings are applied when Noelle restarts. "
-                                              "Restart now?",
+            language_changed = bool(getattr(dialog, "language_changed", False))
+            if dialog.theme_changed or language_changed:
+                if dialog.theme_changed and language_changed:
+                    message = tr("main_window.appearance_and_language_applied_on_restart",
+                                 "The new appearance and language settings are applied when Noelle restarts. "
+                                 "Restart now?")
+                elif dialog.theme_changed:
+                    message = tr("main.the_new_appearance_settings_are", "The new appearance settings are applied when Noelle restarts. "
+                                 "Restart now?")
+                else:
+                    message = tr("main_window.language_applied_on_restart",
+                                 "The new language is applied when Noelle restarts. Restart now?")
+                answer = QMessageBox.question(self, tr("main.restart_noelle", "Restart Noelle?"), message,
                                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
                 if answer == QMessageBox.StandardButton.Yes:
                     self.restart_app()
                     return
             if dialog.runtime_restart_needed:
-                self.toast("Runtime settings changed — restarting the model runtime.", "info")
+                self.toast(tr("main.runtime_settings_changed_restarting_the", "Runtime settings changed — restarting the model runtime."), "info")
                 self._restart_runtime()
 
     # -------------------------------------------------------- workspace docks
@@ -375,7 +396,7 @@ class MainWindow(QMainWindow):
         self.explorer.setHeaderHidden(True)
         self.explorer.setMinimumWidth(190)
         self.explorer.itemDoubleClicked.connect(self._explorer_open)
-        self.explorer_dock = QDockWidget("Workspace Explorer", self)
+        self.explorer_dock = QDockWidget(tr("main.workspace_explorer", "Workspace Explorer"), self)
         self.explorer_dock.setObjectName("WorkspaceExplorer")
         self.explorer_dock.setMinimumWidth(200)
         self.explorer_dock.setWidget(self.explorer)
@@ -389,7 +410,7 @@ class MainWindow(QMainWindow):
         self.console_output.setProperty("code", True)
         self.console_output.setMaximumBlockCount(500)
         self.console_input = QLineEdit()
-        self.console_input.setPlaceholderText("help · navigate discover · open <repo> · theme dark · inspector on")
+        self.console_input.setPlaceholderText(tr("main.help_navigate_discover_open_repo", "help · navigate discover · open <repo> · theme dark · inspector on"))
         self.console_input.returnPressed.connect(self._run_console_command)
         console_body = QWidget()
         console_layout = QVBoxLayout(console_body)
@@ -397,7 +418,7 @@ class MainWindow(QMainWindow):
         console_layout.setSpacing(4)
         console_layout.addWidget(self.console_output, 1)
         console_layout.addWidget(self.console_input)
-        self.console_dock = QDockWidget("Command Console", self)
+        self.console_dock = QDockWidget(tr("main.command_console", "Command Console"), self)
         self.console_dock.setObjectName("CommandConsole")
         self.console_dock.setMinimumHeight(110)
         self.console_dock.setWidget(console_body)
@@ -414,12 +435,12 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "explorer"):
             return
         self.explorer.clear()
-        pages_root = QTreeWidgetItem(["Pages"])
+        pages_root = QTreeWidgetItem([tr("main.pages", "Pages")])
         for key, text, _icon in PAGES:
             item = QTreeWidgetItem([text])
             item.setData(0, Qt.ItemDataRole.UserRole, ("page", key))
             pages_root.addChild(item)
-        models_root = QTreeWidgetItem(["Models"])
+        models_root = QTreeWidgetItem([tr("main.models", "Models")])
         for repo_id in sorted({record.repo_id for record in self.ctx.registry.list_models()}):
             item = QTreeWidgetItem([repo_id])
             item.setData(0, Qt.ItemDataRole.UserRole, ("model", repo_id))
@@ -479,51 +500,62 @@ class MainWindow(QMainWindow):
         argument = parts[1].lower() if len(parts) > 1 else ""
         pages = {key: text for key, text, _icon in PAGES}
         if command in ("help", "?"):
-            self._console_write("Commands: navigate <page> · open <repo_id> · pages · theme <light|dark|system> · "
-                                "inspector <on|off|toggle> · nav <on|off|toggle> · profile <name> · clear")
+            self._console_write(tr("main_window.console_commands", "Commands: {commands}",
+                                   commands="navigate <page> · open <repo_id> · pages · theme <light|dark|system> · "
+                                            "inspector <on|off|toggle> · nav <on|off|toggle> · profile <name> · clear"))
         elif command == "clear":
             self.console_output.clear()
         elif command == "pages":
             self._console_write(" · ".join(pages.values()))
         elif command == "navigate" and len(parts) > 1:
             key = parts[1].lower()
+            if key not in pages:  # also accept the (translated) page title that "pages" prints
+                titles = {text.lower(): page_key for page_key, text in pages.items()}
+                key = titles.get(" ".join(parts[1:]).lower(), key)
             if key in pages:
                 self.navigate(key)
-                self._console_write(f"Opened {pages[key]}.")
+                self._console_write(tr("main_window.console_opened_page", "Opened {page}.", page=pages[key]))
             else:
-                self._console_write(f"Unknown page “{parts[1]}”. Try: {', '.join(pages)}")
+                self._console_write(tr("main_window.console_unknown_page", "Unknown page “{page}”. Try: {pages}",
+                                       page=parts[1], pages=', '.join(pages)))
         elif command == "open" and len(parts) > 1:
             self._open_model_by_id(parts[1])
-            self._console_write(f"Opening {parts[1]}…")
+            self._console_write(tr("main_window.console_opening", "Opening {repo_id}…", repo_id=parts[1]))
         elif command == "theme" and argument in theme.THEMES:
             self.ctx.settings.set("ui.theme", argument)
-            self._console_write(f"Theme set to {theme.THEMES[argument]}. Restart Noelle to apply it.")
+            self._console_write(tr("main_window.console_theme_set", "Theme set to {theme}. Restart Noelle to apply it.",
+                                   theme=theme.theme_name(argument)))
         elif command == "inspector":
             visible = not self._inspector_visible if argument in ("", "toggle") else argument == "on"
             self._set_inspector_visible(visible)
-            self._console_write(f"Inspector {'shown' if visible else 'hidden'}.")
+            self._console_write(tr("main_window.console_inspector_shown", "Inspector shown.") if visible
+                                else tr("main_window.console_inspector_hidden", "Inspector hidden."))
         elif command == "nav":
             visible = (not self.nav.isVisible()) if argument in ("", "toggle") else argument == "on"
             self._toggle_nav(visible)
-            self._console_write(f"Navigation {'shown' if visible else 'hidden'}.")
+            self._console_write(tr("main_window.console_navigation_shown", "Navigation shown.") if visible
+                                else tr("main_window.console_navigation_hidden", "Navigation hidden."))
         elif command == "profile":
             name = " ".join(parts[1:])
             if name:
                 self._apply_profile(name)
         else:
-            self._console_write("Unknown command. Type “help” for the supported operations.")
+            self._console_write(tr("main_window.console_unknown_command", "Unknown command. Type “{help}” for the supported operations.", help="help"))
 
     def _apply_profile(self, name: str) -> None:
-        match = next((key for key in WORKSPACE_PROFILES if key.lower() == name.strip().lower()), None)
+        wanted = name.strip().lower()
+        match = next((key for key in WORKSPACE_PROFILES
+                      if wanted in (key.lower(), _profile_name(key).lower())), None)
         if match is None:
-            self._console_write(f"Unknown profile “{name}”. Try: {', '.join(WORKSPACE_PROFILES)}")
+            self._console_write(tr("main_window.console_unknown_profile", "Unknown profile “{name}”. Try: {profiles}",
+                                   name=name, profiles=', '.join(_profile_name(key) for key in WORKSPACE_PROFILES)))
             return
         profile = WORKSPACE_PROFILES[match]
         self._toggle_nav(profile["nav"])
         self._set_inspector_visible(profile["inspector"])
         self._set_explorer_visible(profile["explorer"])
         self._set_console_visible(profile["console"])
-        self.toast(f"Workspace profile: {match}", "info")
+        self.toast(tr("main.workspace_profile_match", "Workspace profile: {match}", match=_profile_name(match)), "info")
 
     # ------------------------------------------------------------- shell UI
     def _menu_action(self, menu: QMenu, text: str, slot: Any, shortcut: str | None = None, *,
@@ -540,68 +572,68 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self) -> None:
         bar = self.menuBar()
-        file_menu = bar.addMenu("&File")
-        self._menu_action(file_menu, "Discover models", lambda: self.navigate("discover"))
-        self._menu_action(file_menu, "Import models from disk", self.import_cached_models)
+        file_menu = bar.addMenu(tr("main.file", "&File"))
+        self._menu_action(file_menu, tr("main_window.menu_discover_models", "Discover models"), lambda: self.navigate("discover"))
+        self._menu_action(file_menu, tr("main_window.menu_import_models", "Import models from disk"), self.import_cached_models)
         file_menu.addSeparator()
-        self._menu_action(file_menu, "Settings…", self.open_settings, "Ctrl+,")
+        self._menu_action(file_menu, tr("main_window.menu_settings", "Settings…"), self.open_settings, "Ctrl+,")
         file_menu.addSeparator()
-        self._menu_action(file_menu, "Exit", self.close, "Ctrl+Q")
+        self._menu_action(file_menu, tr("main_window.menu_exit", "Exit"), self.close, "Ctrl+Q")
 
-        edit_menu = bar.addMenu("&Edit")
-        self._menu_action(edit_menu, "Find…", self.appbar.focus_search, "Ctrl+F")
+        edit_menu = bar.addMenu(tr("main.edit", "&Edit"))
+        self._menu_action(edit_menu, tr("main_window.menu_find", "Find…"), self.appbar.focus_search, "Ctrl+F")
 
-        view_menu = bar.addMenu("&View")
-        self.nav_action = self._menu_action(view_menu, "Navigation sidebar", self._toggle_nav,
+        view_menu = bar.addMenu(tr("main.view", "&View"))
+        self.nav_action = self._menu_action(view_menu, tr("main_window.menu_navigation_sidebar", "Navigation sidebar"), self._toggle_nav,
                                             checkable=True, checked=self.nav.isVisible())
-        self.inspector_action = self._menu_action(view_menu, "Context inspector", self._set_inspector_visible,
+        self.inspector_action = self._menu_action(view_menu, tr("main_window.menu_context_inspector", "Context inspector"), self._set_inspector_visible,
                                                   checkable=True, checked=self._inspector_visible)
-        self._menu_action(view_menu, "Status bar", self._toggle_status_bar, checkable=True, checked=True)
-        self.explorer_action = self._menu_action(view_menu, "Workspace explorer", self._set_explorer_visible,
+        self._menu_action(view_menu, tr("main_window.menu_status_bar", "Status bar"), self._toggle_status_bar, checkable=True, checked=True)
+        self.explorer_action = self._menu_action(view_menu, tr("main_window.menu_workspace_explorer", "Workspace explorer"), self._set_explorer_visible,
                                                  checkable=True, checked=self.explorer_dock.isVisible())
-        self.console_action = self._menu_action(view_menu, "Command console", self._set_console_visible,
+        self.console_action = self._menu_action(view_menu, tr("main_window.menu_command_console", "Command console"), self._set_console_visible,
                                                 checkable=True, checked=self.console_dock.isVisible())
-        profile_menu = view_menu.addMenu("Workspace profile")
+        profile_menu = view_menu.addMenu(tr("main.workspace_profile", "Workspace profile"))
         for name in WORKSPACE_PROFILES:
-            self._menu_action(profile_menu, name, lambda _checked=False, n=name: self._apply_profile(n))
+            self._menu_action(profile_menu, _profile_name(name), lambda _checked=False, n=name: self._apply_profile(n))
         view_menu.addSeparator()
-        theme_menu = view_menu.addMenu("Theme")
+        theme_menu = view_menu.addMenu(tr("main.theme", "Theme"))
         theme_group = QActionGroup(self)
         theme_group.setExclusive(True)
         current_theme = str(self.ctx.settings.get("ui.theme") or "system")
-        for key, text in theme.THEMES.items():
-            action = QAction(text, self)
+        for key in theme.THEMES:
+            action = QAction(theme.theme_name(key), self)
             action.setCheckable(True)
             action.setChecked(key == current_theme)
             action.triggered.connect(lambda _checked=False, k=key: self._set_theme(k))
             theme_group.addAction(action)
             theme_menu.addAction(action)
         view_menu.addSeparator()
-        self._menu_action(view_menu, "Full screen", self._toggle_full_screen, "F11")
+        self._menu_action(view_menu, tr("main_window.menu_full_screen", "Full screen"), self._toggle_full_screen, "F11")
 
-        models_menu = bar.addMenu("&Models")
-        self._menu_action(models_menu, "Discover", lambda: self.navigate("discover"))
-        self._menu_action(models_menu, "Downloaded library", self._open_library)
-        self._menu_action(models_menu, "Workspace", lambda: self.navigate("workspace"))
-        self._menu_action(models_menu, "Compare", lambda: self.navigate("compare"))
+        models_menu = bar.addMenu(tr("main.models_2", "&Models"))
+        self._menu_action(models_menu, tr("nav.discover", "Discover"), lambda: self.navigate("discover"))
+        self._menu_action(models_menu, tr("main_window.menu_downloaded_library", "Downloaded library"), self._open_library)
+        self._menu_action(models_menu, tr("nav.workspace", "Workspace"), lambda: self.navigate("workspace"))
+        self._menu_action(models_menu, tr("nav.compare", "Compare"), lambda: self.navigate("compare"))
 
-        runtime_menu = bar.addMenu("&Runtime")
-        self._menu_action(runtime_menu, "Restart runtime", self._restart_runtime)
-        self._menu_action(runtime_menu, "API server", lambda: self.navigate("server"))
-        self._menu_action(runtime_menu, "Storage", lambda: self.navigate("storage"))
+        runtime_menu = bar.addMenu(tr("main.runtime", "&Runtime"))
+        self._menu_action(runtime_menu, tr("diagnostics.restart_runtime", "Restart runtime"), self._restart_runtime)
+        self._menu_action(runtime_menu, tr("main_window.menu_api_server", "API server"), lambda: self.navigate("server"))
+        self._menu_action(runtime_menu, tr("nav.storage", "Storage"), lambda: self.navigate("storage"))
 
-        tools_menu = bar.addMenu("&Tools")
+        tools_menu = bar.addMenu(tr("main.tools", "&Tools"))
         for key in ("mission", "evaluate", "labs", "training", "workflow", "knowledge"):
             text = next(text for k, text, _icon in PAGES if k == key)
             self._menu_action(tools_menu, text, lambda _checked=False, k=key: self.navigate(k))
 
-        window_menu = bar.addMenu("&Window")
-        self._menu_action(window_menu, "Next page", lambda: self._cycle_page(1), "Alt+Right")
-        self._menu_action(window_menu, "Previous page", lambda: self._cycle_page(-1), "Alt+Left")
+        window_menu = bar.addMenu(tr("main.window", "&Window"))
+        self._menu_action(window_menu, tr("main_window.menu_next_page", "Next page"), lambda: self._cycle_page(1), "Alt+Right")
+        self._menu_action(window_menu, tr("main_window.menu_previous_page", "Previous page"), lambda: self._cycle_page(-1), "Alt+Left")
 
-        help_menu = bar.addMenu("&Help")
-        self._menu_action(help_menu, f"About {APP_NAME}", self._show_about)
-        self._menu_action(help_menu, "Open data folder", self._open_data_folder)
+        help_menu = bar.addMenu(tr("main.help", "&Help"))
+        self._menu_action(help_menu, tr("main.about_app_name", "About {app_name}", app_name=APP_NAME), self._show_about)
+        self._menu_action(help_menu, tr("storage.open_data_folder", "Open data folder"), self._open_data_folder)
 
     def _refresh_model_selector(self) -> None:
         ids = sorted({record.repo_id for record in self.ctx.registry.list_models()})
@@ -612,7 +644,7 @@ class MainWindow(QMainWindow):
     def _open_model_by_id(self, repo_id: str) -> None:
         record = self.ctx.registry.get_model(repo_id)
         if record is None:
-            self.toast(f"{repo_id} is not in the local library yet.", "warning")
+            self.toast(tr("main.repo_id_is_not_in", "{repo_id} is not in the local library yet.", repo_id=repo_id), "warning")
             return
         self.open_model(record)
 
@@ -631,19 +663,21 @@ class MainWindow(QMainWindow):
             if needle in title.lower():
                 self.navigate(key)
                 return
-        self.toast(f"No page matches “{text}”.", "info")
+        self.toast(tr("main.no_page_matches_text", "No page matches “{text}”.", text=text), "info")
 
     def _show_notifications(self) -> None:
         menu = QMenu(self)
         if not self._notifications:
-            empty = menu.addAction("No notifications yet")
+            empty = menu.addAction(tr("main.no_notifications_yet", "No notifications yet"))
             empty.setEnabled(False)
         else:
+            kinds = {"info": tr("main_window.kind_info", "info"), "success": tr("main_window.kind_success", "success"),
+                     "warning": tr("main_window.kind_warning", "warning"), "error": tr("main_window.kind_error", "error")}
             for kind, text in reversed(self._notifications[-12:]):
-                action = menu.addAction(f"[{kind}] {re.sub(r'<[^>]+>', '', text)}")
+                action = menu.addAction(f"[{kinds.get(kind, kind)}] {re.sub(r'<[^>]+>', '', text)}")
                 action.setEnabled(False)
             menu.addSeparator()
-            menu.addAction("Clear notifications", self._clear_notifications)
+            menu.addAction(tr("main.clear_notifications", "Clear notifications"), self._clear_notifications)
         self._unread = 0
         self.appbar.set_notification_count(0)
         button = self.appbar.notify_btn
@@ -693,15 +727,15 @@ class MainWindow(QMainWindow):
 
     def _set_theme(self, key: str) -> None:
         self.ctx.settings.set("ui.theme", key)
-        answer = QMessageBox.question(self, "Restart Noelle?",
-                                      "The theme is applied when Noelle restarts. Restart now?",
+        answer = QMessageBox.question(self, tr("main.restart_noelle", "Restart Noelle?"),
+                                      tr("main.the_theme_is_applied_when", "The theme is applied when Noelle restarts. Restart now?"),
                                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if answer == QMessageBox.StandardButton.Yes:
             self.restart_app()
 
     def _show_about(self) -> None:
-        QMessageBox.about(self, f"About {APP_NAME}",
-                          f"<b>{APP_NAME}</b> {__version__}<br>Local-first AI engineering workstation.")
+        QMessageBox.about(self, tr("main.about_app_name", "About {app_name}", app_name=APP_NAME),
+                          tr("main.b_app_name_b_version", "<b>{app_name}</b> {version}<br>Local-first AI engineering workstation.", app_name=APP_NAME, version=__version__))
 
     def _open_data_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.home())))
@@ -729,11 +763,11 @@ class MainWindow(QMainWindow):
             scheduler.mark_checked("app")
             if update is None:
                 return
-            self.update_banner.set_text(f"<b>New Noelle version available:</b> {update.version}")
+            self.update_banner.set_text(tr("main.b_new_noelle_version_available", "<b>New Noelle version available:</b> {version}", version=update.version))
             self.update_banner.clear_actions()
-            self.update_banner.add_action("View changes", lambda: open_external_url(update.url), "primary")
-            self.update_banner.add_action("Skip this version", lambda: self._skip_update(update.version))
-            self.update_banner.add_action("Later", self._hide_update_banner)
+            self.update_banner.add_action(tr("update.view", "View changes"), lambda: open_external_url(update.url), "primary")
+            self.update_banner.add_action(tr("update.skip", "Skip this version"), lambda: self._skip_update(update.version))
+            self.update_banner.add_action(tr("main_window.later", "Later"), self._hide_update_banner)
             self.update_banner.show()
             self._banner_host.show()
 
@@ -791,20 +825,19 @@ class MainWindow(QMainWindow):
             if not self.update_banner.isVisible():
                 self._banner_host.hide()
         elif state == "unresponsive":
-            self.crash_banner.set_text("<b>The model runtime stopped responding.</b> It may be stuck under heavy "
+            self.crash_banner.set_text(tr("main.b_the_model_runtime_stopped_2", "<b>The model runtime stopped responding.</b> It may be stuck under heavy "
                                        "memory pressure. Noelle restarts it automatically if it does not recover; "
-                                       "the app itself is unaffected.")
+                                       "the app itself is unaffected."))
             self.crash_banner.show()
             self._banner_host.show()
         elif state == "reconnecting":
-            self.crash_banner.set_text("<b>Reconnecting to the model runtime…</b> The connection was interrupted.")
+            self.crash_banner.set_text(tr("main.b_reconnecting_to_the_model", "<b>Reconnecting to the model runtime…</b> The connection was interrupted."))
             self.crash_banner.show()
             self._banner_host.show()
 
     def _on_worker_crashed(self, exit_code: int, diagnosis: str) -> None:
         log.error("runtime crash reported to the user (code %s): %s", exit_code, diagnosis)
-        self.crash_banner.set_text(f"<b>The model runtime stopped unexpectedly.</b> {diagnosis} "
-                                   "Your work in the app is safe — restart the runtime to continue.")
+        self.crash_banner.set_text(tr("main.b_the_model_runtime_stopped_3", "<b>The model runtime stopped unexpectedly.</b> {diagnosis} Your work in the app is safe — restart the runtime to continue.", diagnosis=diagnosis))
         self.crash_banner.show()
         self._banner_host.show()
 
@@ -815,9 +848,9 @@ class MainWindow(QMainWindow):
 
     def _show_worker_log(self) -> None:
         box = QMessageBox(self)
-        box.setWindowTitle("Runtime log")
-        box.setText("Last lines written by the model runtime:")
-        box.setDetailedText(self.ctx.runtime.stderr_tail() or "(empty)")
+        box.setWindowTitle(tr("main.runtime_log", "Runtime log"))
+        box.setText(tr("main.last_lines_written_by_the", "Last lines written by the model runtime:"))
+        box.setDetailedText(self.ctx.runtime.stderr_tail() or tr("main.empty", "(empty)"))
         box.exec()
 
     def _update_download_indicator(self) -> None:
@@ -835,17 +868,17 @@ class MainWindow(QMainWindow):
         job = self.ctx.downloads.job(repo_id)
         name = job.display_name if job is not None else repo_id
         if ok:
-            self.toast(f"Downloaded {name}", "success")
+            self.toast(tr("main.downloaded_name", "Downloaded {name}", name=name), "success")
         elif job is not None and job.status == "error":
-            self.toast(f"Download failed: {job.error or name}", "error")
+            self.toast(tr("main.download_failed_value", "Download failed: {value}", value=job.error or name), "error")
 
     # --------------------------------------------------------------- close
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         active = self.ctx.downloads.active_repos()
         if active:
             answer = QMessageBox.question(
-                self, "Quit Noelle?",
-                f"{len(active)} download(s) are in progress. They will pause and can be resumed next time.",
+                self, tr("main.quit_noelle", "Quit Noelle?"),
+                tr("main.len_download_s_are_in", "{len} download(s) are in progress. They will pause and can be resumed next time.", len=len(active)),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()
@@ -853,9 +886,8 @@ class MainWindow(QMainWindow):
         training = self.ctx.training.active_runs() if self.ctx.training is not None else []
         if training:
             answer = QMessageBox.question(
-                self, "Stop training and quit?",
-                f"{len(training)} training run(s) are active. They will be stopped after the current step and can be "
-                "resumed from their last checkpoint.",
+                self, tr("main.stop_training_and_quit", "Stop training and quit?"),
+                tr("main.len_training_run_s_are", "{len} training run(s) are active. They will be stopped after the current step and can be resumed from their last checkpoint.", len=len(training)),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 event.ignore()

@@ -6,12 +6,20 @@
   <title>Noelle documentation</title>
   <meta name="description" content="Learn how to install Noelle, find and run open AI models locally, evaluate them on your own tasks and use them from your apps.">
   <link rel="canonical" href="https://noelle.nevatal.id/docs/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/">
   <link rel="describedby" type="text/markdown" href="../auth.md">
   <link rel="alternate" type="text/markdown" href="../llms.txt" title="LLM Overview">
   <meta property="og:type" content="article">
   <meta property="og:title" content="Noelle documentation">
   <meta property="og:description" content="Learn how to install Noelle, find and run open AI models locally, evaluate them on your own tasks and use them from your apps.">
   <meta property="og:url" content="https://noelle.nevatal.id/docs/">
+  <meta property="og:locale" content="en_US">
   <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
@@ -21,10 +29,11 @@
   <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
     if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
   <script src="../config.js"></script>
+  <script src="../i18n.js" defer></script>
   <script src="../agent.js" defer></script>
   <script src="../main.js" defer></script>
 </head>
-<body>
+<body data-page="docs">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
       <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
       <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
@@ -49,29 +58,30 @@
     </defs></svg>
   <header class="site-header">
     <div class="container nav">
-      <a class="brand" href="../" aria-label="Noelle home">
+      <a class="brand" href="../" aria-label="Noelle home" data-i18n-attr="aria-label:nav.home">
         <img src="../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
       </a>
-      <nav class="nav-links" aria-label="Main">
-        <a href="../#features">Features</a>
-        <a href="../docs/" aria-current="page">Docs</a>
-        <a href="../docs/quickstart/">Quick start</a>
-        <a href="../docs/api/">API</a>
-        <a href="../#faq">FAQ</a>
+      <nav class="nav-links" aria-label="Main" data-i18n-attr="aria-label:nav.main">
+        <a href="../#features" data-i18n="nav.features">Features</a>
+        <a href="../docs/" aria-current="page" data-i18n="nav.docs">Docs</a>
+        <a href="../docs/quickstart/" data-i18n="footer.quickstart">Quick start</a>
+        <a href="../docs/api/" data-i18n="docs.api">API</a>
+        <a href="../#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
       <div class="nav-actions">
-        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Language</span><select data-language-switch aria-label="Language" data-i18n-attr="aria-label:nav.language"><option value="en" selected>English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
           <svg class="icon"><use href="#i-menu"/></svg></button>
-        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch between light and dark" data-i18n-attr="aria-label:nav.theme">
           <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
         </button>
         <a class="btn btn-primary btn-small" href="../#download" data-link="download">
-          <svg class="icon"><use href="#i-download"/></svg><span>Download</span></a>
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Download</span></a>
       </div>
     </div>
   </header>
   <main class="container docs" id="top">
-    <aside class="docs-nav" aria-label="Documentation"><h4>Get started</h4><ul><li><a href="../docs/" aria-current="page">Overview</a></li><li><a href="../docs/install/">Install</a></li><li><a href="../docs/quickstart/">Quick start</a></li></ul><h4>Using Noelle</h4><ul><li><a href="../docs/mission/">Mission mode</a></li><li><a href="../docs/models/">Models &amp; builds</a></li><li><a href="../docs/evaluation/">Evaluation Lab</a></li><li><a href="../docs/knowledge/">Knowledge</a></li><li><a href="../docs/storage/">Storage</a></li></ul><h4>Developers</h4><ul><li><a href="../docs/api/">Local API</a></li><li><a href="../docs/mcp/">MCP server</a></li><li><a href="../docs/cli/">Command line</a></li></ul><h4>Reference</h4><ul><li><a href="../docs/privacy/">Privacy &amp; security</a></li><li><a href="../docs/terms/">Terms of Service</a></li><li><a href="../docs/troubleshooting/">Troubleshooting</a></li><li><a href="../docs/changelog/">Changelog</a></li></ul></aside>
+    <aside class="docs-nav" aria-label="Documentation"><h4 data-i18n="docs.section.getStarted">Get started</h4><ul><li><a href="../docs/" aria-current="page">Overview</a></li><li><a href="../docs/install/">Install</a></li><li><a href="../docs/quickstart/">Quick start</a></li></ul><h4 data-i18n="docs.section.using">Using Noelle</h4><ul><li><a href="../docs/mission/">Mission mode</a></li><li><a href="../docs/models/">Models &amp; builds</a></li><li><a href="../docs/evaluation/">Evaluation Lab</a></li><li><a href="../docs/knowledge/">Knowledge</a></li><li><a href="../docs/storage/">Storage</a></li></ul><h4 data-i18n="docs.section.developers">Developers</h4><ul><li><a href="../docs/api/">Local API</a></li><li><a href="../docs/mcp/">MCP server</a></li><li><a href="../docs/cli/">Command line</a></li></ul><h4 data-i18n="docs.section.reference">Reference</h4><ul><li><a href="../docs/privacy/">Privacy &amp; security</a></li><li><a href="../docs/terms/">Terms of Service</a></li><li><a href="../docs/troubleshooting/">Troubleshooting</a></li><li><a href="../docs/changelog/">Changelog</a></li></ul></aside>
     <article class="prose">
       <h1>Noelle documentation</h1>
       <p class="page-lead">Learn how to install Noelle, find and run open AI models locally, evaluate them on your own tasks and use them from your apps.</p>
@@ -152,7 +162,7 @@ minutes.</p>
         </div>
         <div><h4 data-i18n="footer.product">Product</h4><ul><li><a href="../#features" data-i18n="footer.features">Features</a></li><li><a href="../#how" data-i18n="footer.how">How it works</a></li><li><a href="../#privacy" data-i18n="footer.privacy">Privacy</a></li><li><a href="../#developers" data-i18n="footer.developers">Developers</a></li><li><a href="../#download" data-i18n="footer.download">Download</a></li><li><a href="../#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
         <div><h4 data-i18n="footer.docs">Documentation</h4><ul><li><a href="../docs/" data-i18n="footer.docsOverview">Overview</a></li><li><a href="../docs/install/" data-i18n="footer.install">Install</a></li><li><a href="../docs/quickstart/" data-i18n="footer.quickstart">Quick start</a></li><li><a href="../docs/mission/" data-i18n="footer.mission">Mission mode</a></li><li><a href="../docs/models/" data-i18n="footer.models">Models &amp; builds</a></li><li><a href="../docs/evaluation/" data-i18n="footer.evaluation">Evaluation Lab</a></li><li><a href="../docs/knowledge/" data-i18n="footer.knowledge">Knowledge</a></li><li><a href="../docs/storage/" data-i18n="footer.storage">Storage</a></li></ul></div>
-        <div><h4 data-i18n="footer.dev">Developers & reference</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">Local API</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">MCP server</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">Command line</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">Privacy &amp; security</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">Terms of Service</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">Troubleshooting</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">Changelog</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Developers &amp; reference</h4><ul><li><a href="../docs/api/" data-i18n="footer.api">Local API</a></li><li><a href="../docs/mcp/" data-i18n="footer.mcp">MCP server</a></li><li><a href="../docs/cli/" data-i18n="footer.cli">Command line</a></li><li><a href="../docs/privacy/" data-i18n="footer.privacySecurity">Privacy &amp; security</a></li><li><a href="../docs/terms/" data-i18n="footer.terms">Terms of Service</a></li><li><a href="../docs/troubleshooting/" data-i18n="footer.troubleshooting">Troubleshooting</a></li><li><a href="../docs/changelog/" data-i18n="footer.changelog">Changelog</a></li></ul></div>
       </div>
       <div class="footer-bottom">
         <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · MIT License</span></span>

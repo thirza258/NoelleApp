@@ -19,22 +19,27 @@ from noelle.app.ui.widgets.common import (
     label,
     time_ago,
 )
+from noelle.app.i18n import tr
 from noelle.runtime import runnability, tasks
 from noelle.runtime.preflight import Compatibility, format_params
 
 CARD_MIN_WIDTH = 286
 CARD_HEIGHT = 150
 SPACING = 12
-_BADGE_TEXT = {"green": "Runs natively", "yellow": "Needs 4-bit", "red": "CPU fallback", "unknown": "Unknown size"}
+_BADGE_TEXT = {"green": tr("model_card_grid.runs_natively", "Runs natively"),
+               "yellow": tr("model_card_grid.needs_4_bit", "Needs 4-bit"),
+               "red": tr("model_card_grid.cpu_fallback", "CPU fallback"),
+               "unknown": tr("model_card_grid.unknown_size", "Unknown size")}
 
 
 def _verdict_badge(verdict: runnability.RunnabilityResult) -> str:
     if verdict.verdict == runnability.UNSUPPORTED_LIBRARY:
-        return f"needs {verdict.library}"[:24] if verdict.library else "not supported"
+        return (tr("model_card_grid.needs_library", "needs {library}", library=verdict.library)[:24] if verdict.library
+                else tr("model_card_grid.not_supported", "not supported"))
     if verdict.verdict == runnability.NEEDS_NEWER_RUNTIME:
-        return "needs newer runtime"
+        return tr("model_card_grid.needs_newer_runtime", "needs newer runtime")
     if verdict.verdict == runnability.GATED_NO_ACCESS:
-        return "gated"
+        return tr("model_card_grid.gated", "gated")
     return verdict.label[:24]
 
 
@@ -70,21 +75,23 @@ class ModelCard(Card):
         meta.setSpacing(6)
         facts = []
         if model.param_count:
-            facts.append(f"{format_params(model.param_count)} params")
+            facts.append(tr("model_card_grid.params", "{params} params", params=format_params(model.param_count)))
         if model.license:
             facts.append(str(model.license)[:24])
         if facts:
             meta.addWidget(label(" · ".join(facts), "faint"))
         if downloaded:
-            meta.addWidget(Pill("downloaded", "green"))
+            meta.addWidget(Pill(tr("model_card_grid.downloaded", "downloaded"), "green"))
         elif self.verdict is not None and not self.verdict.supported:
             meta.addWidget(Pill(_verdict_badge(self.verdict), "red", tooltip=self.verdict.reason))
         if self.verdict is not None and self.verdict.verdict == runnability.NEEDS_COMPONENT:
-            meta.addWidget(Pill(f"needs {self.verdict.engine or 'component'}", "yellow",
+            meta.addWidget(Pill(tr("model_card_grid.needs_library", "needs {library}",
+                                   library=self.verdict.engine or tr("model_card_grid.component", "component")),
+                                "yellow",
                                 tooltip=self.verdict.reason))
         if bool(getattr(model, "gated", False)):
-            meta.addWidget(Pill("gated", "yellow",
-                                tooltip="Accept the licence on huggingface.co and add your token"))
+            meta.addWidget(Pill(tr("model_card_grid.gated", "gated"), "yellow",
+                                tooltip=tr("model_card_grid.accept_the_licence_on_huggingface", "Accept the licence on huggingface.co and add your token")))
         meta.addStretch(1)
         root.addLayout(meta)
 
@@ -131,8 +138,9 @@ class ModelCard(Card):
         self.badge.set_text(f"● {score}{verdict}")
         tip = compat.detail
         if compat.score is not None:
-            tip = f"Compatibility {compat.score}/100 ({compat.grade}) on this machine. {tip} Open the model for the " \
-                  "full breakdown."
+            tip = tr("model_card_grid.compatibility_tooltip",
+                     "Compatibility {score}/100 ({grade}) on this machine. {detail} Open the model for the full breakdown.",
+                     score=compat.score, grade=compat.grade, detail=tip)
         self.badge.setToolTip(tip)
 
 
@@ -265,7 +273,7 @@ class ModelCardGrid(QWidget):
         self._loading = loading
         if loading:
             self.spinner.start()
-            self.footer_text.setText("Loading models…" if not self._cards else "Loading more…")
+            self.footer_text.setText(tr("model_card_grid.loading_models", "Loading models…") if not self._cards else tr("model_card_grid.loading_more", "Loading more…"))
         else:
             self.spinner.stop()
             self._update_footer()
@@ -288,12 +296,12 @@ class ModelCardGrid(QWidget):
             return
         visible = [c for c in self._cards if self._card_matches_spec(c)]
         if not visible:
-            self.footer_text.setText("No models match these filters.")
+            self.footer_text.setText(tr("model_card_grid.no_models_match_these_filters", "No models match these filters."))
         elif not self._has_more:
-            count_str = f"{len(visible)} models" if len(visible) != len(self._cards) else f"{len(self._cards)} models"
-            self.footer_text.setText(f"{count_str} · end of results")
+            count_str = tr("model_card_grid.count_models", "{count} models", count=len(visible))
+            self.footer_text.setText(tr("model_card_grid.count_str_end_of_results", "{count_str} · end of results", count_str=count_str))
         else:
-            count_str = f"{len(visible)} models" if len(visible) != len(self._cards) else f"{len(self._cards)} models"
+            count_str = tr("model_card_grid.count_models", "{count} models", count=len(visible))
             self.footer_text.setText(count_str)
 
     def resizeEvent(self, event: Any) -> None:  # noqa: N802

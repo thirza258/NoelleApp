@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.context import AppContext
 from noelle.app.services.task_runner import runner
@@ -31,13 +32,18 @@ from noelle.app.ui.widgets.common import ErrorLine, Spinner, button, human_durat
 from noelle.runtime import tasks
 from noelle.runtime.protocol import Command
 
-AUDIO_FILTER = "Audio (*.wav *.flac *.ogg *.mp3 *.m4a *.aiff *.aif);;All files (*)"
-LANGUAGES = [("Auto-detect", ""), ("English", "en"), ("Spanish", "es"), ("French", "fr"), ("German", "de"),
-             ("Italian", "it"), ("Portuguese", "pt"), ("Dutch", "nl"), ("Indonesian", "id"), ("Japanese", "ja"),
-             ("Korean", "ko"), ("Chinese", "zh"), ("Hindi", "hi"), ("Arabic", "ar"), ("Russian", "ru")]
+AUDIO_FILTER = tr("audio_playground.audio_filter", "Audio (*.wav *.flac *.ogg *.mp3 *.m4a *.aiff *.aif);;All files (*)")
+LANGUAGES = [(tr("audio_playground.auto_detect", "Auto-detect"), ""), (tr("audio_playground.english", "English"), "en"),
+             (tr("audio_playground.spanish", "Spanish"), "es"), (tr("audio_playground.french", "French"), "fr"),
+             (tr("audio_playground.german", "German"), "de"), (tr("audio_playground.italian", "Italian"), "it"),
+             (tr("audio_playground.portuguese", "Portuguese"), "pt"), (tr("audio_playground.dutch", "Dutch"), "nl"),
+             (tr("audio_playground.indonesian", "Indonesian"), "id"),
+             (tr("audio_playground.japanese", "Japanese"), "ja"), (tr("audio_playground.korean", "Korean"), "ko"),
+             (tr("audio_playground.chinese", "Chinese"), "zh"), (tr("audio_playground.hindi", "Hindi"), "hi"),
+             (tr("audio_playground.arabic", "Arabic"), "ar"), (tr("audio_playground.russian", "Russian"), "ru")]
 SPEECH_TEXT = "Noelle runs open models right on your own machine."
 SFX_PROMPT = "chugging train coming into station with horn"
-NO_REFERENCE = "None (automatic voice)"
+NO_REFERENCE = tr("audio_playground.no_reference", "None (automatic voice)")
 
 
 def tts_engine_for(payload: Mapping[str, Any] | None) -> str:
@@ -95,34 +101,34 @@ class AudioPlayground(QWidget):
 
     # ================================================================== ASR
     def _build_asr(self, root: QVBoxLayout) -> None:
-        root.addWidget(label("Speech recognition", "h2"))
-        root.addWidget(label("Transcribe a file or a microphone recording. Audio never leaves this machine.", "muted"))
+        root.addWidget(label(tr("audio.speech_recognition", "Speech recognition"), "h2"))
+        root.addWidget(label(tr("audio.transcribe_a_file_or_a", "Transcribe a file or a microphone recording. Audio never leaves this machine."), "muted"))
         source = QHBoxLayout()
-        pick = button("Choose file…", "folder")
+        pick = button(tr("audio.choose_file", "Choose file…"), "folder")
         pick.clicked.connect(self._pick_audio)
         source.addWidget(pick)
-        self.record_btn = button("Record", "mic", checkable=True)
+        self.record_btn = button(tr("audio.record", "Record"), "mic", checkable=True)
         self.record_btn.toggled.connect(self._toggle_record)
         source.addWidget(self.record_btn)
-        self.file_label = label("Drop an audio file here", "faint")
+        self.file_label = label(tr("audio.drop_an_audio_file_here", "Drop an audio file here"), "faint")
         source.addWidget(self.file_label, 1)
         root.addLayout(source)
         self.setAcceptDrops(True)
         self.wave = WaveformView()
         root.addWidget(self.wave)
         options = QHBoxLayout()
-        options.addWidget(label("Language", "muted"))
+        options.addWidget(label(tr("audio.language", "Language"), "muted"))
         self.language = QComboBox()
         for text, code in LANGUAGES:
             self.language.addItem(text, code)
         options.addWidget(self.language)
-        self.timestamps = QCheckBox("Timestamps")
+        self.timestamps = QCheckBox(tr("audio.timestamps", "Timestamps"))
         self.timestamps.setChecked(True)
         options.addWidget(self.timestamps)
-        self.translate = QCheckBox("Translate to English")
+        self.translate = QCheckBox(tr("audio.translate_to_english", "Translate to English"))
         options.addWidget(self.translate)
         options.addStretch(1)
-        self.run_btn = button("Transcribe", "play", "primary")
+        self.run_btn = button(tr("audio.transcribe", "Transcribe"), "play", "primary")
         self.run_btn.clicked.connect(self._transcribe)
         options.addWidget(self.run_btn)
         self.spinner = Spinner(16)
@@ -134,20 +140,20 @@ class AudioPlayground(QWidget):
         root.addWidget(self.error)
         self.transcript = QPlainTextEdit()
         self.transcript.setReadOnly(True)
-        self.transcript.setPlaceholderText("The transcript appears here.")
+        self.transcript.setPlaceholderText(tr("audio.the_transcript_appears_here", "The transcript appears here."))
         self.transcript.setMaximumHeight(130)
         root.addWidget(self.transcript)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Start", "End", "Text"])
+        self.table.setHorizontalHeaderLabels([tr("audio.start", "Start"), tr("audio.end", "End"), tr("audio.text", "Text")])
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
         root.addWidget(self.table, 1)
         export = QHBoxLayout()
         export.addStretch(1)
-        srt = button("Export .srt", "save", "ghost")
+        srt = button(tr("audio.export_srt", "Export .srt"), "save", "ghost")
         srt.clicked.connect(self._export_srt)
         export.addWidget(srt)
-        txt = button("Export .txt", "save", "ghost")
+        txt = button(tr("audio_playground.export_txt", "Export .txt"), "save", "ghost")
         txt.clicked.connect(self._export_txt)
         export.addWidget(txt)
         root.addLayout(export)
@@ -163,7 +169,7 @@ class AudioPlayground(QWidget):
                 return
 
     def _pick_audio(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose audio", "", AUDIO_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("audio.choose_audio", "Choose audio"), "", AUDIO_FILTER)
         if path:
             self.set_audio(path)
 
@@ -171,26 +177,26 @@ class AudioPlayground(QWidget):
         self.audio_path = path
         self.file_label.setText(Path(path).name)
         runner().submit(_envelope_for, path, on_result=lambda env: self.wave.set_envelope(env),
-                        on_error=lambda msg: self.file_label.setText(f"{Path(path).name} (preview unavailable: {msg})"))
+                        on_error=lambda msg: self.file_label.setText(tr("audio.name_preview_unavailable_msg", "{name} (preview unavailable: {msg})", name=Path(path).name, msg=msg)))
 
     def _toggle_record(self, on: bool) -> None:
         if on:
             def granted(ok: bool) -> None:
                 if not ok:
                     self.record_btn.setChecked(False)
-                    self.ctx.toast("Microphone access is blocked. Allow it in System Settings › Privacy & Security › "
-                                   "Microphone.", "error")
+                    self.ctx.toast(tr("audio.microphone_access_is_blocked_allow", "Microphone access is blocked. Allow it in System Settings › Privacy & Security › "
+                                   "Microphone."), "error")
                     return
                 self.recorder.start()
                 if self.recorder.recording:
-                    self.record_btn.setText("Stop")
-                    self.file_label.setText("Recording…")
+                    self.record_btn.setText(tr("audio.stop", "Stop"))
+                    self.file_label.setText(tr("audio.recording", "Recording…"))
                 else:
                     self.record_btn.setChecked(False)
 
             request_microphone(granted)
         else:
-            self.record_btn.setText("Record")
+            self.record_btn.setText(tr("audio.record", "Record"))
             if self.recorder.recording:
                 path = self.recorder.stop()
                 if path:
@@ -200,7 +206,7 @@ class AudioPlayground(QWidget):
         if self._handle is not None:
             return
         if not self.audio_path:
-            self.ctx.toast("Choose or record audio first.", "info")
+            self.ctx.toast(tr("audio.choose_or_record_audio_first", "Choose or record audio first."), "info")
             return
         payload = {**self.payload(), "audio_path": self.audio_path, "language": self.language.currentData() or None,
                    "translate": self.translate.isChecked(), "timestamps": self.timestamps.isChecked()}
@@ -216,13 +222,20 @@ class AudioPlayground(QWidget):
             self.table.setItem(i, 2, QTableWidgetItem(chunk.get("text", "")))
         metrics = result.get("metrics") or {}
         rtf = metrics.get("real_time_factor")
-        self.status.setText(f"{human_duration(result.get('duration_s'))} of audio in {metrics.get('total_ms', 0) / 1000:.1f} s"
-                            + (f" · {1 / rtf:.1f}× real time" if rtf else ""))
+        if rtf:
+            self.status.setText(tr("audio_playground.transcribed_real_time",
+                                   "{duration} of audio in {seconds:.1f} s · {speed:.1f}× real time",
+                                   duration=human_duration(result.get("duration_s")),
+                                   seconds=metrics.get("total_ms", 0) / 1000, speed=1 / rtf))
+        else:
+            self.status.setText(tr("audio_playground.transcribed", "{duration} of audio in {seconds:.1f} s",
+                                   duration=human_duration(result.get("duration_s")),
+                                   seconds=metrics.get("total_ms", 0) / 1000))
 
     def _export_srt(self) -> None:
         if not self._chunks:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export subtitles", "transcript.srt", "SubRip (*.srt)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("audio.export_subtitles", "Export subtitles"), "transcript.srt", "SubRip (*.srt)")
         if path:
             blocks = [f"{i}\n{_srt_time(c.get('start'))} --> {_srt_time(c.get('end') or c.get('start'))}\n"
                       f"{c.get('text', '')}\n" for i, c in enumerate(self._chunks, start=1)]
@@ -232,13 +245,14 @@ class AudioPlayground(QWidget):
         text = self.transcript.toPlainText()
         if not text:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export transcript", "transcript.txt", "Text (*.txt)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("audio.export_transcript", "Export transcript"), "transcript.txt",
+                                              tr("audio_playground.text_filter", "Text (*.txt)"))
         if path:
             Path(path).write_text(text, encoding="utf-8")
 
     # ================================================================== TTS
     def _build_tts(self, root: QVBoxLayout) -> None:
-        self.tts_title = label("Speech synthesis", "h2")
+        self.tts_title = label(tr("audio.speech_synthesis", "Speech synthesis"), "h2")
         root.addWidget(self.tts_title)
         self.tts_caption = label("", "muted", wrap=True)
         self.tts_caption.hide()
@@ -251,31 +265,31 @@ class AudioPlayground(QWidget):
         reference = QHBoxLayout(self.reference_row)
         reference.setContentsMargins(0, 0, 0, 0)
         reference.setSpacing(10)
-        reference.addWidget(label("Reference voice", "muted"))
-        pick_reference = button("Choose reference…", "folder")
+        reference.addWidget(label(tr("audio.reference_voice", "Reference voice"), "muted"))
+        pick_reference = button(tr("audio.choose_reference", "Choose reference…"), "folder")
         pick_reference.clicked.connect(self._pick_reference)
         reference.addWidget(pick_reference)
         self.reference_label = label(NO_REFERENCE, "faint")
         reference.addWidget(self.reference_label, 1)
-        clear_reference = button("Clear", None, "ghost")
+        clear_reference = button(tr("audio.clear", "Clear"), None, "ghost")
         clear_reference.clicked.connect(self._clear_reference)
         reference.addWidget(clear_reference)
         root.addWidget(self.reference_row)
         self.reference_text = QLineEdit()
-        self.reference_text.setPlaceholderText("Transcript: the exact words spoken in the reference recording")
+        self.reference_text.setPlaceholderText(tr("audio.transcript_the_exact_words_spoken", "Transcript: the exact words spoken in the reference recording"))
         root.addWidget(self.reference_text)
         self.instruct = QLineEdit()
-        self.instruct.setPlaceholderText("Voice design (optional), e.g. female, low pitch, british accent")
+        self.instruct.setPlaceholderText(tr("audio.voice_design_optional_e_g", "Voice design (optional), e.g. female, low pitch, british accent"))
         root.addWidget(self.instruct)
         controls = QHBoxLayout()
         controls.setSpacing(14)
-        self.voice_label = label("Voice", "muted")
+        self.voice_label = label(tr("audio.voice", "Voice"), "muted")
         controls.addWidget(self.voice_label)
         self.voice = QSpinBox()
         self.voice.setRange(0, 99)
-        self.voice.setToolTip("Speaker index for multi-speaker models")
+        self.voice.setToolTip(tr("audio.speaker_index_for_multi_speaker", "Speaker index for multi-speaker models"))
         controls.addWidget(self.voice)
-        self.speed_label = label("Speed", "muted")
+        self.speed_label = label(tr("audio.speed", "Speed"), "muted")
         controls.addWidget(self.speed_label)
         self.speed = QSlider(Qt.Orientation.Horizontal)
         self.speed.setRange(50, 200)
@@ -285,17 +299,18 @@ class AudioPlayground(QWidget):
         self.speed.valueChanged.connect(lambda v: self.speed_value.setText(f"{v / 100:.2f}×"))
         controls.addWidget(self.speed)
         controls.addWidget(self.speed_value)
-        self.pitch_label = label("Pitch", "muted")
+        self.pitch_label = label(tr("audio.pitch", "Pitch"), "muted")
         controls.addWidget(self.pitch_label)
         self.pitch = QSlider(Qt.Orientation.Horizontal)
         self.pitch.setRange(-12, 12)
         self.pitch.setFixedWidth(140)
-        self.pitch_value = label("+0 st", "mono")
-        self.pitch.valueChanged.connect(lambda v: self.pitch_value.setText(f"{v:+d} st"))
+        self.pitch_value = label(tr("audio.0_st", "+0 st"), "mono")
+        self.pitch.valueChanged.connect(lambda v: self.pitch_value.setText(
+            tr("audio_playground.pitch_semitones", "{value:+d} st", value=v)))
         controls.addWidget(self.pitch)
         controls.addWidget(self.pitch_value)
         # Stable Audio 3: length of the generated sound effect.
-        self.duration_label = label("Duration", "muted")
+        self.duration_label = label(tr("audio.duration", "Duration"), "muted")
         controls.addWidget(self.duration_label)
         self.duration = QDoubleSpinBox()
         self.duration.setRange(1.0, 120.0)
@@ -303,10 +318,10 @@ class AudioPlayground(QWidget):
         self.duration.setDecimals(1)
         self.duration.setValue(7.0)
         self.duration.setSuffix(" s")
-        self.duration.setToolTip("Length of the generated sound (Stable Audio 3 small models: up to 120 s)")
+        self.duration.setToolTip(tr("audio.length_of_the_generated_sound", "Length of the generated sound (Stable Audio 3 small models: up to 120 s)"))
         controls.addWidget(self.duration)
         controls.addStretch(1)
-        self.run_btn = button("Synthesize", "volume", "primary")
+        self.run_btn = button(tr("audio.synthesize", "Synthesize"), "volume", "primary")
         self.run_btn.clicked.connect(self._synthesize)
         controls.addWidget(self.run_btn)
         self.spinner = Spinner(16)
@@ -320,11 +335,11 @@ class AudioPlayground(QWidget):
         self.wave.seek_requested.connect(self._seek)
         root.addWidget(self.wave)
         playback = QHBoxLayout()
-        self.play_btn = button("Play", "play")
+        self.play_btn = button(tr("audio.play", "Play"), "play")
         self.play_btn.clicked.connect(self._toggle_play)
         self.play_btn.setEnabled(False)
         playback.addWidget(self.play_btn)
-        self.save_btn = button("Save .wav…", "save", "ghost")
+        self.save_btn = button(tr("audio_playground.save_wav", "Save .wav…"), "save", "ghost")
         self.save_btn.clicked.connect(self._save_wav)
         self.save_btn.setEnabled(False)
         playback.addWidget(self.save_btn)
@@ -350,13 +365,13 @@ class AudioPlayground(QWidget):
             return
         self.tts_kind = kind
         sfx, omni = kind == "stable-audio", kind == "omnivoice"
-        self.tts_title.setText("Sound effects" if sfx else "Speech synthesis")
+        self.tts_title.setText(tr("audio.sound_effects", "Sound effects") if sfx else tr("audio.speech_synthesis", "Speech synthesis"))
         if sfx:
-            self.tts_caption.setText("Describe a sound. Stable Audio 3 generates sound effects (not speech) from "
-                                     "English prompts.")
+            self.tts_caption.setText(tr("audio.describe_a_sound_stable_audio", "Describe a sound. Stable Audio 3 generates sound effects (not speech) from "
+                                     "English prompts."))
         elif omni:
-            self.tts_caption.setText("Clone a voice from a short reference recording and its transcript, or "
-                                     "describe a voice. Leave both empty for an automatic voice.")
+            self.tts_caption.setText(tr("audio.clone_a_voice_from_a", "Clone a voice from a short reference recording and its transcript, or "
+                                     "describe a voice. Leave both empty for an automatic voice."))
         self.tts_caption.setVisible(sfx or omni)
         for widget in (self.reference_row, self.reference_text, self.instruct):
             widget.setVisible(omni)
@@ -367,7 +382,7 @@ class AudioPlayground(QWidget):
         for widget in (self.speed_label, self.speed, self.speed_value, self.pitch_label, self.pitch,
                        self.pitch_value):
             widget.setVisible(not sfx)
-        self.run_btn.setText("Generate" if sfx else "Synthesize")
+        self.run_btn.setText(tr("audio.generate", "Generate") if sfx else tr("audio.synthesize", "Synthesize"))
         current = self.text.toPlainText().strip()  # swap only an untouched sample text
         if sfx and current in ("", SPEECH_TEXT):
             self.text.setPlainText(SFX_PROMPT)
@@ -382,7 +397,7 @@ class AudioPlayground(QWidget):
         self._refresh_tts_kind()
 
     def _pick_reference(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose a reference voice", "", AUDIO_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("audio.choose_a_reference_voice", "Choose a reference voice"), "", AUDIO_FILTER)
         if path:
             self.set_reference_audio(path)
 
@@ -404,13 +419,13 @@ class AudioPlayground(QWidget):
         transcript = self.reference_text.text().strip()
         if self.reference_audio:
             if not transcript:
-                self.error.set_error("Add the transcript of the reference audio.",
-                                     "OmniVoice needs the exact words spoken in the reference recording to clone "
-                                     "the voice.")
+                self.error.set_error(tr("audio.add_the_transcript_of_the", "Add the transcript of the reference audio."),
+                                     tr("audio.omnivoice_needs_the_exact_words", "OmniVoice needs the exact words spoken in the reference recording to clone "
+                                     "the voice."))
                 return None
             extras.update(ref_audio=self.reference_audio, ref_text=transcript)
         elif transcript:
-            self.error.set_error("Choose the reference audio for this transcript, or clear the transcript.")
+            self.error.set_error(tr("audio.choose_the_reference_audio_for", "Choose the reference audio for this transcript, or clear the transcript."))
             return None
         design = self.instruct.text().strip()
         if design:
@@ -439,8 +454,7 @@ class AudioPlayground(QWidget):
         self.output_path = result.get("audio_path")
         self.wave.set_envelope(result.get("envelope") or [])
         metrics = result.get("metrics") or {}
-        self.status.setText(f"{result.get('duration_s', 0):.1f} s at {result.get('sampling_rate')} Hz · generated in "
-                            f"{metrics.get('total_ms', 0) / 1000:.1f} s")
+        self.status.setText(tr("audio.get_1f_s_at_get", "{get:.1f} s at {get_2} Hz · generated in {value:.1f} s", get=result.get('duration_s', 0), get_2=result.get('sampling_rate'), value=metrics.get('total_ms', 0) / 1000))
         self.play_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         self._ensure_player()
@@ -473,7 +487,7 @@ class AudioPlayground(QWidget):
     def _on_playback_state(self, state: Any) -> None:
         from PySide6.QtMultimedia import QMediaPlayer
 
-        self.play_btn.setText("Pause" if state == QMediaPlayer.PlaybackState.PlayingState else "Play")
+        self.play_btn.setText(tr("audio.pause", "Pause") if state == QMediaPlayer.PlaybackState.PlayingState else tr("audio.play", "Play"))
 
     def _seek(self, fraction: float) -> None:
         if self._player is not None and self._player.duration():
@@ -482,7 +496,7 @@ class AudioPlayground(QWidget):
     def _save_wav(self) -> None:
         if not self.output_path:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save audio", Path(self.output_path).name, "WAV (*.wav)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("audio.save_audio", "Save audio"), Path(self.output_path).name, "WAV (*.wav)")
         if path:
             shutil.copyfile(self.output_path, path)
 
@@ -491,7 +505,7 @@ class AudioPlayground(QWidget):
         self.error.clear()
         self.spinner.start()
         self.run_btn.setEnabled(False)
-        self.status.setText("Working…")
+        self.status.setText(tr("audio.working", "Working…"))
         handle = self.ctx.runtime.request(cmd, payload)
         handle.status.connect(self._on_status)
         handle.finished.connect(self._on_run_finished)
@@ -515,8 +529,8 @@ class AudioPlayground(QWidget):
         self._handle = None
         self.spinner.stop()
         self.run_btn.setEnabled(True)
-        self.status.setText("Failed.")
-        self.error.set_error(str(error.get("message") or "The request failed."),
+        self.status.setText(tr("audio.failed", "Failed."))
+        self.error.set_error(str(error.get("message") or tr("audio_playground.request_failed", "The request failed.")),
                              str(error["hint"]) if error.get("hint") else None)
 
     def shutdown(self) -> None:

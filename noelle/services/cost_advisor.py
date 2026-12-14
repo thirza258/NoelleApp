@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
+from noelle.app.i18n import tr
 from noelle.providers.pricing import calculate_cost
 
 MEASURED = "measured"
@@ -196,20 +197,24 @@ class DecisionAdvisor:
         local_latency = 145.0
 
         if savings > 500.0 and projected_monthly_queries >= 50_000:
-            strategy = "Dedicated Local Workstation"
-            rationale = (
-                f"Local on-device execution delivers an estimated {pct_savings:.1f}% monthly cost reduction "
-                f"(${savings:,.2f} savings) and executes ~2.8x faster without network latency or data egress."
+            strategy = tr("cost_advisor.strategy_local", "Dedicated Local Workstation")
+            rationale = tr(
+                "cost_advisor.rationale_local",
+                "Local on-device execution delivers an estimated {percent:.1f}% monthly cost reduction "
+                "(${savings:,.2f} savings) and executes ~2.8x faster without network latency or data egress.",
+                percent=pct_savings, savings=savings,
             )
         elif cloud_monthly < 50.0:
-            strategy = "Cloud API Deployment"
-            rationale = (
+            strategy = tr("cost_advisor.strategy_cloud", "Cloud API Deployment")
+            rationale = tr(
+                "cost_advisor.rationale_cloud",
                 "Workload volume is low enough that cloud API costs remain under the local workstation's "
                 "fixed monthly amortization and electricity threshold."
             )
         else:
-            strategy = "Hybrid Partitioning"
-            rationale = (
+            strategy = tr("cost_advisor.strategy_hybrid", "Hybrid Partitioning")
+            rationale = tr(
+                "cost_advisor.rationale_hybrid",
                 "Run high-frequency embeddings, preliminary extractions, and audio processing locally on-device "
                 "to minimize bandwidth while delegating frontier multi-step reasoning to external cloud endpoints."
             )
@@ -328,8 +333,9 @@ def breakeven_curve(advisor: DecisionAdvisor, projected_monthly_queries: int, av
         cloud = [cloud_monthly / 30.0 * d for d in xs]
         local = [hw.hardware_cost_usd + electricity / 30.0 * d for d in xs]
         cost = hw.hardware_cost_usd + electricity / 30.0 * crossing if crossing is not None else None
-        return BreakEvenCurve(DAYS, tuple(xs), tuple(cloud), tuple(local), crossing, cost, "Days",
-                              "Cumulative cost (USD)")
+        return BreakEvenCurve(DAYS, tuple(xs), tuple(cloud), tuple(local), crossing, cost,
+                              tr("cost_advisor.axis_days", "Days"),
+                              tr("cost_advisor.axis_cumulative_cost", "Cumulative cost (USD)"))
 
     crossing = break_even_monthly_queries(hw, per_query, wh_per_query=wh)
     candidates = [volume * 1.5, 1000.0] + ([crossing * 2.0] if crossing is not None else [])
@@ -338,5 +344,6 @@ def breakeven_curve(advisor: DecisionAdvisor, projected_monthly_queries: int, av
     cloud = [per_query * q for q in xs]
     local = [local_monthly(q) for q in xs]
     cost = per_query * crossing if crossing is not None else None
-    return BreakEvenCurve(VOLUME, tuple(xs), tuple(cloud), tuple(local), crossing, cost, "Monthly queries",
-                          "Monthly cost (USD)", marker_x=float(volume))
+    return BreakEvenCurve(VOLUME, tuple(xs), tuple(cloud), tuple(local), crossing, cost,
+                          tr("cost_advisor.axis_monthly_queries", "Monthly queries"),
+                          tr("cost_advisor.axis_monthly_cost", "Monthly cost (USD)"), marker_x=float(volume))

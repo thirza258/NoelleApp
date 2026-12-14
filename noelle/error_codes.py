@@ -47,6 +47,16 @@ class NoelleCode:
         return {"code": self.code, "area": self.area, "title": self.title,
                 "recoverable": self.recoverable, "hint": self.hint}
 
+    def localized_title(self) -> str:
+        """``title`` for display: translated in the desktop app, unchanged elsewhere."""
+        texts = _localized_texts().get(self.code)
+        return texts[0] if texts else self.title
+
+    def localized_hint(self) -> str:
+        """``hint`` for display: translated in the desktop app, unchanged elsewhere."""
+        texts = _localized_texts().get(self.code)
+        return texts[1] if texts else self.hint
+
 
 def _c(code: str, title: str, recoverable: bool, hint: str) -> NoelleCode:
     area = code.split("-")[1]
@@ -153,6 +163,233 @@ CODES: dict[str, NoelleCode] = {c.code: c for c in (
 )}
 
 DEFAULT = "NOELLE-TASK-001"
+
+
+def _localized_texts() -> dict[str, tuple[str, str]]:
+    """``code -> (title, hint)`` in the UI language (English in the worker, API server and CLI).
+
+    Literal ``tr()`` keys so the catalog check sees every one; :data:`CODES` itself stays English.
+    """
+    from noelle.app.i18n import tr
+
+    return {
+        "NOELLE-UI-001": (
+            tr("error_codes.NOELLE-UI-001.title", "UI failure"),
+            tr("error_codes.NOELLE-UI-001.hint",
+               "An unexpected error occurred in the desktop window. The error was logged; export a diagnostics "
+               "report if it repeats."),
+        ),
+        "NOELLE-UI-002": (
+            tr("error_codes.NOELLE-UI-002.title", "UI not responding"),
+            tr("error_codes.NOELLE-UI-002.hint",
+               "The window stopped processing events for a while. Background work continues; this is logged for "
+               "investigation."),
+        ),
+        "NOELLE-IPC-001": (
+            tr("error_codes.NOELLE-IPC-001.title", "Communication failure"),
+            tr("error_codes.NOELLE-IPC-001.hint",
+               "Noelle lost its connection to the model runtime. It reconnects or restarts the runtime "
+               "automatically."),
+        ),
+        "NOELLE-IPC-002": (
+            tr("error_codes.NOELLE-IPC-002.title", "Request timed out"),
+            tr("error_codes.NOELLE-IPC-002.hint",
+               "The runtime did not answer in time. The request was stopped; try again or use a smaller model."),
+        ),
+        "NOELLE-IPC-003": (
+            tr("error_codes.NOELLE-IPC-003.title", "Protocol version mismatch"),
+            tr("error_codes.NOELLE-IPC-003.hint",
+               "The runtime environment was built for a different Noelle version. Update or recreate it in Settings."),
+        ),
+        "NOELLE-IPC-004": (
+            tr("error_codes.NOELLE-IPC-004.title", "Invalid request or message"),
+            tr("error_codes.NOELLE-IPC-004.hint",
+               "A malformed request or reply was rejected. This is a bug; please export a diagnostics report."),
+        ),
+        "NOELLE-IPC-005": (
+            tr("error_codes.NOELLE-IPC-005.title", "Runtime busy"),
+            tr("error_codes.NOELLE-IPC-005.hint",
+               "Too many requests are queued in the runtime. Wait for running jobs to finish, then try again."),
+        ),
+        "NOELLE-IPC-006": (
+            tr("error_codes.NOELLE-IPC-006.title", "Duplicate request"),
+            tr("error_codes.NOELLE-IPC-006.hint",
+               "The same request was submitted twice; the second copy was refused."),
+        ),
+        "NOELLE-IPC-007": (
+            tr("error_codes.NOELLE-IPC-007.title", "Unauthorized connection"),
+            tr("error_codes.NOELLE-IPC-007.hint",
+               "A process without the session token tried to use the runtime. The request was refused."),
+        ),
+        "NOELLE-RUNTIME-001": (
+            tr("error_codes.NOELLE-RUNTIME-001.title", "Runtime initialization failure"),
+            tr("error_codes.NOELLE-RUNTIME-001.hint",
+               "The model runtime could not start. Check the runtime Python and installed extras in Settings."),
+        ),
+        "NOELLE-RUNTIME-002": (
+            tr("error_codes.NOELLE-RUNTIME-002.title", "Runtime crashed"),
+            tr("error_codes.NOELLE-RUNTIME-002.hint",
+               "The model runtime stopped unexpectedly. Noelle restarts it; try a smaller or 4-bit model if it "
+               "repeats."),
+        ),
+        "NOELLE-RUNTIME-003": (
+            tr("error_codes.NOELLE-RUNTIME-003.title", "Runtime not responding"),
+            tr("error_codes.NOELLE-RUNTIME-003.hint",
+               "The model runtime stopped sending heartbeats. Noelle restarts it automatically."),
+        ),
+        "NOELLE-RUNTIME-004": (
+            tr("error_codes.NOELLE-RUNTIME-004.title", "Runtime restart limit reached"),
+            tr("error_codes.NOELLE-RUNTIME-004.hint",
+               "The runtime crashed repeatedly, so automatic restarts were paused. Restart it manually from the "
+               "status bar after checking the runtime log."),
+        ),
+        "NOELLE-RUNTIME-005": (
+            tr("error_codes.NOELLE-RUNTIME-005.title", "Runtime dependency missing"),
+            tr("error_codes.NOELLE-RUNTIME-005.hint",
+               "A Python package the request needs is not installed in the runtime environment."),
+        ),
+        "NOELLE-RUNTIME-006": (
+            tr("error_codes.NOELLE-RUNTIME-006.title", "Unsupported by this runtime"),
+            tr("error_codes.NOELLE-RUNTIME-006.hint",
+               "This model or task is not supported by the installed runtime. Choose another model or update the "
+               "runtime."),
+        ),
+        "NOELLE-RUNTIME-007": (
+            tr("error_codes.NOELLE-RUNTIME-007.title", "Internal runtime error"),
+            tr("error_codes.NOELLE-RUNTIME-007.hint",
+               "The runtime hit an unexpected error. The details are in worker.log."),
+        ),
+        "NOELLE-RUNTIME-008": (
+            tr("error_codes.NOELLE-RUNTIME-008.title", "Runtime start timed out"),
+            tr("error_codes.NOELLE-RUNTIME-008.hint",
+               "The runtime did not become ready in time. Noelle stopped it; check worker.log for the cause."),
+        ),
+        "NOELLE-MODEL-001": (
+            tr("error_codes.NOELLE-MODEL-001.title", "Model loading failure"),
+            tr("error_codes.NOELLE-MODEL-001.hint",
+               "The model could not be loaded. Check the model files, its precision and the runtime log."),
+        ),
+        "NOELLE-MODEL-002": (
+            tr("error_codes.NOELLE-MODEL-002.title", "Model not found"),
+            tr("error_codes.NOELLE-MODEL-002.hint",
+               "The model is not downloaded or not loaded. Download it from Discover or pick another model."),
+        ),
+        "NOELLE-MODEL-003": (
+            tr("error_codes.NOELLE-MODEL-003.title", "Remote code blocked"),
+            tr("error_codes.NOELLE-MODEL-003.hint",
+               "This model needs custom code from its repository. Trust the repository in Settings only if you "
+               "trust its publisher."),
+        ),
+        "NOELLE-MODEL-004": (
+            tr("error_codes.NOELLE-MODEL-004.title", "Model access denied"),
+            tr("error_codes.NOELLE-MODEL-004.hint",
+               "The model is gated. Accept its licence on Hugging Face and sign in with a token that has access."),
+        ),
+        "NOELLE-MODEL-005": (
+            tr("error_codes.NOELLE-MODEL-005.title", "Model files incomplete"),
+            tr("error_codes.NOELLE-MODEL-005.hint",
+               "Some model files are missing or damaged. Resume or repeat the download from Storage."),
+        ),
+        "NOELLE-GPU-001": (
+            tr("error_codes.NOELLE-GPU-001.title", "Out of memory"),
+            tr("error_codes.NOELLE-GPU-001.hint",
+               "The accelerator or system ran out of memory. Unload other models, reduce the context, or use a "
+               "quantized model."),
+        ),
+        "NOELLE-GPU-002": (
+            tr("error_codes.NOELLE-GPU-002.title", "Model will not fit"),
+            tr("error_codes.NOELLE-GPU-002.hint",
+               "The memory estimate says this request cannot fit. Unload models or choose a smaller precision."),
+        ),
+        "NOELLE-PROVIDER-001": (
+            tr("error_codes.NOELLE-PROVIDER-001.title", "External provider failure"),
+            tr("error_codes.NOELLE-PROVIDER-001.hint",
+               "The cloud provider returned an error. Try again later or choose another provider."),
+        ),
+        "NOELLE-PROVIDER-002": (
+            tr("error_codes.NOELLE-PROVIDER-002.title", "Provider authentication failure"),
+            tr("error_codes.NOELLE-PROVIDER-002.hint",
+               "The API key is missing, invalid or lacks access. Update it in Settings › Providers."),
+        ),
+        "NOELLE-PROVIDER-003": (
+            tr("error_codes.NOELLE-PROVIDER-003.title", "Provider rate limit"),
+            tr("error_codes.NOELLE-PROVIDER-003.hint",
+               "The provider is rate limiting requests. Noelle retried; wait a moment before trying again."),
+        ),
+        "NOELLE-PROVIDER-004": (
+            tr("error_codes.NOELLE-PROVIDER-004.title", "Provider quota exceeded"),
+            tr("error_codes.NOELLE-PROVIDER-004.hint", "The provider account reached its quota or billing limit."),
+        ),
+        "NOELLE-PROVIDER-005": (
+            tr("error_codes.NOELLE-PROVIDER-005.title", "Provider unreachable"),
+            tr("error_codes.NOELLE-PROVIDER-005.hint",
+               "Noelle could not reach the provider (network error or timeout). Check the internet connection."),
+        ),
+        "NOELLE-PROVIDER-006": (
+            tr("error_codes.NOELLE-PROVIDER-006.title", "Provider temporarily disabled"),
+            tr("error_codes.NOELLE-PROVIDER-006.hint",
+               "The provider failed repeatedly, so Noelle paused requests to it for a short cool-down."),
+        ),
+        "NOELLE-PROVIDER-007": (
+            tr("error_codes.NOELLE-PROVIDER-007.title", "Cloud use not permitted"),
+            tr("error_codes.NOELLE-PROVIDER-007.hint",
+               "Local-only mode is on or consent was declined, so nothing was sent to the cloud."),
+        ),
+        "NOELLE-PROVIDER-008": (
+            tr("error_codes.NOELLE-PROVIDER-008.title", "Provider model unavailable"),
+            tr("error_codes.NOELLE-PROVIDER-008.hint",
+               "The provider does not offer this model to your API key. Choose another model."),
+        ),
+        "NOELLE-PROVIDER-009": (
+            tr("error_codes.NOELLE-PROVIDER-009.title", "Request rejected by provider"),
+            tr("error_codes.NOELLE-PROVIDER-009.hint",
+               "The provider rejected the request (too large or invalid). Shorten the input or change parameters."),
+        ),
+        "NOELLE-STORAGE-001": (
+            tr("error_codes.NOELLE-STORAGE-001.title", "Storage failure"),
+            tr("error_codes.NOELLE-STORAGE-001.hint",
+               "Noelle could not read or write its data. Check folder permissions and free disk space."),
+        ),
+        "NOELLE-STORAGE-002": (
+            tr("error_codes.NOELLE-STORAGE-002.title", "Disk full"),
+            tr("error_codes.NOELLE-STORAGE-002.hint",
+               "There is not enough free disk space. Free space or move the model cache in Settings › Storage."),
+        ),
+        "NOELLE-STORAGE-003": (
+            tr("error_codes.NOELLE-STORAGE-003.title", "Damaged data recovered"),
+            tr("error_codes.NOELLE-STORAGE-003.hint",
+               "A damaged file or database was set aside and replaced. A copy is kept in the backups folder."),
+        ),
+        "NOELLE-STORAGE-004": (
+            tr("error_codes.NOELLE-STORAGE-004.title", "Data from a newer Noelle"),
+            tr("error_codes.NOELLE-STORAGE-004.hint",
+               "This data was written by a newer Noelle version. Update Noelle to use it; it was not modified."),
+        ),
+        "NOELLE-TASK-001": (
+            tr("error_codes.NOELLE-TASK-001.title", "Task execution failure"),
+            tr("error_codes.NOELLE-TASK-001.hint",
+               "The operation failed. The message above explains why; details are in the logs."),
+        ),
+        "NOELLE-TASK-002": (
+            tr("error_codes.NOELLE-TASK-002.title", "Task interrupted"),
+            tr("error_codes.NOELLE-TASK-002.hint",
+               "The operation was still running when Noelle closed or crashed. Start it again."),
+        ),
+        "NOELLE-TASK-003": (
+            tr("error_codes.NOELLE-TASK-003.title", "Task timed out"),
+            tr("error_codes.NOELLE-TASK-003.hint", "The operation took longer than its time limit and was stopped."),
+        ),
+        "NOELLE-TASK-004": (
+            tr("error_codes.NOELLE-TASK-004.title", "Task cancelled"),
+            tr("error_codes.NOELLE-TASK-004.hint", "The operation was cancelled."),
+        ),
+        "NOELLE-TASK-005": (
+            tr("error_codes.NOELLE-TASK-005.title", "Duplicate task refused"),
+            tr("error_codes.NOELLE-TASK-005.hint",
+               "The same operation is already running. Wait for it to finish or cancel it first."),
+        ),
+    }
+
 
 # Worker wire codes (noelle.runtime.protocol.ErrorCode), including codes added for stability work.
 _WORKER: Mapping[str, str] = {

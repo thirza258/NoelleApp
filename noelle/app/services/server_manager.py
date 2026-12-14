@@ -12,6 +12,7 @@ from collections import deque
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
+from noelle.app.i18n import tr
 from noelle.config import Settings
 from noelle.runtime.client import build_worker_env, worker_command
 from noelle.runtime.protocol import parse_ready_port
@@ -57,7 +58,7 @@ class ServerManager(QObject):
         endpoint = getattr(self.runtime, "endpoint", None)
         token = getattr(self.runtime, "token", "")
         if not endpoint:
-            self.last_error = "The model runtime is not running yet."
+            self.last_error = tr("server_manager.runtime_not_running", "The model runtime is not running yet.")
             self._set_state("error")
             return
         port = int(self.settings.get("server.port", 8765))
@@ -113,8 +114,9 @@ class ServerManager(QObject):
             except RuntimeError:
                 pass
             process.deleteLater()
-        self.last_error = ("The API server process could not start. The runtime Python may be missing or "
-                           "inaccessible." + (f" ({detail})" if detail else ""))
+        self.last_error = (tr("server_manager.process_could_not_start",
+                              "The API server process could not start. The runtime Python may be missing or "
+                              "inaccessible.") + (f" ({detail})" if detail else ""))
         log.error("the API server process failed to start: %s", detail or "(no detail)")
         self._set_state("error")
 
@@ -146,9 +148,11 @@ class ServerManager(QObject):
         if self._state != "stopped":
             tail = list(self.log)[-5:]
             if any("address already in use" in l.lower() or "errno 48" in l.lower() or "10048" in l for l in tail):
-                self.last_error = f"Port {self.port} is already in use. Choose another port."
+                self.last_error = tr("server_manager.port_in_use",
+                                     "Port {port} is already in use. Choose another port.", port=self.port)
             else:
-                self.last_error = f"The API server exited (code {exit_code})."
+                self.last_error = tr("server_manager.exited_code", "The API server exited (code {code}).",
+                                     code=exit_code)
             log.warning("the API server exited unexpectedly (code %d): %s", exit_code, self.last_error)
             self._set_state("error")
         self._process = None

@@ -17,6 +17,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
+from noelle.app.i18n import tr
 from noelle.providers import credentials
 
 log = logging.getLogger("noelle.providers.manager")
@@ -59,13 +60,15 @@ def check_connection(provider_id: str, *, timeout: float = 10.0, client: Any = N
     from noelle.providers.cloud_common import local_only_enabled, redact
 
     if local_only_enabled():
-        return False, "Local-only mode is on; connection tests are disabled."
+        return False, tr("provider_manager.local_only_tests_disabled",
+                         "Local-only mode is on; connection tests are disabled.")
     key = credentials.get_api_key(provider_id)
     if not key:
-        return False, "No API key configured."
+        return False, tr("provider_manager.no_api_key", "No API key configured.")
     base = PROVIDERS.get(provider_id, {}).get("base_url")
     if not base:
-        return False, f"Provider '{provider_id}' has no HTTP endpoint."
+        return False, tr("provider_manager.no_http_endpoint", "Provider '{provider}' has no HTTP endpoint.",
+                         provider=provider_id)
     import httpx
 
     if provider_id in ("anthropic", "gemini"):
@@ -87,7 +90,10 @@ def check_connection(provider_id: str, *, timeout: float = 10.0, client: Any = N
             if owned:
                 http.close()
         _record_check(provider_id, key, ok=True)
-        return True, f"Authenticated ({len(models)} models available)" if models else "Authenticated"
+        if models:
+            return True, tr("provider_manager.authenticated_models", "Authenticated ({count} models available)",
+                            count=len(models))
+        return True, tr("provider_manager.authenticated", "Authenticated")
 
     try:
         getter = client.get if client is not None else httpx.get
@@ -99,7 +105,7 @@ def check_connection(provider_id: str, *, timeout: float = 10.0, client: Any = N
         return False, message
     if response.status_code == 200:
         _record_check(provider_id, key, ok=True)
-        return True, "Authenticated"
+        return True, tr("provider_manager.authenticated", "Authenticated")
     _record_check(provider_id, key, ok=False, status=response.status_code)
     return False, redact(f"HTTP {response.status_code}: {response.text[:200]}", key)
 

@@ -12,20 +12,37 @@ from noelle.app.ui.navigation_bar import PAGE_INFO
 from noelle.app.ui.widgets.common import Pill, divider, label
 from noelle.runtime import tasks
 from noelle.runtime.preflight import format_bytes, format_params
+from noelle.app.i18n import tr
 
 PAGE_HINTS = {
-    "discover": "Browse and score open-weight models for this machine.",
-    "mission": "Describe a task and let Noelle assemble a model plan.",
-    "workspace": "Load a model, run inference and inspect its configuration.",
-    "knowledge": "Index documents, inspect chunks and test retrieval.",
-    "evaluate": "Run reproducible evaluations and compare results.",
-    "labs": "Embedding, speech, vision and generator experiments.",
-    "training": "Configure and monitor LoRA / QLoRA training runs.",
-    "workflow": "Build batch graph workflows from reusable nodes.",
-    "compare": "Run a shared prompt across several models.",
-    "storage": "Inspect disks, model repositories, caches and downloads.",
-    "server": "OpenAI-compatible local API server and endpoint aliases.",
+    "discover": tr("inspector.hint_discover", "Browse and score open-weight models for this machine."),
+    "mission": tr("inspector.hint_mission", "Describe a task and let Noelle assemble a model plan."),
+    "workspace": tr("inspector.hint_workspace", "Load a model, run inference and inspect its configuration."),
+    "knowledge": tr("inspector.hint_knowledge", "Index documents, inspect chunks and test retrieval."),
+    "evaluate": tr("inspector.hint_evaluate", "Run reproducible evaluations and compare results."),
+    "labs": tr("inspector.hint_labs", "Embedding, speech, vision and generator experiments."),
+    "training": tr("inspector.hint_training", "Configure and monitor LoRA / QLoRA training runs."),
+    "workflow": tr("inspector.hint_workflow", "Build batch graph workflows from reusable nodes."),
+    "compare": tr("inspector.hint_compare", "Run a shared prompt across several models."),
+    "storage": tr("inspector.hint_storage", "Inspect disks, model repositories, caches and downloads."),
+    "server": tr("inspector.hint_server", "OpenAI-compatible local API server and endpoint aliases."),
 }
+
+
+def _runtime_state_text(state: str) -> str:
+    """Display text for a runtime state value; unknown states are shown as they are."""
+    names = {
+        "stopped": tr("inspector.state_stopped", "stopped"),
+        "starting": tr("inspector.state_starting", "starting"),
+        "warming": tr("inspector.state_warming", "warming"),
+        "ready": tr("inspector.state_ready", "ready"),
+        "reconnecting": tr("inspector.state_reconnecting", "reconnecting"),
+        "restarting": tr("inspector.state_restarting", "restarting"),
+        "crashed": tr("inspector.state_crashed", "crashed"),
+        "unresponsive": tr("inspector.state_unresponsive", "unresponsive"),
+        "failed": tr("inspector.state_failed", "failed"),
+    }
+    return names.get(state, state)
 
 
 class InspectorPanel(QFrame):
@@ -53,15 +70,15 @@ class InspectorPanel(QFrame):
         scroll.setWidget(body)
         outer.addWidget(scroll)
 
-        self.layout_box.addWidget(label("INSPECTOR", "eyebrow"))
+        self.layout_box.addWidget(label(tr("inspector.inspector", "INSPECTOR"), "eyebrow"))
         self.page_title = label("", "h3", wrap=True)
         self.layout_box.addWidget(self.page_title)
         self.page_hint = label("", "faint", wrap=True)
         self.layout_box.addWidget(self.page_hint)
 
         self.layout_box.addWidget(divider())
-        self.layout_box.addWidget(label("ACTIVE MODEL", "eyebrow"))
-        self.model_name = label("No model selected", "h3", wrap=True)
+        self.layout_box.addWidget(label(tr("inspector.active_model", "ACTIVE MODEL"), "eyebrow"))
+        self.model_name = label(tr("inspector.no_model_selected", "No model selected"), "h3", wrap=True)
         self.layout_box.addWidget(self.model_name)
         self.model_meta = label("", "faint", wrap=True)
         self.layout_box.addWidget(self.model_meta)
@@ -70,12 +87,12 @@ class InspectorPanel(QFrame):
         self.layout_box.addWidget(self.model_compat, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.layout_box.addWidget(divider())
-        self.layout_box.addWidget(label("SYSTEM", "eyebrow"))
-        self.gpu = self._field("Accelerator", "—")
-        self.memory = self._field("Usable memory", "—")
-        self.runtime = self._field("Runtime", "stopped")
-        self.loaded = self._field("Loaded models", "none")
-        self.downloads = self._field("Downloads", "idle")
+        self.layout_box.addWidget(label(tr("inspector.system", "SYSTEM"), "eyebrow"))
+        self.gpu = self._field(tr("inspector.accelerator", "Accelerator"), "—")
+        self.memory = self._field(tr("inspector.usable_memory", "Usable memory"), "—")
+        self.runtime = self._field(tr("inspector.runtime", "Runtime"), _runtime_state_text("stopped"))
+        self.loaded = self._field(tr("inspector.loaded_models", "Loaded models"), tr("inspector.none", "none"))
+        self.downloads = self._field(tr("nav.downloads", "Downloads"), tr("inspector.idle", "idle"))
 
         self.layout_box.addStretch(1)
         self.set_page("discover")
@@ -94,7 +111,7 @@ class InspectorPanel(QFrame):
     def set_model(self, summary: Any | None) -> None:
         self._summary = summary
         if summary is None:
-            self.model_name.setText("No model selected")
+            self.model_name.setText(tr("inspector.no_model_selected", "No model selected"))
             self.model_meta.setText("")
             self.model_compat.hide()
             return
@@ -104,29 +121,32 @@ class InspectorPanel(QFrame):
         if task:
             facts.append(task)
         if summary.param_count:
-            facts.append(f"{format_params(summary.param_count)} params")
+            facts.append(tr("inspector.params", "{params} params", params=format_params(summary.param_count)))
         self.model_meta.setText(" · ".join(facts))
         compat = self.ctx.compat(summary)
         if compat is None:
             self.model_compat.hide()
             return
         self.model_compat.set_level(compat.level)
-        score = f"{compat.score}/100 · " if compat.score is not None else ""
-        self.model_compat.set_text(f"{score}{compat.label}")
+        if compat.score is not None:
+            self.model_compat.set_text(tr("inspector.score_label", "{score}/100 · {label}", score=compat.score,
+                                          label=compat.label))
+        else:
+            self.model_compat.set_text(compat.label)
         self.model_compat.setToolTip(compat.detail)
         self.model_compat.show()
 
     def update_metrics(self, metrics: Any) -> None:
         self._metrics = metrics
         self.gpu.setText(metrics.gpu.name)
-        self.memory.setText(f"{format_bytes(metrics.budget_usable)} usable"
+        self.memory.setText(tr("inspector.usable_bytes", "{size} usable", size=format_bytes(metrics.budget_usable))
                             if metrics.budget_usable else "—")
         loaded = metrics.loaded_models or []
-        self.loaded.setText(f"{len(loaded)}" if loaded else "none")
+        self.loaded.setText(f"{len(loaded)}" if loaded else tr("inspector.none", "none"))
         self.loaded.setToolTip("\n".join(m["model_id"] for m in loaded))
 
     def update_runtime(self, state: str) -> None:
-        self.runtime.setText(state)
+        self.runtime.setText(_runtime_state_text(state))
 
     # -------------------------------------------------------------- internal
     def _field(self, caption: str, value: str) -> Any:
@@ -143,9 +163,12 @@ class InspectorPanel(QFrame):
     def _update_downloads(self) -> None:
         jobs = [j for j in self.ctx.downloads.jobs.values() if j.active]
         if not jobs:
-            self.downloads.setText("idle")
+            self.downloads.setText(tr("inspector.idle", "idle"))
             return
         done = sum(j.downloaded_bytes for j in jobs)
         total = sum(j.download_bytes for j in jobs)
-        pct = f" · {done / total * 100:.0f}%" if total else ""
-        self.downloads.setText(f"{len(jobs)} active{pct}")
+        if total:
+            self.downloads.setText(tr("inspector.active_downloads_percent", "{count} active · {percent:.0f}%",
+                                      count=len(jobs), percent=done / total * 100))
+        else:
+            self.downloads.setText(tr("inspector.active_downloads", "{count} active", count=len(jobs)))

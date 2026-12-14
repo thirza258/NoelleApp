@@ -33,6 +33,7 @@ from PySide6.QtGui import (
     QPen,
     QPolygonF,
 )
+from noelle.app.i18n import tr
 from PySide6.QtWidgets import (
     QApplication,
     QGraphicsEllipseItem,
@@ -59,6 +60,8 @@ from noelle.workflow.nodes import (
     NODE_TYPE_LABELS,
     BaseNode,
     create_node,
+    node_type_label,
+    port_label,
     provider_is_cloud,
 )
 
@@ -77,11 +80,11 @@ MAX_ZOOM = 2.5
 GRID = 24.0
 
 STATUS_LABELS = {
-    "awaiting_consent": "Waiting for your approval",
-    "running": "Running…",
-    "done": "Done",
-    "error": "Failed",
-    "denied": "Stopped: not allowed",
+    "awaiting_consent": tr("workflow_canvas.status_awaiting_consent", "Waiting for your approval"),
+    "running": tr("workflow_canvas.status_running", "Running…"),
+    "done": tr("workflow_canvas.status_done", "Done"),
+    "error": tr("workflow_canvas.status_error", "Failed"),
+    "denied": tr("workflow_canvas.status_denied", "Stopped: not allowed"),
 }
 _STATUS_COLORS = {"awaiting_consent": "WARNING", "running": "INFO", "done": "SUCCESS", "error": "DANGER",
                   "denied": "DANGER"}
@@ -129,7 +132,11 @@ class PortItem(QGraphicsEllipseItem):
         self.setAcceptHoverEvents(True)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setZValue(2)
-        self.setToolTip(f"{name} ({'input' if direction == 'in' else 'output'}): drag to connect")
+        self.setToolTip(tr("workflow_canvas.input_port_drag_to_connect", "{name} (input): drag to connect",
+                           name=port_label(name))
+                        if direction == "in" else
+                        tr("workflow_canvas.output_port_drag_to_connect", "{name} (output): drag to connect",
+                           name=port_label(name)))
         self._restyle()
 
     @property
@@ -233,7 +240,8 @@ class NodeItem(QGraphicsItem):
         return self.compat.reason if self.compat is not None and self.compat.severity != "ok" else ""
 
     def badge_text(self) -> str:
-        return "CLOUD" if self.node.is_cloud else "LOCAL"
+        return (tr("workflow_canvas.badge_cloud", "CLOUD") if self.node.is_cloud
+                else tr("workflow_canvas.badge_local", "LOCAL"))
 
     def destination_text(self) -> str:
         return self._dest_host if self.node.is_cloud else ""
@@ -245,13 +253,16 @@ class NodeItem(QGraphicsItem):
         if self.status:
             return STATUS_LABELS.get(self.status, self.status)
         if self.is_incompatible():
-            return "⚠ Incompatible provider: see tooltip"
+            return tr("workflow_canvas.incompatible_provider_see_tooltip", "⚠ Incompatible provider: see tooltip")
         if self.node.is_cloud:
             if self.is_blocked():
                 return self.canvas.cloud_allowed(self.node)[1]
-            suffix = "  ·  always allowed" if self.node.cloud_approved else ""
-            return f"☁ {self.destination_text()}{suffix}"
-        return "Local only (sensitive)" if self.node.local_only else "Runs on this device"
+            if self.node.cloud_approved:
+                return tr("workflow_canvas.cloud_destination_always_allowed", "☁ {destination}  ·  always allowed",
+                          destination=self.destination_text())
+            return f"☁ {self.destination_text()}"
+        return (tr("workflow_canvas.local_only_sensitive", "Local only (sensitive)") if self.node.local_only
+                else tr("workflow_canvas.runs_on_this_device", "Runs on this device"))
 
     def border_color(self) -> QColor:
         if self.status in _STATUS_COLORS:
@@ -264,22 +275,29 @@ class NodeItem(QGraphicsItem):
 
     def tooltip_text(self) -> str:
         node = self.node
-        lines = [node.title, f"{NODE_TYPE_LABELS.get(node.node_type, node.node_type)} · {self._provider_name}"]
+        lines = [node.title, f"{node_type_label(node.node_type)} · {self._provider_name}"]
         if node.model_id:
-            lines.append(f"Model: {node.model_id}")
+            lines.append(tr("workflow_canvas.model_model_id", "Model: {model_id}", model_id=node.model_id))
         if node.is_cloud:
-            lines.append(f"Sends data to {self._dest_host}" + (f" ({self._dest_url})" if self._dest_url else ""))
+            if self._dest_url:
+                lines.append(tr("workflow_canvas.sends_data_to_host_url", "Sends data to {host} ({url})",
+                                host=self._dest_host, url=self._dest_url))
+            else:
+                lines.append(tr("workflow_canvas.sends_data_to_host", "Sends data to {host}", host=self._dest_host))
             if node.cloud_approved:
-                lines.append("Always allowed to send to this provider")
+                lines.append(tr("workflow_canvas.always_allowed_to_send_to", "Always allowed to send to this provider"))
         if node.local_only:
-            lines.append("Local only (sensitive)")
+            lines.append(tr("workflow_canvas.local_only_sensitive", "Local only (sensitive)"))
         if self.compat is not None and self.compat.severity != "ok":
-            prefix = "Incompatible" if self.compat.blocking else "Note"
-            lines.append(f"{prefix}: {self.compat.reason}")
+            if self.compat.blocking:
+                lines.append(tr("workflow_canvas.incompatible_reason", "Incompatible: {reason}", reason=self.compat.reason))
+            else:
+                lines.append(tr("workflow_canvas.note_reason", "Note: {reason}", reason=self.compat.reason))
             if self.compat.blocking:
                 options = self.canvas.alternatives(node)[:3]
                 if options:
-                    lines.append("Compatible: " + "; ".join(option.label() for option in options))
+                    lines.append(tr("workflow_canvas.compatible_options", "Compatible: {options}",
+                                    options="; ".join(option.label() for option in options)))
         return "\n".join(lines)
 
     def port_item(self, name: str, direction: str) -> PortItem | None:
@@ -351,7 +369,7 @@ class NodeItem(QGraphicsItem):
         # that still targets the cloud (blocked) shows both, so the conflict is visible.
         badge_font = _font(base, 10, bold=True)
         sensitive_local = node.local_only and not cloud
-        badge = "LOCAL ONLY" if sensitive_local else self.badge_text()
+        badge = tr("workflow_canvas.badge_local_only", "LOCAL ONLY") if sensitive_local else self.badge_text()
         fm_badge = QFontMetrics(badge_font)
         badge_w = fm_badge.horizontalAdvance(badge) + 14.0
         badge_rect = QRectF(NODE_W - badge_w - 10.0, 10.0, badge_w, 18.0)
@@ -367,7 +385,7 @@ class NodeItem(QGraphicsItem):
         painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, badge)
         lock_w = 0.0
         if node.local_only and cloud:
-            lock = "LOCAL ONLY"
+            lock = tr("workflow_canvas.badge_local_only", "LOCAL ONLY")
             lock_w = fm_badge.horizontalAdvance(lock) + 14.0
             lock_rect = QRectF(badge_rect.left() - lock_w - 6.0, 10.0, lock_w, 18.0)
             warn = _color("WARNING")
@@ -402,12 +420,13 @@ class NodeItem(QGraphicsItem):
         fm_small = QFontMetrics(small)
         painter.setFont(small)
         painter.setPen(_color("TEXT_MUTED"))
-        kind = f"{NODE_TYPE_LABELS.get(node.node_type, node.node_type)} · {self._provider_name}"
+        kind = f"{node_type_label(node.node_type)} · {self._provider_name}"
         painter.drawText(QRectF(12.0, 29.0, NODE_W - 24.0, 15.0), Qt.AlignmentFlag.AlignVCenter,
                          fm_small.elidedText(kind, Qt.TextElideMode.ElideRight, int(NODE_W - 24)))
         painter.setPen(_color("TEXT_FAINT"))
         painter.drawText(QRectF(12.0, 43.0, NODE_W - 24.0, 15.0), Qt.AlignmentFlag.AlignVCenter,
-                         fm_small.elidedText(node.model_id or "default model", Qt.TextElideMode.ElideRight,
+                         fm_small.elidedText(node.model_id or tr("workflow_canvas.default_model", "default model"),
+                                             Qt.TextElideMode.ElideRight,
                                              int(NODE_W - 24)))
 
         # Port labels
@@ -415,10 +434,10 @@ class NodeItem(QGraphicsItem):
         painter.setPen(_color("TEXT_MUTED"))
         for index, name in enumerate(self.in_ports):
             painter.drawText(QRectF(14.0, top + index * ROW_H, NODE_W / 2 - 16.0, ROW_H),
-                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, name)
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, port_label(name))
         for index, name in enumerate(self.out_ports):
             painter.drawText(QRectF(NODE_W / 2, top + index * ROW_H, NODE_W / 2 - 14.0, ROW_H),
-                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, name)
+                             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, port_label(name))
 
         # Footer: destination / status
         footer_top = h - FOOTER_H
@@ -666,11 +685,15 @@ class CanvasView(QGraphicsView):
             wanted = "in" if origin.direction == "out" else "out"
             port = node_item.suggest_port(wanted)
             if port is None:
-                kind = "input" if wanted == "in" else "output"
-                self.canvas.show_message(f"'{node_item.node.title}' has no {kind} port.")
+                if wanted == "in":
+                    self.canvas.show_message(tr("workflow_canvas.node_has_no_input_port", "'{title}' has no input port.",
+                                                title=node_item.node.title))
+                else:
+                    self.canvas.show_message(tr("workflow_canvas.node_has_no_output_port",
+                                                "'{title}' has no output port.", title=node_item.node.title))
                 return
         if port.direction == origin.direction:
-            self.canvas.show_message("Connect an output port (right side) to an input port (left side).")
+            self.canvas.show_message(tr("workflow_canvas.connect_an_output_port_to", "Connect an output port (right side) to an input port (left side)."))
             return
         src, dst = (origin, port) if origin.direction == "out" else (port, origin)
         self.canvas.connect_ports(src.node_id, src.name, dst.node_id, dst.name)
@@ -706,7 +729,7 @@ class PaletteButton(QPushButton):
         super().__init__(f"+ {text}")
         self.node_type = node_type
         self._press_pos: QPoint | None = None
-        self.setToolTip(f"Add a {text} node (click, or drag onto the canvas)")
+        self.setToolTip(tr("workflow_canvas.add_a_text_node_click", "Add a {text} node (click, or drag onto the canvas)", text=text))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clicked.connect(lambda: canvas.add_node(node_type))
 
@@ -764,22 +787,22 @@ class WorkflowCanvas(QWidget):
 
         palette = QHBoxLayout()
         palette.setSpacing(6)
-        palette.addWidget(label("Add node:", "faint"))
+        palette.addWidget(label(tr("workflow_canvas.add_node", "Add node:"), "faint"))
         self.palette_buttons: dict[str, PaletteButton] = {}
         for node_type in NODE_REGISTRY:
-            widget = PaletteButton(self, node_type, NODE_TYPE_LABELS.get(node_type, node_type))
+            widget = PaletteButton(self, node_type, node_type_label(node_type))
             self.palette_buttons[node_type] = widget
             palette.addWidget(widget)
         palette.addStretch(1)
-        zoom_out = button("−", tooltip="Zoom out (Ctrl+wheel)")
+        zoom_out = button("−", tooltip=tr("workflow_canvas.zoom_out_ctrl_wheel", "Zoom out (Ctrl+wheel)"))
         zoom_out.clicked.connect(lambda: self.view.zoom_by(1 / 1.25))
-        zoom_in = button("+", tooltip="Zoom in (Ctrl+wheel)")
+        zoom_in = button("+", tooltip=tr("workflow_canvas.zoom_in_ctrl_wheel", "Zoom in (Ctrl+wheel)"))
         zoom_in.clicked.connect(lambda: self.view.zoom_by(1.25))
         for widget in (zoom_out, zoom_in):
             widget.setFixedWidth(36)
-        fit = button("Fit", tooltip="Show the whole workflow")
+        fit = button(tr("workflow_canvas.fit", "Fit"), tooltip=tr("workflow_canvas.show_the_whole_workflow", "Show the whole workflow"))
         fit.clicked.connect(self.fit_to_view)
-        self.delete_btn = button("Delete", "trash", "danger", tooltip="Delete the selected node or connection (Del)")
+        self.delete_btn = button(tr("workflow_canvas.delete", "Delete"), "trash", "danger", tooltip=tr("workflow_canvas.delete_the_selected_node_or", "Delete the selected node or connection (Del)"))
         self.delete_btn.clicked.connect(self.delete_selected)
         for widget in (zoom_out, zoom_in, fit, self.delete_btn):
             palette.addWidget(widget)
@@ -870,6 +893,7 @@ class WorkflowCanvas(QWidget):
         nid = node_id or self._graph.next_node_id(node_type)
         if nid in self._graph.nodes:
             raise ValueError(f"A node with id '{nid}' already exists")
+        # The default title is saved in the workflow manifest, so it uses the English type name.
         title = fields.pop("title", None) or f"{NODE_TYPE_LABELS.get(node_type, node_type)} {nid.rsplit('_', 1)[-1]}"
         node = create_node(node_type, nid, title=title, **fields)
         node.ui_pos = (float(pos[0]), float(pos[1])) if pos is not None else self._free_position(node)
@@ -1033,7 +1057,7 @@ class WorkflowCanvas(QWidget):
         """Switch a node to ``provider_id`` (and ``model_id`` when given) in one step."""
         node = self._graph.nodes.get(node_id)
         if node is None:
-            return False, f"Node '{node_id}' does not exist."
+            return False, tr("workflow_canvas.node_does_not_exist", "Node '{node_id}' does not exist.", node_id=node_id)
         ok, reason = self.set_node_provider(node_id, provider_id)
         if not ok:
             return ok, reason
@@ -1049,20 +1073,21 @@ class WorkflowCanvas(QWidget):
     def cloud_allowed(self, node: BaseNode) -> tuple[bool, str]:
         """Whether ``node`` may target a cloud provider, and why not."""
         if self._graph.privacy_mode == PrivacyMode.LOCAL_ONLY:
-            return False, "Blocked: Local-Only mode"
+            return False, tr("workflow_canvas.blocked_local_only_mode", "Blocked: Local-Only mode")
         if node.local_only:
-            return False, "Blocked: node is Local only"
+            return False, tr("workflow_canvas.blocked_node_is_local_only", "Blocked: node is Local only")
         return True, ""
 
     def set_node_provider(self, node_id: str, provider_id: str) -> tuple[bool, str]:
         """Retarget a node. Cloud providers are refused for Local-only nodes and in Local-Only mode."""
         node = self._graph.nodes.get(node_id)
         if node is None:
-            return False, f"Node '{node_id}' does not exist."
+            return False, tr("workflow_canvas.node_does_not_exist", "Node '{node_id}' does not exist.", node_id=node_id)
         if provider_is_cloud(provider_id):
             allowed, reason = self.cloud_allowed(node)
             if not allowed:
-                message = f"{reason}. '{node.title}' can only use a local provider."
+                message = tr("workflow_canvas.reason_node_can_only_use_local", "{reason}. '{title}' can only use a local provider.",
+                             reason=reason, title=node.title)
                 self.show_message(message)
                 return False, message
         if provider_id != node.provider_id:
@@ -1083,7 +1108,8 @@ class WorkflowCanvas(QWidget):
         if enabled and node.is_cloud:
             node.provider_id = LOCAL_PROVIDER_ID
             node.set_cloud_approval(False)
-            notice = f"'{node.title}' now runs on the local engine because it is Local only."
+            notice = tr("workflow_canvas.node_now_runs_on_the_local", "'{title}' now runs on the local engine because it is Local only.",
+                        title=node.title)
         self.refresh_node(node_id)
         self.node_changed.emit(node_id)
         self.graph_changed.emit()
@@ -1105,11 +1131,12 @@ class WorkflowCanvas(QWidget):
 
         node = self._graph.nodes[node_id]
         menu = QMenu(self)
-        target = menu.addMenu("Run on")
+        target = menu.addMenu(tr("workflow_canvas.run_on", "Run on"))
         allowed, reason = self.cloud_allowed(node)
         for provider in list_providers():
             cloud = provider_is_cloud(provider.id)
-            action = target.addAction(f"{provider.name} ({'Cloud' if cloud else 'Local'})")
+            action = target.addAction(tr("workflow_canvas.provider_cloud", "{name} (Cloud)", name=provider.name) if cloud
+                                      else tr("workflow_canvas.provider_local", "{name} (Local)", name=provider.name))
             action.setCheckable(True)
             action.setChecked(provider.id == node.provider_id)
             action.setData(provider.id)
@@ -1119,28 +1146,28 @@ class WorkflowCanvas(QWidget):
             action.triggered.connect(lambda _checked=False, pid=provider.id: self.set_node_provider(node_id, pid))
         item = self.node_items.get(node_id)
         if item is not None and item.is_incompatible():
-            switch = menu.addMenu("Switch to a compatible provider")
+            switch = menu.addMenu(tr("workflow_canvas.switch_to_a_compatible_provider", "Switch to a compatible provider"))
             options = self.alternatives(node)
             for option in options:
                 action = switch.addAction(option.label())
                 action.triggered.connect(lambda _checked=False, o=option: self.set_node_target(
                     node_id, o.provider_id, o.model_id or None))
             if not options:
-                none = switch.addAction("No compatible provider is available")
+                none = switch.addAction(tr("workflow_canvas.no_compatible_provider_is_available", "No compatible provider is available"))
                 none.setEnabled(False)
-        local_only = menu.addAction("Local only (sensitive)")
+        local_only = menu.addAction(tr("workflow_canvas.local_only_sensitive", "Local only (sensitive)"))
         local_only.setCheckable(True)
         local_only.setChecked(node.local_only)
         local_only.triggered.connect(lambda checked: self._menu_local_only(node_id, checked))
         name = describe_provider(node.provider_id)[0]
-        approve = menu.addAction(f"Always allow sending to {name}" if node.is_cloud
-                                 else "Always allow sending to the cloud")
+        approve = menu.addAction(tr("workflow_canvas.always_allow_sending_to_name", "Always allow sending to {name}", name=name) if node.is_cloud
+                                 else tr("workflow_canvas.always_allow_sending_to_the", "Always allow sending to the cloud"))
         approve.setCheckable(True)
         approve.setChecked(node.cloud_approved)
         approve.setEnabled(node.is_cloud and allowed)
         approve.triggered.connect(lambda checked: self.set_node_cloud_approval(node_id, checked))
         menu.addSeparator()
-        delete = menu.addAction("Delete node")
+        delete = menu.addAction(tr("workflow_canvas.delete_node", "Delete node"))
         delete.triggered.connect(lambda: self.remove_node(node_id))
         return menu
 

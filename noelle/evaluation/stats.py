@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from typing import Iterable, Sequence
 
+from noelle.app.i18n import tr
+
 
 def percentile(values: Iterable[float], q: float) -> float | None:
     """Linear-interpolated percentile (numpy's default method); ``None`` for no values."""
@@ -59,6 +61,15 @@ def fmt_cost(value: float | None, known: bool = True, *, total: bool = False) ->
     if known or value is None:
         return fmt_usd(value)
     return f"≥ {fmt_usd(value)} (some prices unknown)" if total else "unknown"
+
+
+def fmt_cost_display(value: float | None, known: bool = True, *, total: bool = False) -> str:
+    """:func:`fmt_cost` in the UI language, for tables in the app (reports and exports keep :func:`fmt_cost`)."""
+    if known or value is None:
+        return fmt_usd(value)
+    if total:
+        return tr("stats.cost_lower_bound", "≥ {cost} (some prices unknown)", cost=fmt_usd(value))
+    return tr("stats.cost_unknown", "unknown")
 
 
 def fmt_wh(value: float | None, source: str = "") -> str:

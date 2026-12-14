@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+from noelle.app.i18n import tr
 from noelle.evaluation import stats
 from noelle.evaluation.labs.common import (
     LabCancelled,
@@ -77,7 +78,8 @@ def parse_schema(value: Any) -> list[FieldSpec]:
         return specs
     if isinstance(value, (list, tuple)):
         return [s if isinstance(s, FieldSpec) else FieldSpec(str(s)) for s in value]
-    raise LabInputError("a field schema must be a list of names or a mapping")
+    raise LabInputError(tr("vision_lab.schema_must_be_list_or_mapping",
+                           "a field schema must be a list of names or a mapping"))
 
 
 def _kind(kind: str) -> str:
@@ -290,7 +292,8 @@ class VisionExtractionLab:
 
     def add_case(self, case_id: str, image_path: str, ground_truth: dict[str, Any], prompt: str | None = None) -> None:
         if not isinstance(ground_truth, dict):
-            raise LabInputError(f"case {case_id}: the ground truth must be a JSON object")
+            raise LabInputError(tr("vision_lab.ground_truth_must_be_object", "case {case}: the ground truth must "
+                                   "be a JSON object", case=case_id))
         self.cases.append(VisionCase(str(case_id), str(image_path), dict(ground_truth), prompt))
 
     def load_cases(self, path: str | Path) -> int:
@@ -310,26 +313,30 @@ class VisionExtractionLab:
             try:
                 lines = source.read_text(encoding="utf-8-sig").splitlines()
             except OSError as exc:
-                raise LabInputError(f"cannot read {source}: {exc}") from exc
+                raise LabInputError(tr("labs_engine_common.cannot_read", "cannot read {path}: {error}", path=source,
+                                       error=exc)) from exc
             for number, line in enumerate(lines, start=1):
                 if not line.strip() or line.lstrip().startswith("#"):
                     continue
                 try:
                     record = json.loads(line)
                 except ValueError as exc:
-                    raise LabInputError(f"{source.name} line {number}: invalid JSON ({exc.msg})") from exc
+                    raise LabInputError(tr("labs_engine_common.line_invalid_json", "{file} line {line}: invalid JSON "
+                                           "({error})", file=source.name, line=number, error=exc.msg)) from exc
                 image = record.get("image_path") or record.get("image")
                 truth = record.get("ground_truth") or record.get("expected") or record.get("fields")
                 if not image or not isinstance(truth, dict):
-                    raise LabInputError(f"{source.name} line {number}: needs 'image' and a 'ground_truth' object")
+                    raise LabInputError(tr("vision_lab.line_needs_image_and_truth", "{file} line {line}: needs "
+                                           "'image' and a 'ground_truth' object", file=source.name, line=number))
                 image_path = Path(str(image)).expanduser()
                 if not image_path.is_absolute():
                     image_path = source.parent / image_path
                 if not image_path.is_file():
-                    raise LabInputError(f"{source.name} line {number}: {image_path.name} not found")
+                    raise LabInputError(tr("vision_lab.line_image_not_found", "{file} line {line}: {name} not found",
+                                           file=source.name, line=number, name=image_path.name))
                 self.add_case(str(record.get("id") or image_path.stem), str(image_path), truth, record.get("prompt"))
         if len(self.cases) == before:
-            raise LabInputError(f"no vision cases found in {source}")
+            raise LabInputError(tr("vision_lab.no_cases_found", "no vision cases found in {path}", path=source))
         return len(self.cases) - before
 
     def _power_monitor(self) -> Any | None:
@@ -346,9 +353,10 @@ class VisionExtractionLab:
     def run(self, targets: Sequence[ModelTarget], *, progress: ProgressFn | None = None,
             cancel: threading.Event | None = None, allow_cloud: bool = False) -> VisionLabReport:
         if not self.cases:
-            raise LabInputError("add images with ground truth first (load_cases or add_case)")
+            raise LabInputError(tr("vision_lab.add_images_first", "add images with ground truth first (load_cases "
+                                   "or add_case)"))
         if not targets:
-            raise LabInputError("choose at least one vision model")
+            raise LabInputError(tr("vision_lab.choose_a_model", "choose at least one vision model"))
         providers = [resolve_provider(t.provider_id, self._lookup) for t in targets]
         for provider in providers:
             ensure_consent(provider, allow_cloud)

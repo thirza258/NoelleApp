@@ -11,9 +11,23 @@ from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLineEdit, QScroll
 from noelle.app.ui.widgets.chat_canvas import MarkdownView
 from noelle.app.ui.widgets.common import Pill, Spinner, icon_button, label
 from noelle.runtime.preflight import format_bytes
+from noelle.app.i18n import tr
 
 STATUS_LEVEL = {"idle": "unknown", "queued": "unknown", "loading": "yellow", "executing": "accent",
                 "finished": "green", "error": "red", "cancelled": "unknown"}
+
+
+def _status_text(status: str) -> str:
+    """Pill text of a status (the status itself is an identifier)."""
+    return {
+        "idle": tr("comparison_pane.idle", "Idle"),
+        "queued": tr("comparison_pane.status_queued", "Queued"),
+        "loading": tr("comparison_pane.status_loading", "Loading"),
+        "executing": tr("comparison_pane.status_executing", "Executing"),
+        "finished": tr("comparison_pane.status_finished", "Finished"),
+        "error": tr("comparison_pane.status_error", "Error"),
+        "cancelled": tr("comparison_pane.status_cancelled", "Cancelled"),
+    }.get(status) or status.capitalize()
 
 
 class ComparisonPane(QFrame):
@@ -31,21 +45,21 @@ class ComparisonPane(QFrame):
         root.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(8)
-        head.addWidget(label(f"View {view}", "h3"))
+        head.addWidget(label(tr("comparison_pane.view_view", "View {view}", view=view), "h3"))
         self.model = QComboBox()
         self.model.setMinimumWidth(180)
         self.model.currentIndexChanged.connect(lambda _i: self.model_changed.emit())
         head.addWidget(self.model, 1)
-        self.pill = Pill("Idle", "unknown")
+        self.pill = Pill(tr("comparison_pane.idle", "Idle"), "unknown")
         head.addWidget(self.pill)
         self.spinner = Spinner(14)
         head.addWidget(self.spinner)
-        copy = icon_button("copy", "Copy output", size=26, icon_size=13)
+        copy = icon_button("copy", tr("comparison_pane.copy_output", "Copy output"), size=26, icon_size=13)
         copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self._text))
         head.addWidget(copy)
         root.addLayout(head)
         self.prompt = QLineEdit()
-        self.prompt.setPlaceholderText("Prompt for this view (broadcast is off)")
+        self.prompt.setPlaceholderText(tr("comparison_pane.prompt_for_this_view_broadcast", "Prompt for this view (broadcast is off)"))
         self.prompt.hide()
         root.addWidget(self.prompt)
         scroll = QScrollArea()
@@ -72,7 +86,7 @@ class ComparisonPane(QFrame):
         current = self.model.currentData()
         self.model.blockSignals(True)
         self.model.clear()
-        self.model.addItem("Select a model…", None)
+        self.model.addItem(tr("comparison_pane.select_a_model", "Select a model…"), None)
         for record in records:
             self.model.addItem(record.display_name if record.source == "hub" else
                                f"{record.repo_id.split('/')[-1]} ({record.precision})", record.repo_id + "|" + record.precision)
@@ -101,7 +115,7 @@ class ComparisonPane(QFrame):
     def set_status(self, status: str, text: str | None = None) -> None:
         self.status = status
         self.pill.set_level(STATUS_LEVEL.get(status, "unknown"))
-        self.pill.set_text(text or status.capitalize())
+        self.pill.set_text(text or _status_text(status))
         if status in ("loading", "executing"):
             self.spinner.start()
         else:
@@ -121,8 +135,9 @@ class ComparisonPane(QFrame):
         status = result.get("status", "finished")
         if status == "error":
             error = result.get("error") or {}
-            self.set_status("error", "Error")
-            self.output.set_markdown(f"**{error.get('message', 'Failed')}**\n\n{error.get('hint') or ''}")
+            self.set_status("error")
+            message = error.get("message", tr("comparison_pane.failed", "Failed"))
+            self.output.set_markdown(f"**{message}**\n\n{error.get('hint') or ''}")
             return
         self._text = result.get("text", self._text)
         self._render()
@@ -131,13 +146,13 @@ class ComparisonPane(QFrame):
         m = self.metrics
         parts = []
         if m.get("ttft_ms") is not None:
-            parts.append(f"TTFT {m['ttft_ms']:.0f} ms")
+            parts.append(tr("comparison_pane.footer_ttft", "TTFT {ms:.0f} ms", ms=m["ttft_ms"]))
         if m.get("tokens_per_second"):
             parts.append(f"{m['tokens_per_second']:.1f} tok/s")
         if m.get("model_peak_bytes"):
-            parts.append(f"peak {format_bytes(m['model_peak_bytes'])}")
+            parts.append(tr("comparison_pane.footer_peak", "peak {size}", size=format_bytes(m["model_peak_bytes"])))
         if m.get("load_ms"):
-            parts.append(f"load {m['load_ms'] / 1000:.1f} s")
+            parts.append(tr("comparison_pane.footer_load", "load {seconds:.1f} s", seconds=m["load_ms"] / 1000))
         self.footer.setText(" · ".join(parts))
 
     @property

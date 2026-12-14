@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app import icons, theme
 from noelle.app.context import AppContext, summary_from_record
@@ -26,23 +27,26 @@ from noelle.app.ui.widgets.model_card_grid import ModelCardGrid
 from noelle.runtime import tasks
 
 CATEGORIES: list[tuple[str, str, str, str | None]] = [
-    ("trending", "Trending", "flame", None),
-    ("text", "Text & Language", "type", "text"),
-    ("vision", "Vision & Multimodal", "eye", "vision"),
-    ("audio", "Audio & Speech", "wave", "audio"),
-    ("diffusion", "Diffusion & Synthesis", "brush", "diffusion"),
-    ("embeddings", "Embeddings", "nodes", "embeddings"),
-    ("library", "Downloaded", "box", None),
+    ("trending", tr("discovery.trending", "Trending"), "flame", None),
+    ("text", tr("discovery_page.text_language", "Text & Language"), "type", "text"),
+    ("vision", tr("discovery_page.vision_multimodal", "Vision & Multimodal"), "eye", "vision"),
+    ("audio", tr("discovery_page.audio_speech", "Audio & Speech"), "wave", "audio"),
+    ("diffusion", tr("discovery_page.diffusion_synthesis", "Diffusion & Synthesis"), "brush", "diffusion"),
+    ("embeddings", tr("discovery_page.embeddings", "Embeddings"), "nodes", "embeddings"),
+    ("library", tr("discovery_page.downloaded", "Downloaded"), "box", None),
 ]
-SORT_OPTIONS = [("Trending", "trending"), ("Most downloads", "downloads"), ("Most likes", "likes"),
-                ("Recently updated", "recent")]
+SORT_OPTIONS = [(tr("discovery.trending", "Trending"), "trending"),
+                (tr("discovery_page.most_downloads", "Most downloads"), "downloads"),
+                (tr("discovery_page.most_likes", "Most likes"), "likes"),
+                (tr("discovery_page.recently_updated", "Recently updated"), "recent")]
 SPEC_FILTER_OPTIONS = [
-    ("All specs", "all"),
-    ("Fits hardware", "supported"),
-    ("Runs natively", "green"),
-    ("Needs 4-bit", "yellow"),
+    (tr("discovery_page.all_specs", "All specs"), "all"),
+    (tr("discovery_page.fits_hardware", "Fits hardware"), "supported"),
+    (tr("model_card_grid.runs_natively", "Runs natively"), "green"),
+    (tr("model_card_grid.needs_4_bit", "Needs 4-bit"), "yellow"),
 ]
-RUNS_FILTER_OPTIONS = [("Runs in Noelle", "runs"), ("All models", "all")]
+RUNS_FILTER_OPTIONS = [(tr("discovery_page.runs_in_noelle", "Runs in Noelle"), "runs"),
+                       (tr("discovery_page.all_models", "All models"), "all")]
 
 
 class DiscoveryPage(QWidget):
@@ -67,7 +71,7 @@ class DiscoveryPage(QWidget):
         side = QVBoxLayout(sidebar)
         side.setContentsMargins(14, 18, 14, 14)
         side.setSpacing(3)
-        side.addWidget(label("BROWSE", "eyebrow"))
+        side.addWidget(label(tr("discovery_page.browse", "BROWSE"), "eyebrow"))
         side.addSpacing(6)
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
@@ -75,7 +79,7 @@ class DiscoveryPage(QWidget):
         for key, text, icon_name, _modality in CATEGORIES:
             if key == "library":
                 side.addSpacing(10)
-                side.addWidget(label("YOUR MACHINE", "eyebrow"))
+                side.addWidget(label(tr("discovery.your_machine", "YOUR MACHINE"), "eyebrow"))
                 side.addSpacing(6)
             btn = button(text, icon_name, "nav", checkable=True)
             btn.setIcon(icons.icon(icon_name, theme.TEXT_MUTED, 16, active_color=theme.ACCENT))
@@ -112,18 +116,18 @@ class DiscoveryPage(QWidget):
         title_row.setSpacing(10)
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        self.title = label("Trending", "h2")
-        self.subtitle = label("What the community is running this week", "muted")
+        self.title = label(tr("discovery.trending", "Trending"), "h2")
+        self.subtitle = label(tr("discovery.what_the_community_is_running", "What the community is running this week"), "muted")
         titles.addWidget(self.title)
         titles.addWidget(self.subtitle)
         title_row.addLayout(titles, 1)
-        self.refresh_btn = icon_button("refresh", "Refresh")
+        self.refresh_btn = icon_button("refresh", tr("discovery.refresh", "Refresh"))
         title_row.addWidget(self.refresh_btn, 0, Qt.AlignmentFlag.AlignTop)
         header.addLayout(title_row)
 
         filters_host = QWidget()
         filters = FlowLayout(filters_host, spacing=8)
-        self.search = SearchField("Search models on the Hub")
+        self.search = SearchField(tr("discovery.search_models_on_the_hub", "Search models on the Hub"))
         self.search.setFixedWidth(200)
         filters.addWidget(self.search)
         self.sort = QComboBox()
@@ -140,14 +144,14 @@ class DiscoveryPage(QWidget):
         for text, key in RUNS_FILTER_OPTIONS:
             self.runs_filter.addItem(text, key)
         self.runs_filter.setFixedWidth(135)
-        self.runs_filter.setToolTip("Hide models Noelle has no engine for (Kokoro, OmniVoice, single-file "
-                                    "diffusion checkpoints, ONNX-only repos, …)")
+        self.runs_filter.setToolTip(tr("discovery.hide_models_noelle_has_no", "Hide models Noelle has no engine for (Kokoro, OmniVoice, single-file "
+                                    "diffusion checkpoints, ONNX-only repos, …)"))
         filters.addWidget(self.runs_filter)
         header.addWidget(filters_host)
         column.addLayout(header)
 
         self.error_banner = Banner("danger", "")
-        self.error_banner.add_action("Retry", self.reload)
+        self.error_banner.add_action(tr("error.retry", "Retry"), self.reload)
         self.error_banner.hide()
         column.addWidget(self.error_banner)
 
@@ -203,11 +207,11 @@ class DiscoveryPage(QWidget):
         self.title.setText(title)
         modality = tasks.MODALITY_BY_KEY.get(key)
         if key == "trending":
-            self.subtitle.setText("What the community is running this week")
+            self.subtitle.setText(tr("discovery.what_the_community_is_running", "What the community is running this week"))
         elif key == "library":
-            self.subtitle.setText("Models already on this machine — available offline")
+            self.subtitle.setText(tr("discovery.models_already_on_this_machine", "Models already on this machine — available offline"))
         elif modality:
-            self.subtitle.setText(modality.description)
+            self.subtitle.setText(tasks.modality_description(modality.key))
         is_library = key == "library"
         self.search.setEnabled(not is_library)
         self.sort.setEnabled(not is_library)
@@ -231,7 +235,7 @@ class DiscoveryPage(QWidget):
             self.grid.set_has_more(False)
             self.grid.set_loading(False)
             if not records:
-                self.grid.set_message("Nothing downloaded yet. Pick a model and press Download.")
+                self.grid.set_message(tr("discovery.nothing_downloaded_yet_pick_a", "Nothing downloaded yet. Pick a model and press Download."))
             return
         modality = None if self._category == "trending" else self._category
         self._pager = self.ctx.hf.pager(modality=modality, search=self.search.text(),
@@ -267,8 +271,7 @@ class DiscoveryPage(QWidget):
             if generation != self._generation:
                 return
             self.grid.set_loading(False)
-            self.error_banner.set_text(f"<b>Could not reach the Hugging Face Hub.</b> {message}<br>"
-                                       "Downloaded models are still available under <i>Downloaded</i>.")
+            self.error_banner.set_text(tr("discovery.b_could_not_reach_the", "<b>Could not reach the Hugging Face Hub.</b> {message}<br>Downloaded models are still available under <i>Downloaded</i>.", message=message))
             self.error_banner.show()
 
         runner().submit(work, on_result=done, on_error=failed)
@@ -314,8 +317,8 @@ class DiscoveryPage(QWidget):
         budget = self.ctx.hardware.memory_budget()
         from noelle.runtime.preflight import format_bytes
 
-        text = (f"Badges reflect {metrics.gpu.name} · {format_bytes(budget.usable_bytes)} usable "
-                f"after {int(budget.headroom * 100)}% headroom")
+        text = tr("discovery_page.badges_reflect_gpu", "Badges reflect {gpu} · {usable} usable after {headroom}% headroom",
+                  gpu=metrics.gpu.name, usable=format_bytes(budget.usable_bytes), headroom=int(budget.headroom * 100))
         if text != self.hw_hint.text():
             changed = self._hint_set
             self.hw_hint.setText(text)

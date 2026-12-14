@@ -11,10 +11,11 @@ landing/
 ├── main.js             download links, theme toggle, copy buttons, mobile menu
 ├── i18n.js             language picker, runtime translations and SEO updates
 ├── i18n/               one JSON catalog per language + languages.json metadata
-├── id/ ja/ es/ ru/ zh/ generated translated landing pages (do not edit by hand)
+├── id/ ja/ es/ ru/ zh/ generated translated landing pages and docs (do not edit by hand)
 ├── assets/             icon, favicon, app screenshots (light + dark)
 ├── docs/               generated documentation pages (do not edit by hand)
 ├── docs-src/           documentation sources (Markdown) — edit these
+│   └── id/ ja/ es/ ru/ zh/  translated documentation sources (same file names)
 ├── build.py            regenerates docs/, translated landing pages, sitemap.xml, robots.txt, 404.html and the footer site map
 ├── sitemap.xml, robots.txt, 404.html, CNAME
 ```
@@ -36,8 +37,9 @@ Every Download button on the landing page and in the docs uses these links. Sour
 
 ## 2. Edit the translations
 
-The landing page ships in English, Indonesian, Japanese, Spanish, Russian and Simplified Chinese.
-Every visible string and its SEO metadata live in `landing/i18n/<code>.json`:
+The landing page, the documentation and the 404 page ship in English, Indonesian, Japanese, Spanish,
+Russian and Simplified Chinese. Every visible string of the landing page and the shared site chrome
+(header, docs sidebar, pager, footer, 404 page) and its SEO metadata live in `landing/i18n/<code>.json`:
 
 | File | Language | URL |
 | --- | --- | --- |
@@ -71,18 +73,21 @@ Then regenerate everything:
 python3 landing/build.py
 ```
 
-This writes `/id/`, `/ja/`, `/es/`, `/ru/` and `/zh/` as complete static pages with translated
-content, `<html lang>`, translated `<title>`/meta tags, canonical URLs, Open Graph locales,
-`hreflang` alternates and entries in `sitemap.xml`. Crawlers get the translations without
-running JavaScript. `i18n.js` also supports `?lang=id` and drives the language picker.
+This writes `/id/`, `/ja/`, `/es/`, `/ru/` and `/zh/` (landing page and `docs/`) as complete static
+pages with translated content, `<html lang>`, translated `<title>`/meta tags, canonical URLs, Open Graph
+locales, `hreflang` alternates and entries in `sitemap.xml`. Crawlers get the translations without
+running JavaScript. `i18n.js` drives the language picker on every page, remembers the visitor's choice,
+sends `?lang=id` links to the matching page and translates the 404 page (served at every path).
 
 To add another language:
 
 1. Add an object to `landing/i18n/languages.json` (`code`, `path`, `hreflang`, `ogLocale`, `lang`,
    `dir`, `name`, `nativeName`).
 2. Copy `en.json` to `<code>.json`, translate every value, and keep the same keys.
-3. Add an `<option value="<code>">` to the `[data-language-switch]` select in `index.html`.
-4. Run `python3 landing/build.py`.
+3. Add an `<option value="<code>">` to the `[data-language-switch]` select in `index.html`
+   (docs pages build their picker from `languages.json`).
+4. Translate every `docs-src/*.md` into `docs-src/<code>/` (see below).
+5. Run `python3 landing/build.py`.
 
 ## 3. Preview
 
@@ -105,6 +110,13 @@ order: 12                      # position inside the section
 slug: evaluation               # URL: /docs/evaluation/
 ---
 ```
+
+Translations go in `docs-src/<code>/<same file name>.md`. Translate `title`, `nav`, `description` and the
+body; keep `section`, `order` and `slug` as in English, keep every `##`/`###` heading (same number, level and
+order — anchors are taken from the English headings, so `docs:<slug>#anchor` works in every language) and
+leave code, link targets and commands unchanged. `build.py` stops with an error when a translation is missing
+or its headings or front matter don't match. Privacy and terms pages in other languages show a note that the
+English version applies.
 
 Link to other pages with `docs:<slug>` (`[the API](docs:api)`, `[trust](docs:models#repositories-that-run-their-own-code)`)
 and to the download buttons with `download:`, `files:` or `source:`. Then regenerate:

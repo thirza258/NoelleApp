@@ -36,6 +36,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 import httpx
 
+from noelle.app.i18n import tr
 from noelle.providers.provider import ProviderError
 
 log = logging.getLogger("noelle.providers.discovery")
@@ -51,6 +52,9 @@ MODALITY_LABELS: dict[str, str] = {
 }
 CELL_LABELS: dict[str, str] = {SUPPORTED: "Supported", MODEL_DEPENDENT: "Depends on the model",
                                UNSUPPORTED: "Not supported"}
+
+#: ``Alternative.note`` of a provider that still needs an API key (data; ``Alternative.label`` translates it).
+_NEEDS_KEY = "needs an API key"
 
 CACHE_VERSION = 1
 DEFAULT_TTL_S = 3600.0
@@ -85,6 +89,55 @@ LOCAL_ENGINES: dict[str, tuple[str, ...]] = {
     "diffusion": ("diffusers", "diffusion-single-file"),
 }
 ON_DEVICE_IDS = ("local", "ollama")
+
+# The tables above are data (written to the capability cache, compared in code) and stay English.
+# What a user reads -- compatibility reasons and alternative labels -- is translated when it is built,
+# through these lookups (called on use, never at import: the CLI and the worker import this module).
+_MODALITY_TEXT: dict[str, Callable[[], str]] = {
+    "llm": lambda: tr("provider_discovery.modality_llm", "text generation"),
+    "vision": lambda: tr("provider_discovery.modality_vision", "vision"),
+    "embedding": lambda: tr("provider_discovery.modality_embedding", "embeddings"),
+    "stt": lambda: tr("provider_discovery.modality_stt", "speech to text"),
+    "tts": lambda: tr("provider_discovery.modality_tts", "text to speech"),
+    "diffusion": lambda: tr("provider_discovery.modality_diffusion", "image generation"),
+    "rag": lambda: tr("provider_discovery.modality_rag", "retrieval"),
+}
+_ADAPTER_NOTE_TEXT: dict[tuple[str, str], Callable[[], str]] = {
+    ("openai", "diffusion"): lambda: tr("provider_discovery.note_openai_diffusion",
+                                        "Image generation is not available through Noelle's OpenAI connection yet."),
+    ("openrouter", "embedding"): lambda: tr("provider_discovery.note_openrouter_embedding",
+                                            "Embeddings are not available through Noelle's OpenRouter connection."),
+    ("openrouter", "diffusion"): lambda: tr("provider_discovery.note_openrouter_diffusion",
+                                            "Image generation is not available through Noelle's OpenRouter "
+                                            "connection."),
+    ("ollama", "stt"): lambda: tr("provider_discovery.note_ollama_stt", "Ollama does not provide speech recognition."),
+    ("ollama", "tts"): lambda: tr("provider_discovery.note_ollama_tts", "Ollama does not provide speech synthesis."),
+    ("anthropic", "embedding"): lambda: tr("provider_discovery.note_anthropic_embedding",
+                                           "Anthropic does not offer an embeddings API."),
+}
+
+
+def modality_label(modality: str) -> str:
+    """A modality's name in the UI language (``MODALITY_LABELS`` keeps the English one)."""
+    translate = _MODALITY_TEXT.get(modality)
+    return translate() if translate is not None else MODALITY_LABELS.get(modality, modality)
+
+
+def _no_engine_note(modality: str) -> str:
+    """The (English, cached) note for a local modality the runtime has no engine for."""
+    return (f"The model runtime has no engine for {MODALITY_LABELS[modality]}. Install one "
+            "in Settings › Components.")
+
+
+def _display_note(provider_id: str, modality: str, note: str) -> str:
+    """A cell note in the UI language; notes this module did not write are returned unchanged."""
+    if note and note == ADAPTER_NOTES.get((provider_id, modality)):
+        translate = _ADAPTER_NOTE_TEXT.get((provider_id, modality))
+        return translate() if translate is not None else note
+    if note and modality in MODALITY_LABELS and note == _no_engine_note(modality):
+        return tr("provider_discovery.note_no_local_engine", "The model runtime has no engine for {modality}. "
+                  "Install one in Settings › Components.", modality=modality_label(modality))
+    return note
 
 
 # =========================================================================== data model
@@ -196,10 +249,15 @@ class Alternative:
     note: str = ""
 
     def label(self) -> str:
-        where = "on this device" if self.on_device else "cloud"
-        model = self.model_id or "choose a model"
+        """The option's text in the UI language (``note`` itself stays English: it is data)."""
+        where = (tr("provider_discovery.on_this_device", "on this device") if self.on_device
+                 else tr("provider_discovery.cloud", "cloud"))
+        model = self.model_id or tr("provider_discovery.choose_a_model", "choose a model")
         text = f"{self.provider_name} ({where}) · {model}"
-        return f"{text} — {self.note}" if self.note else text
+        if not self.note:
+            return text
+        note = tr("provider_discovery.needs_an_api_key", "needs an API key") if self.note == _NEEDS_KEY else self.note
+        return f"{text} — {note}"
 
 
 @dataclass
@@ -226,29 +284,40 @@ class CapabilityMatrix:
         provider itself reported that this model lacks the modality. Heuristic knowledge and
         unknown models produce warnings, never blocks.
         """
-        label = MODALITY_LABELS.get(modality, modality)
+        # ``reason`` is shown to the user and never stored, so it is in the UI language.
+        label = modality_label(modality)
         entry = self.providers.get(provider_id)
         if entry is None:
-            return Compatibility("error", UNSUPPORTED, f"Provider '{provider_id}' is not available in this app.")
+            return Compatibility("error", UNSUPPORTED, tr("provider_discovery.provider_not_available",
+                                                          "Provider '{provider}' is not available in this app.",
+                                                          provider=provider_id))
         cell = entry.cell(modality)
         if cell == UNSUPPORTED:
             note = entry.notes.get(modality) or ADAPTER_NOTES.get((provider_id, modality), "")
-            reason = f"{entry.name} cannot run {label} nodes."
-            return Compatibility("error", cell, f"{reason} {note}".strip())
+            reason = tr("provider_discovery.cannot_run_nodes", "{provider} cannot run {modality} nodes.",
+                        provider=entry.name, modality=label)
+            return Compatibility("error", cell, f"{reason} {_display_note(provider_id, modality, note)}".strip())
         model = (model_id or "").strip()
         info = entry.model(model) if model else None
         if info is not None and info.modalities and modality not in info.modalities:
-            supported = ", ".join(MODALITY_LABELS.get(m, m) for m in info.modalities)
-            reason = f"Model '{model}' on {entry.name} does not support {label} (it supports: {supported})."
+            supported = ", ".join(modality_label(m) for m in info.modalities)
+            reason = tr("provider_discovery.model_lacks_modality", "Model '{model}' on {provider} does not support "
+                        "{modality} (it supports: {supported}).", model=model, provider=entry.name, modality=label,
+                        supported=supported)
             return Compatibility("error" if info.reported else "warning", cell, reason)
         if model and info is None and entry.live and entry.models:
             if provider_id == "ollama":
-                return Compatibility("warning", cell, f"'{model}' is not installed in Ollama. Download it with: "
-                                                      f"ollama pull {model}")
-            return Compatibility("warning", cell, f"'{model}' is not in {entry.name}'s model list.")
+                return Compatibility("warning", cell, tr("provider_discovery.ollama_model_not_installed",
+                                                         "'{model}' is not installed in Ollama. Download it with: "
+                                                         "ollama pull {model}", model=model))
+            return Compatibility("warning", cell, tr("provider_discovery.model_not_listed",
+                                                     "'{model}' is not in {provider}'s model list.", model=model,
+                                                     provider=entry.name))
         if cell == MODEL_DEPENDENT and info is None:
-            return Compatibility("warning", cell, f"{label.capitalize()} on {entry.name} depends on the model; "
-                                                  "Noelle could not confirm this one.")
+            return Compatibility("warning", cell, tr("provider_discovery.depends_on_model",
+                                                     "{modality} on {provider} depends on the model; Noelle could "
+                                                     "not confirm this one.", modality=label[:1].upper() + label[1:],
+                                                     provider=entry.name))
         if entry.status in ("unavailable", "error") and entry.detail:
             return Compatibility("warning", cell, entry.detail)
         return Compatibility("ok", cell, "")
@@ -278,7 +347,7 @@ class CapabilityMatrix:
                 continue
             note = ""
             if entry.status == "skipped" and "API key" in entry.detail:
-                note = "needs an API key"
+                note = _NEEDS_KEY
             alternative = Alternative(entry.provider_id, entry.name, model, on_device, note)
             (later if note else ready).append(alternative)
         return (ready + later)[:limit]
@@ -517,8 +586,7 @@ def _apply_environment(entry: ProviderEntry, environment: Mapping[str, Any]) -> 
             entry.cells[modality] = MODEL_DEPENDENT
         else:
             entry.cells[modality] = UNSUPPORTED
-            entry.notes[modality] = (f"The model runtime has no engine for {MODALITY_LABELS[modality]}. Install one "
-                                     "in Settings › Components.")
+            entry.notes[modality] = _no_engine_note(modality)
 
 
 # =========================================================================== fetchers

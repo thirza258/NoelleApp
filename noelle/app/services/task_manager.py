@@ -16,6 +16,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from noelle.app.i18n import tr
 from noelle.tasks import TaskRecord, TaskRegistry, set_registry
 from noelle.tasks.core import DuplicateTaskError
 
@@ -109,15 +110,17 @@ class TaskManager(QObject):
         status = job.status
         if status in ("planning", "downloading"):
             self.registry.update(task_id, progress=job.fraction if job.download_bytes else None,
-                                 message="Planning" if status == "planning" else None)
+                                 message=tr("task_manager.planning", "Planning") if status == "planning" else None)
         elif status == "done":
             self.registry.complete(task_id, message=job.path or "")
         elif status == "cancelled":
-            self.registry.mark_cancelled(task_id, "Download cancelled.")
+            self.registry.mark_cancelled(task_id, tr("task_manager.download_cancelled", "Download cancelled."))
         elif status == "paused":
-            self.registry.mark_cancelled(task_id, "Download paused; resume it from Storage.")
+            self.registry.mark_cancelled(task_id, tr("task_manager.download_paused",
+                                                     "Download paused; resume it from Storage."))
         elif status == "error":
-            self.registry.fail(task_id, job.error_code or "DOWNLOAD_ERROR", job.error or "The download failed.",
+            self.registry.fail(task_id, job.error_code or "DOWNLOAD_ERROR",
+                               job.error or tr("task_manager.download_failed", "The download failed."),
                                source="download")
 
     def _training_changed(self, training: Any, run_id: str) -> None:
@@ -145,18 +148,20 @@ class TaskManager(QObject):
         if task_id is None:
             return
         if status == "preparing":
-            self.registry.mark_initializing(task_id, "Preparing")
+            self.registry.mark_initializing(task_id, tr("task_manager.preparing", "Preparing"))
         elif status in ("training", "stopping"):
             step, total = run.get("step"), run.get("total_steps")
             progress = float(step) / float(total) if isinstance(step, (int, float)) and total else None
-            self.registry.update(task_id, progress=progress, message="Stopping" if status == "stopping" else None)
+            self.registry.update(task_id, progress=progress,
+                                 message=tr("task_manager.stopping", "Stopping") if status == "stopping" else None)
         elif status == "completed":
             self.registry.complete(task_id, message=str(run.get("output_path") or ""))
         elif status in ("stopped", "interrupted"):
-            self.registry.mark_cancelled(task_id, "Training stopped; it can resume from its last checkpoint.")
+            self.registry.mark_cancelled(task_id, tr("task_manager.training_stopped",
+                                                     "Training stopped; it can resume from its last checkpoint."))
         elif status in ("failed", "oom"):
             self.registry.fail(task_id, "OOM" if status == "oom" else "TRAINING_FAILED",
-                               str(run.get("error") or "Training failed."))
+                               str(run.get("error") or tr("task_manager.training_failed", "Training failed.")))
 
 
 def _open_store() -> Any:

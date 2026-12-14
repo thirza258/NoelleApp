@@ -14,34 +14,36 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app import icons, theme
 from noelle.app.ui.widgets.common import button, divider, icon_button, label
 
+# Page titles are translated when this module is imported (after the language is set at start-up).
 PAGES = [
-    ("discover", "Discover", "compass"),
-    ("mission", "Mission", "sparkles"),
-    ("workspace", "Workspace", "cpu"),
-    ("knowledge", "Knowledge", "book"),
-    ("evaluate", "Evaluate", "activity"),
-    ("labs", "Labs", "gauge"),
-    ("training", "Training", "wand"),
-    ("workflow", "Workflow", "layers"),
-    ("compare", "Compare", "columns"),
-    ("storage", "Storage", "database"),
-    ("server", "API", "server"),
+    ("discover", tr("nav.discover", "Discover"), "compass"),
+    ("mission", tr("nav.mission", "Mission"), "sparkles"),
+    ("workspace", tr("nav.workspace", "Workspace"), "cpu"),
+    ("knowledge", tr("nav.knowledge", "Knowledge"), "book"),
+    ("evaluate", tr("nav.evaluate", "Evaluate"), "activity"),
+    ("labs", tr("nav.labs", "Labs"), "gauge"),
+    ("training", tr("nav.training", "Training"), "wand"),
+    ("workflow", tr("nav.workflow", "Workflow"), "layers"),
+    ("compare", tr("nav.compare", "Compare"), "columns"),
+    ("storage", tr("nav.storage", "Storage"), "database"),
+    ("server", tr("nav.api", "API"), "server"),
 ]
 
 PAGE_INFO = {key: (text, icon_name) for key, text, icon_name in PAGES}
 
 # Information architecture from the enterprise shell specification.
 NAV_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("WORKSPACE", ("mission", "workspace")),
-    ("MODELS", ("discover", "compare")),
-    ("ENGINEERING LABS", ("evaluate", "labs", "training", "workflow")),
-    ("KNOWLEDGE", ("knowledge",)),
-    ("DEVELOPER TOOLS", ("server",)),
-    ("SYSTEM", ("storage",)),
+    (tr("navigation_bar.group_workspace", "WORKSPACE"), ("mission", "workspace")),
+    (tr("navigation_bar.group_models", "MODELS"), ("discover", "compare")),
+    (tr("labs.engineering_labs", "ENGINEERING LABS"), ("evaluate", "labs", "training", "workflow")),
+    (tr("navigation_bar.group_knowledge", "KNOWLEDGE"), ("knowledge",)),
+    (tr("server.developer_tools", "DEVELOPER TOOLS"), ("server",)),
+    (tr("navigation_bar.group_system", "SYSTEM"), ("storage",)),
 )
 
 EXPANDED_WIDTH = 220
@@ -74,13 +76,13 @@ class NavigationBar(QFrame):
         brand.addWidget(self.logo)
         names = QVBoxLayout()
         names.setSpacing(0)
-        self.brand = label("Noelle", "h3")
+        self.brand = label(tr("nav.noelle", "Noelle"), "h3")
         self.brand.setStyleSheet("font-weight: 700;")
-        self.studio = label("AI Studio", "faint")
+        self.studio = label(tr("nav.ai_studio", "AI Studio"), "faint")
         names.addWidget(self.brand)
         names.addWidget(self.studio)
         brand.addLayout(names, 1)
-        self.collapse_btn = icon_button("chevron-left", "Collapse navigation", size=24, icon_size=14)
+        self.collapse_btn = icon_button("chevron-left", tr("nav.collapse_navigation", "Collapse navigation"), size=24, icon_size=14)
         self.collapse_btn.clicked.connect(self.toggle_collapsed)
         brand.addWidget(self.collapse_btn)
         root.addLayout(brand)
@@ -114,7 +116,7 @@ class NavigationBar(QFrame):
         scroll.setWidget(body)
         root.addWidget(scroll, 1)
 
-        self.downloads_btn = button("", "download", "ghost", tooltip="Downloads")
+        self.downloads_btn = button("", "download", "ghost", tooltip=tr("nav.downloads", "Downloads"))
         self.downloads_btn.clicked.connect(self.downloads_requested)
         self.downloads_btn.hide()
         root.addWidget(self.downloads_btn)
@@ -123,7 +125,7 @@ class NavigationBar(QFrame):
         bottom.setSpacing(4)
         self.account = label("", "faint")
         bottom.addWidget(self.account, 1)
-        self.settings_btn = icon_button("sliders", "Settings")
+        self.settings_btn = icon_button("sliders", tr("nav.settings", "Settings"))
         self.settings_btn.clicked.connect(self.settings_requested)
         bottom.addWidget(self.settings_btn)
         root.addLayout(bottom)
@@ -154,15 +156,18 @@ class NavigationBar(QFrame):
             self._downloads_label = ""
             self.downloads_btn.hide()
             return
-        pct = f" · {fraction * 100:.0f}%" if fraction is not None else ""
-        self._downloads_label = f"{count} downloading{pct}"
+        if fraction is not None:
+            self._downloads_label = tr("navigation_bar.downloading_count_percent", "{count} downloading · {percent:.0f}%",
+                                       count=count, percent=fraction * 100)
+        else:
+            self._downloads_label = tr("navigation_bar.downloading_count", "{count} downloading", count=count)
         self.downloads_btn.setToolTip(self._downloads_label)
         self.downloads_btn.setText("" if self._collapsed else self._downloads_label)
         self.downloads_btn.show()
 
     def set_account(self, name: str | None) -> None:
         if name:
-            self.account.setText(f"Signed in as {name}")
+            self.account.setText(tr("nav.signed_in_as_name", "Signed in as {name}", name=name))
             self.account.setStyleSheet(f"color: {theme.TEXT_MUTED};")
         else:
             self.account.setText("")
@@ -182,7 +187,7 @@ class NavigationBar(QFrame):
         self.account.setVisible(not self._collapsed)
         self.collapse_btn.setIcon(icons.icon("chevron-right" if self._collapsed else "chevron-left",
                                              theme.TEXT_MUTED, 14))
-        self.collapse_btn.setToolTip("Expand navigation" if self._collapsed else "Collapse navigation")
+        self.collapse_btn.setToolTip(tr("nav.expand_navigation", "Expand navigation") if self._collapsed else tr("nav.collapse_navigation", "Collapse navigation"))
         if self.downloads_btn.isVisible():
             self.downloads_btn.setText("" if self._collapsed else self._downloads_label)
 

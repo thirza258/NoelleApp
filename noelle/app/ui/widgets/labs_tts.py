@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.ui.widgets.common import Panel, button, label
 from noelle.app.ui.widgets.labs_common import (
@@ -39,16 +40,30 @@ from noelle.app.ui.widgets.labs_common import (
     unique_targets,
 )
 
-SENTENCE_CATEGORIES = (("All categories", ""), ("Numbers and currency", "numbers"), ("Technical terms", "technical"),
-                       ("Acronyms", "acronyms"), ("Names and honorifics", "names"),
-                       ("Code-switching", "code_switching"), ("Phonetics", "phonetics"), ("Long-form", "long_form"))
-LANGUAGES = (("Indonesian", "id"), ("English", "en"))
-SUMMARY_HEADERS = ["System", "Wins", "Losses", "Ties", "Win rate", "Mean score", "Mean latency", "Mean RTF", "Cost",
-                   "Errors"]
-METRIC_ROWS = ["System", "Generation latency", "Real-time factor", "Audio length", "Output sample rate",
-               "Spectral bandwidth", "Spectral centroid", "Cost", "Error"]
-BLIND_NOTE = ("System names, clip metrics and results appear once every pair is voted (or when you click "
-              "Finish and reveal), so they cannot influence your choices.")
+SENTENCE_CATEGORIES = ((tr("labs_tts.category_all", "All categories"), ""),
+                       (tr("labs_tts.category_numbers", "Numbers and currency"), "numbers"),
+                       (tr("labs_tts.category_technical", "Technical terms"), "technical"),
+                       (tr("labs_tts.category_acronyms", "Acronyms"), "acronyms"),
+                       (tr("labs_tts.category_names", "Names and honorifics"), "names"),
+                       (tr("labs_tts.category_code_switching", "Code-switching"), "code_switching"),
+                       (tr("labs_tts.category_phonetics", "Phonetics"), "phonetics"),
+                       (tr("labs_tts.category_long_form", "Long-form"), "long_form"))
+LANGUAGES = ((tr("labs_common.language_indonesian", "Indonesian"), "id"),
+             (tr("labs_common.language_english", "English"), "en"))
+SUMMARY_HEADERS = [tr("labs_tts.header_system", "System"), tr("labs_tts.header_wins", "Wins"),
+                   tr("labs_tts.header_losses", "Losses"), tr("labs_tts.header_ties", "Ties"),
+                   tr("labs_tts.header_win_rate", "Win rate"), tr("labs_tts.header_mean_score", "Mean score"),
+                   tr("labs_tts.header_mean_latency", "Mean latency"), tr("labs_tts.header_mean_rtf", "Mean RTF"),
+                   tr("labs_tts.header_cost", "Cost"), tr("labs_tts.header_errors", "Errors")]
+METRIC_ROWS = [tr("labs_tts.header_system", "System"), tr("labs_tts.metric_generation_latency", "Generation latency"),
+               tr("labs_tts.metric_real_time_factor", "Real-time factor"), tr("labs_tts.metric_audio_length", "Audio length"),
+               tr("labs_tts.metric_output_sample_rate", "Output sample rate"),
+               tr("labs_tts.metric_spectral_bandwidth", "Spectral bandwidth"),
+               tr("labs_tts.metric_spectral_centroid", "Spectral centroid"), tr("labs_tts.header_cost", "Cost"),
+               tr("labs_tts.metric_error", "Error")]
+BLIND_NOTE = tr("labs_tts.blind_note",
+                "System names, clip metrics and results appear once every pair is voted (or when you click "
+                "Finish and reveal), so they cannot influence your choices.")
 
 
 def create_ab_session(texts: list[str], system_x: Any, system_y: Any, providers: dict[str, Any], allow_cloud: bool,
@@ -77,7 +92,7 @@ def clip_metrics(candidate: Any, system_label: str) -> list[str]:
     return [system_label, stats.fmt_ms(candidate.latency_ms) if not candidate.error else "—",
             fmt_rtf(candidate.real_time_factor or None), "—" if not length else f"{float(length):.2f} s",
             _hz(acoustics.get("sample_rate")), _hz(acoustics.get("bandwidth_hz")), _hz(acoustics.get("centroid_hz")),
-            stats.fmt_cost(candidate.cost_usd, candidate.cost_known), candidate.error or "—"]
+            stats.fmt_cost_display(candidate.cost_usd, candidate.cost_known), candidate.error or "—"]
 
 
 class TTSLabTab(QWidget):
@@ -102,39 +117,40 @@ class TTSLabTab(QWidget):
         side = QVBoxLayout(setup)
         side.setContentsMargins(16, 14, 16, 14)
         side.setSpacing(9)
-        side.addWidget(label("SENTENCES", "eyebrow"))
+        side.addWidget(label(tr("labs_tts.eyebrow_sentences", "SENTENCES"), "eyebrow"))
         form = QFormLayout()
         form.setVerticalSpacing(6)
         self.category = QComboBox()
         for text, key in SENTENCE_CATEGORIES:
             self.category.addItem(text, key)
-        form.addRow("Category", self.category)
+        form.addRow(tr("labs_tts.category", "Category"), self.category)
         self.sentence_language = QComboBox()
         for text, code in LANGUAGES:
             self.sentence_language.addItem(text, code)
-        form.addRow("Language", self.sentence_language)
+        form.addRow(tr("labs_tts.language", "Language"), self.sentence_language)
         self.count_spin = QSpinBox()
         self.count_spin.setRange(1, 100)
         self.count_spin.setValue(8)
-        form.addRow("Sentences", self.count_spin)
+        form.addRow(tr("labs_tts.sentences", "Sentences"), self.count_spin)
         side.addLayout(form)
-        self.fill_btn = button("Fill with difficult sentences", "sparkles")
+        self.fill_btn = button(tr("labs_tts.fill_with_difficult_sentences", "Fill with difficult sentences"), "sparkles")
         self.fill_btn.clicked.connect(self.fill_sentences)
         side.addWidget(self.fill_btn)
         self.sentences = QPlainTextEdit()
-        self.sentences.setPlaceholderText("One sentence per line. Paste your own, or fill with difficult ones.")
+        self.sentences.setPlaceholderText(tr("labs_tts.one_sentence_per_line_paste", "One sentence per line. Paste your own, or fill with difficult ones."))
         self.sentences.setMinimumHeight(140)
         self.sentences.textChanged.connect(self._update_run_state)
         side.addWidget(self.sentences)
 
-        side.addWidget(label("SYSTEMS", "eyebrow"))
-        side.addWidget(label("Tick exactly two text-to-speech backends.", "faint", wrap=True))
-        self.picker = BackendPicker(ctx, "tts", "the sentences",
-                                    hint="Download text-to-speech models on Discover (Audio & Speech), or add a "
-                                         "cloud provider's API key in Settings.")
+        side.addWidget(label(tr("labs_tts.eyebrow_systems", "SYSTEMS"), "eyebrow"))
+        side.addWidget(label(tr("labs_tts.tick_exactly_two_text_to", "Tick exactly two text-to-speech backends."), "faint", wrap=True))
+        self.picker = BackendPicker(ctx, "tts", tr("labs_tts.data_sentences", "the sentences"),
+                                    hint=tr("labs_tts.download_tts_models_or_add_key",
+                                            "Download text-to-speech models on Discover (Audio & Speech), or add a "
+                                            "cloud provider's API key in Settings."))
         self.picker.changed.connect(self._update_run_state)
         side.addWidget(self.picker)
-        self.run_panel = LabRunPanel("Generate pairs", "volume")
+        self.run_panel = LabRunPanel(tr("labs_tts.generate_pairs", "Generate pairs"), "volume")
         self.run_panel.run_btn.clicked.connect(self.run)
         self.run_panel.finished.connect(self._update_run_state)
         self.run_panel.inputs = [self.fill_btn, self.sentences, self.picker, self.category, self.sentence_language,
@@ -148,7 +164,7 @@ class TTSLabTab(QWidget):
         res.setContentsMargins(4, 0, 0, 0)
         res.setSpacing(8)
         head = QHBoxLayout()
-        self.result_title = label("No session yet", "h3")
+        self.result_title = label(tr("labs_tts.no_session_yet", "No session yet"), "h3")
         head.addWidget(self.result_title, 1)
         self.export_bar = ExportBar("tts-ab-lab", self.run_panel.show_error)
         head.addWidget(self.export_bar)
@@ -161,59 +177,59 @@ class TTSLabTab(QWidget):
         box.setContentsMargins(16, 12, 16, 12)
         box.setSpacing(8)
         nav = QHBoxLayout()
-        self.prev_btn = button("", "chevron-left", "ghost", tooltip="Previous pair")
+        self.prev_btn = button("", "chevron-left", "ghost", tooltip=tr("labs_tts.previous_pair", "Previous pair"))
         self.prev_btn.clicked.connect(self._previous)
-        self.trial_label = label("Pair — of —", "h3")
-        self.next_btn = button("", "chevron-right", "ghost", tooltip="Next pair")
+        self.trial_label = label(tr("labs_tts.pair_of", "Pair — of —"), "h3")
+        self.next_btn = button("", "chevron-right", "ghost", tooltip=tr("labs_tts.next_pair", "Next pair"))
         self.next_btn.clicked.connect(self._next)
         nav.addWidget(self.prev_btn)
         nav.addWidget(self.trial_label, 1)
         nav.addWidget(self.next_btn)
         box.addLayout(nav)
-        self.sentence_label = label("Generate pairs to start listening.", "muted", wrap=True)
+        self.sentence_label = label(tr("labs_tts.generate_pairs_to_start_listening", "Generate pairs to start listening."), "muted", wrap=True)
         box.addWidget(self.sentence_label)
         play_row = QHBoxLayout()
         play_row.setSpacing(8)
-        self.play_a = button("Play A", "play")
+        self.play_a = button(tr("labs_tts.play_a", "Play A"), "play")
         self.play_a.clicked.connect(self._play_a)
-        self.play_b = button("Play B", "play")
+        self.play_b = button(tr("labs_tts.play_b", "Play B"), "play")
         self.play_b.clicked.connect(self._play_b)
-        self.score_a = self._score_combo("Optional 1-5 score for clip A (5 = excellent)")
-        self.score_b = self._score_combo("Optional 1-5 score for clip B (5 = excellent)")
+        self.score_a = self._score_combo(tr("labs_tts.score_tooltip_a", "Optional 1-5 score for clip A (5 = excellent)"))
+        self.score_b = self._score_combo(tr("labs_tts.score_tooltip_b", "Optional 1-5 score for clip B (5 = excellent)"))
         play_row.addWidget(self.play_a)
-        play_row.addWidget(label("Score", "faint"))
+        play_row.addWidget(label(tr("labs_tts.score", "Score"), "faint"))
         play_row.addWidget(self.score_a)
         play_row.addSpacing(16)
         play_row.addWidget(self.play_b)
-        play_row.addWidget(label("Score", "faint"))
+        play_row.addWidget(label(tr("labs_tts.score", "Score"), "faint"))
         play_row.addWidget(self.score_b)
         play_row.addStretch(1)
         box.addLayout(play_row)
         vote_row = QHBoxLayout()
         vote_row.setSpacing(8)
-        self.vote_a = button("A is better", "check", "primary")
+        self.vote_a = button(tr("labs_tts.a_is_better", "A is better"), "check", "primary")
         self.vote_a.clicked.connect(self._vote_a)
-        self.vote_same = button("No preference")
+        self.vote_same = button(tr("labs_tts.no_preference", "No preference"))
         self.vote_same.clicked.connect(self._vote_same)
-        self.vote_b = button("B is better", "check", "primary")
+        self.vote_b = button(tr("labs_tts.b_is_better", "B is better"), "check", "primary")
         self.vote_b.clicked.connect(self._vote_b)
         for widget in (self.vote_a, self.vote_same, self.vote_b):
             vote_row.addWidget(widget)
         vote_row.addStretch(1)
-        self.reveal_btn = button("Finish and reveal", "eye", "ghost",
-                                 tooltip="Stop listening and show the systems, metrics and results")
+        self.reveal_btn = button(tr("labs_tts.finish_and_reveal", "Finish and reveal"), "eye", "ghost",
+                                 tooltip=tr("labs_tts.stop_listening_and_show_the", "Stop listening and show the systems, metrics and results"))
         self.reveal_btn.clicked.connect(self.reveal)
         vote_row.addWidget(self.reveal_btn)
         box.addLayout(vote_row)
         self.vote_state = label(BLIND_NOTE, "faint", wrap=True)
         box.addWidget(self.vote_state)
-        self.metrics = make_table(["Metric", "A", "B"], None)
+        self.metrics = make_table([tr("labs_tts.header_metric", "Metric"), "A", "B"], None)
         self.metrics.setMinimumHeight(150)
         self.metrics.hide()
         box.addWidget(self.metrics, 1)
         box.addStretch(0)
         res.addWidget(listen, 3)
-        res.addWidget(label("SUMMARY", "eyebrow"))
+        res.addWidget(label(tr("labs_tts.eyebrow_summary", "SUMMARY"), "eyebrow"))
         self.summary_note = label("", "faint", wrap=True)
         res.addWidget(self.summary_note)
         self.summary = make_table(SUMMARY_HEADERS, 0)
@@ -265,17 +281,19 @@ class TTSLabTab(QWidget):
         backends = self.picker.selected()
         texts = self.sentence_list()
         if len(backends) != 2:
-            self.run_panel.show_error("Tick exactly two text-to-speech backends to compare.")
+            self.run_panel.show_error(tr("labs_tts.tick_exactly_two_backends_to_compare",
+                                         "Tick exactly two text-to-speech backends to compare."))
             return False
         if not texts:
-            self.run_panel.show_error("Add at least one sentence.")
+            self.run_panel.show_error(tr("labs_tts.add_at_least_one_sentence", "Add at least one sentence."))
             return False
         allow_cloud = self.picker.cloud_allowed()
         if any(not b.is_local for b in backends) and not allow_cloud:
             self.picker.refresh()
-            self.run_panel.show_error("Cloud backends are not allowed right now.",
-                                      "Tick \"Allow cloud backends\" (and turn off local-only mode) or choose "
-                                      "local backends only.")
+            self.run_panel.show_error(tr("labs_common.cloud_backends_not_allowed", "Cloud backends are not allowed right now."),
+                                      tr("labs_common.tick_allow_cloud_or_choose_local",
+                                         "Tick \"Allow cloud backends\" (and turn off local-only mode) or choose "
+                                         "local backends only."))
             return False
         providers = self.providers.resolve(b.provider_id for b in backends)
         system_x, system_y = unique_targets(backends)
@@ -283,19 +301,20 @@ class TTSLabTab(QWidget):
         log.info("labs: TTS A/B session started: %d sentence(s), %d cloud system(s)", len(texts),
                  sum(1 for b in backends if not b.is_local))
         self.run_panel.start("TTS A/B session", create_ab_session, texts, system_x, system_y, providers, allow_cloud,
-                             seed, on_result=self.set_session, status=f"Synthesizing {len(texts)} pair(s)…")
+                             seed, on_result=self.set_session,
+                             status=tr("labs_tts.synthesizing_pairs", "Synthesizing {count} pair(s)…", count=len(texts)))
         return True
 
     def set_session(self, session: Any) -> None:
         self.session = session
         self.index = 0
         self._reveal_requested = False
-        self.result_title.setText(f"Session {session.session_id}")
-        meta = f"{len(session.trials)} pair(s)"
+        self.result_title.setText(tr("labs_tts.session_session_id", "Session {session_id}", session_id=session.session_id))
+        meta = tr("labs_tts.pair_count", "{count} pair(s)", count=len(session.trials))
         if session.path:
-            meta += f" · saved to {session.path}"
+            meta += " · " + tr("labs_tts.saved_to_path", "saved to {path}", path=session.path)
         if session.cancelled:
-            meta += " · cancelled: only the pairs made so far"
+            meta += " · " + tr("labs_tts.cancelled_only_pairs_made", "cancelled: only the pairs made so far")
         self.result_meta.setText(meta)
         self._refresh_views()
 
@@ -347,12 +366,12 @@ class TTSLabTab(QWidget):
         self.prev_btn.setEnabled(has and self.index > 0)
         self.next_btn.setEnabled(has and self.index < total - 1)
         if not has:
-            self.trial_label.setText("Pair — of —")
-            self.sentence_label.setText("Generate pairs to start listening.")
+            self.trial_label.setText(tr("labs_tts.pair_of", "Pair — of —"))
+            self.sentence_label.setText(tr("labs_tts.generate_pairs_to_start_listening", "Generate pairs to start listening."))
             self.metrics.hide()
             self.vote_state.setText(BLIND_NOTE)
             return
-        self.trial_label.setText(f"Pair {self.index + 1} of {total}")
+        self.trial_label.setText(tr("labs_tts.pair_value_of_total", "Pair {value} of {total}", value=self.index + 1, total=total))
         self.sentence_label.setText(trial.text)
         for slot, combo in (("A", self.score_a), ("B", self.score_b)):
             value = trial.scores.get(trial.system_key(slot))
@@ -362,19 +381,20 @@ class TTSLabTab(QWidget):
             if trial.vote is None:
                 self.vote_state.setText(BLIND_NOTE)
             else:
-                choice = {"A": "A", "B": "B", "same": "no preference"}[trial.vote]
-                self.vote_state.setText(f"Vote recorded: {choice}. {BLIND_NOTE}")
+                choice = {"A": "A", "B": "B", "same": tr("labs_tts.choice_no_preference", "no preference")}[trial.vote]
+                self.vote_state.setText(tr("labs_tts.vote_recorded_choice_blind_note", "Vote recorded: {choice}. {blind_note}", choice=choice, blind_note=BLIND_NOTE))
             return
         names = {"x": self.session.system_x.get("label"), "y": self.session.system_y.get("label")}
         label_a, label_b = names[trial.system_key("A")], names[trial.system_key("B")]
         if trial.vote is None:
-            self.vote_state.setText(f"Not voted. A was {label_a}, B was {label_b}.")
+            self.vote_state.setText(tr("labs_tts.not_voted_a_was_label", "Not voted. A was {label_a}, B was {label_b}.", label_a=label_a, label_b=label_b))
         else:
-            choice = {"A": f"A ({label_a})", "B": f"B ({label_b})", "same": "no preference"}[trial.vote]
-            self.vote_state.setText(f"You voted: {choice}. A was {label_a}, B was {label_b}.")
+            choice = {"A": f"A ({label_a})", "B": f"B ({label_b})",
+                      "same": tr("labs_tts.choice_no_preference", "no preference")}[trial.vote]
+            self.vote_state.setText(tr("labs_tts.you_voted_choice_a_was", "You voted: {choice}. A was {label_a}, B was {label_b}.", choice=choice, label_a=label_a, label_b=label_b))
         column_a = clip_metrics(trial.presented("A"), label_a or "A")
         column_b = clip_metrics(trial.presented("B"), label_b or "B")
-        fill_table(self.metrics, ["Metric", "A", "B"],
+        fill_table(self.metrics, [tr("labs_tts.header_metric", "Metric"), "A", "B"],
                    [[name, a, b] for name, a, b in zip(METRIC_ROWS, column_a, column_b)], left_columns=1)
         self.metrics.show()
 
@@ -394,13 +414,14 @@ class TTSLabTab(QWidget):
     def play(self, slot: str) -> None:
         path = self.clip_path(slot)
         if path is None or not path.is_file():
-            self.run_panel.show_error(f"Clip {slot} has no audio: its synthesis failed.")
+            self.run_panel.show_error(tr("labs_tts.clip_has_no_audio", "Clip {slot} has no audio: its synthesis failed.",
+                                         slot=slot))
             return
         try:
             from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
         except ImportError:
-            self.run_panel.show_error("Audio playback is not available on this system.",
-                                      f"The clip is saved at {path}.")
+            self.run_panel.show_error(tr("labs_tts.audio_playback_not_available", "Audio playback is not available on this system."),
+                                      tr("labs_tts.the_clip_is_saved_at", "The clip is saved at {path}.", path=path))
             return
         if self._player is None:
             self._audio_out = QAudioOutput(self)
@@ -429,7 +450,8 @@ class TTSLabTab(QWidget):
         try:
             self.session.save()
         except OSError as exc:
-            self.run_panel.show_error(f"The vote is recorded but could not be saved: {exc}")
+            self.run_panel.show_error(tr("labs_tts.vote_recorded_but_not_saved",
+                                         "The vote is recorded but could not be saved: {error}", error=exc))
         log.info("labs: TTS A/B vote recorded (%d of %d voted)", self.session.voted, len(self.session.trials))
         self._refresh_views()
         return True
@@ -444,8 +466,7 @@ class TTSLabTab(QWidget):
             return
         if not self.revealed:
             self.summary.hide()
-            self.summary_note.setText(f"{self.session.voted} of {len(self.session.trials)} pair(s) voted. Results "
-                                      "appear when every pair is voted or you click Finish and reveal.")
+            self.summary_note.setText(tr("labs_tts.voted_of_len_pair_s", "{voted} of {len} pair(s) voted. Results appear when every pair is voted or you click Finish and reveal.", voted=self.session.voted, len=len(self.session.trials)))
             return
         self.summary_note.setText("")
         self.summary.show()
@@ -456,5 +477,5 @@ class TTSLabTab(QWidget):
             rows.append([s["label"], s["wins"], s["losses"], s["ties"], stats.fmt_pct(s["win_rate"]),
                          "—" if s["mean_score"] is None else f"{s['mean_score']:.2f} ({s['scored']})",
                          stats.fmt_ms(s["latency_ms_mean"]), fmt_rtf(s["rtf_mean"]),
-                         stats.fmt_cost(s["cost_usd"], s["cost_known"]), s["errors"]])
+                         stats.fmt_cost_display(s["cost_usd"], s["cost_known"]), s["errors"]])
         fill_table(self.summary, SUMMARY_HEADERS, rows, left_columns=1, error_column=len(SUMMARY_HEADERS) - 1)

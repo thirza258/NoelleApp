@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from noelle.app import theme
 from noelle.services.cost_advisor import DAYS, BreakEvenCurve
+from noelle.app.i18n import tr
 
 _FALLBACK = {"TEXT": "#ECECEC", "TEXT_MUTED": "#9D9D9D", "TEXT_FAINT": "#707070", "BORDER": "#353535",
              "INFO": "#5AA9F8", "SUCCESS": "#3DBE84", "ACCENT": "#FFC700", "SURFACE": "#232323"}
@@ -76,7 +77,7 @@ class BreakEvenChart(QWidget):
         self._curve: BreakEvenCurve | None = None
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setAccessibleName("Break-even chart")
+        self.setAccessibleName(tr("breakeven_chart.break_even_chart", "Break-even chart"))
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
         return QSize(420, 230)
@@ -96,16 +97,19 @@ class BreakEvenChart(QWidget):
     def summary_text(self) -> str:
         curve = self._curve
         if curve is None or not curve.x:
-            return "No cost data."
+            return tr("breakeven_chart.no_cost_data", "No cost data.")
         if curve.break_even_x is None:
-            return ("Cloud stays cheaper than the local workstation over this range."
-                    if curve.local[-1] > curve.cloud[-1] else "The curves do not cross in this range.")
+            return (tr("breakeven_chart.cloud_stays_cheaper", "Cloud stays cheaper than the local workstation over this range.")
+                    if curve.local[-1] > curve.cloud[-1]
+                    else tr("breakeven_chart.curves_do_not_cross", "The curves do not cross in this range."))
         if curve.mode == DAYS:
-            return (f"Local pays for itself after about {curve.break_even_x:,.0f} days "
-                    f"(cumulative cost {format_money(curve.break_even_cost or 0.0)}).")
-        return (f"Break-even at about {format_count(curve.break_even_x)} queries per month "
-                f"(~{format_count(curve.break_even_x / 30.0)} per day), where both cost "
-                f"{format_money(curve.break_even_cost or 0.0)} a month.")
+            return tr("breakeven_chart.local_pays_for_itself_after_days",
+                      "Local pays for itself after about {days:,.0f} days (cumulative cost {cost}).",
+                      days=curve.break_even_x, cost=format_money(curve.break_even_cost or 0.0))
+        return tr("breakeven_chart.break_even_at_queries_per_month",
+                  "Break-even at about {queries} queries per month (~{per_day} per day), where both cost {cost} a month.",
+                  queries=format_count(curve.break_even_x), per_day=format_count(curve.break_even_x / 30.0),
+                  cost=format_money(curve.break_even_cost or 0.0))
 
     # ------------------------------------------------------------ geometry
     def plot_rect(self) -> QRectF:
@@ -136,7 +140,8 @@ class BreakEvenChart(QWidget):
             curve = self._curve
             if curve is None or len(curve.x) < 2:
                 painter.setPen(_color("TEXT_MUTED"))
-                painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "No cost data yet.")
+                painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                                 tr("breakeven_chart.no_cost_data_yet", "No cost data yet."))
                 return
             self._paint_axes(painter, curve)
             self._paint_series(painter, curve.x, curve.cloud, _color("INFO"))
@@ -200,7 +205,8 @@ class BreakEvenChart(QWidget):
             painter.setPen(pen)
             painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
             painter.setPen(_color("TEXT_MUTED"))
-            painter.drawText(QRectF(x + 4.0, rect.top(), 110.0, 14.0), Qt.AlignmentFlag.AlignLeft, "Your volume")
+            painter.drawText(QRectF(x + 4.0, rect.top(), 110.0, 14.0), Qt.AlignmentFlag.AlignLeft,
+                             tr("breakeven_chart.your_volume", "Your volume"))
         if curve.break_even_x is None or not 0 <= curve.break_even_x <= x_max:
             return
         point = self.map_point(curve.break_even_x, curve.break_even_cost or 0.0)
@@ -211,8 +217,10 @@ class BreakEvenChart(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(_color("ACCENT"))
         painter.drawEllipse(point, 5.0, 5.0)
-        label = (f"Break-even: day {curve.break_even_x:,.0f}" if curve.mode == DAYS
-                 else f"Break-even: {format_count(curve.break_even_x)}/mo")
+        label = (tr("breakeven_chart.break_even_day", "Break-even: day {day:,.0f}", day=curve.break_even_x)
+                 if curve.mode == DAYS
+                 else tr("breakeven_chart.break_even_per_month", "Break-even: {count}/mo",
+                         count=format_count(curve.break_even_x)))
         fm = QFontMetrics(painter.font())
         width = fm.horizontalAdvance(label) + 10.0
         left = min(max(point.x() - width / 2, rect.left()), rect.right() - width)
@@ -226,7 +234,8 @@ class BreakEvenChart(QWidget):
         rect = self.plot_rect()
         fm = QFontMetrics(painter.font())
         x = rect.right()
-        for text, color in (("Local workstation", _color("SUCCESS")), ("Cloud API", _color("INFO"))):
+        for text, color in ((tr("breakeven_chart.local_workstation", "Local workstation"), _color("SUCCESS")),
+                            (tr("breakeven_chart.cloud_api", "Cloud API"), _color("INFO"))):
             width = fm.horizontalAdvance(text)
             x -= width
             painter.setPen(_color("TEXT_MUTED"))

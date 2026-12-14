@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app import icons, theme
 
@@ -54,10 +55,17 @@ def time_ago(moment: datetime | float | None) -> str:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
     seconds = (datetime.now(timezone.utc) - moment).total_seconds()
-    for unit, size in (("y", 31_536_000), ("mo", 2_592_000), ("d", 86_400), ("h", 3_600), ("m", 60)):
-        if seconds >= size:
-            return f"{int(seconds // size)}{unit} ago"
-    return "just now"
+    if seconds >= 31_536_000:
+        return tr("common.ago_years", "{n}y ago", n=int(seconds // 31_536_000))
+    if seconds >= 2_592_000:
+        return tr("common.ago_months", "{n}mo ago", n=int(seconds // 2_592_000))
+    if seconds >= 86_400:
+        return tr("common.ago_days", "{n}d ago", n=int(seconds // 86_400))
+    if seconds >= 3_600:
+        return tr("common.ago_hours", "{n}h ago", n=int(seconds // 3_600))
+    if seconds >= 60:
+        return tr("common.ago_minutes", "{n}m ago", n=int(seconds // 60))
+    return tr("common.just_now", "just now")
 
 
 def human_duration(seconds: float | None) -> str:
@@ -65,10 +73,12 @@ def human_duration(seconds: float | None) -> str:
         return "—"
     seconds = int(seconds)
     if seconds >= 3600:
-        return f"{seconds // 3600}h {seconds % 3600 // 60}m"
+        return tr("common.duration_hours_minutes", "{hours}h {minutes}m", hours=seconds // 3600,
+                  minutes=seconds % 3600 // 60)
     if seconds >= 60:
-        return f"{seconds // 60}m {seconds % 60}s"
-    return f"{seconds}s"
+        return tr("common.duration_minutes_seconds", "{minutes}m {seconds}s", minutes=seconds // 60,
+                  seconds=seconds % 60)
+    return tr("common.duration_seconds", "{seconds}s", seconds=seconds)
 
 
 # ------------------------------------------------------------ error display
@@ -143,13 +153,13 @@ class ErrorLine(QFrame):
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(6)
         self.copy_btn = QToolButton()
-        self.copy_btn.setText("Copy details")
+        self.copy_btn.setText(tr("common.copy_details", "Copy details"))
         self.copy_btn.setProperty("variant", "ghost")
         self.copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.copy_btn.clicked.connect(self._copy)
         actions.addWidget(self.copy_btn)
         self.logs_btn = QToolButton()
-        self.logs_btn.setText("Open logs")
+        self.logs_btn.setText(tr("common.open_logs", "Open logs"))
         self.logs_btn.setProperty("variant", "ghost")
         self.logs_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.logs_btn.clicked.connect(self._open_logs)
@@ -420,9 +430,9 @@ class EmptyState(QWidget):
 
 
 class SearchField(QLineEdit):
-    def __init__(self, placeholder: str = "Search") -> None:
+    def __init__(self, placeholder: str | None = None) -> None:
         super().__init__()
-        self.setPlaceholderText(placeholder)
+        self.setPlaceholderText(tr("common.search", "Search") if placeholder is None else placeholder)
         self.setProperty("search", True)
         self.setClearButtonEnabled(True)
         self._icon = QLabel(self)

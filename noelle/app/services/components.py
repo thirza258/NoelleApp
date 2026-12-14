@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from noelle.app.i18n import tr
 from noelle.storage import atomic
 
 __all__ = ["LLAMA_CPP", "ComponentCancelled", "ComponentError", "ComponentRelease", "describe", "install_llama_cpp",
@@ -101,7 +102,8 @@ def pick_release(releases: list[dict[str, Any]], suffix: str) -> ComponentReleas
                     asset_size=int(asset.get("size") or 0),
                     asset_sha256=digest.split(":", 1)[1] if digest.startswith("sha256:") else None,
                     source_url=SOURCE_URL.format(tag=tag), tree_url=TREE_URL.format(tag=tag))
-    raise ComponentError(f"No recent llama.cpp release ships a '{suffix}' build.")
+    raise ComponentError(tr("components.no_release_for_suffix", "No recent llama.cpp release ships a '{suffix}' build.",
+                            suffix=suffix))
 
 
 def _session() -> Any:
@@ -113,12 +115,16 @@ def _session() -> Any:
 def resolve_llama_cpp(session: Any = None) -> ComponentRelease:
     suffix = platform_asset_suffix()
     if suffix is None:
-        raise ComponentError(f"No prebuilt llama.cpp is published for {platform.system()} {platform.machine()}.")
+        raise ComponentError(tr("components.no_prebuilt_for_platform",
+                                "No prebuilt llama.cpp is published for {system} {machine}.",
+                                system=platform.system(), machine=platform.machine()))
     session = session or _session()
     response = session.get(RELEASES_API, headers={"Accept": "application/vnd.github+json",
                                                   "User-Agent": "Noelle/1.0"}, timeout=20)
     if response.status_code != 200:
-        raise ComponentError(f"GitHub answered HTTP {response.status_code} while listing llama.cpp releases.")
+        raise ComponentError(tr("components.github_http_listing",
+                                "GitHub answered HTTP {status} while listing llama.cpp releases.",
+                                status=response.status_code))
     return pick_release(response.json(), suffix)
 
 
@@ -137,15 +143,17 @@ def _download(session: Any, url: str, target: Path, *, expected_size: int | None
     with session.stream("GET", url, headers={"User-Agent": "Noelle/1.0"}, timeout=60,
                         follow_redirects=True) as response:
         if response.status_code != 200:
-            raise ComponentError(f"Download of {label} failed with HTTP {response.status_code}.")
+            raise ComponentError(tr("components.download_http_failed", "Download of {label} failed with HTTP {status}.",
+                                    label=label, status=response.status_code))
         total = expected_size or int(response.headers.get("content-length") or 0) or None
         with target.open("wb") as fh:
             for chunk in response.iter_bytes():
                 if stop_event is not None and stop_event.is_set():
-                    raise ComponentCancelled("Download cancelled.")
+                    raise ComponentCancelled(tr("components.download_cancelled", "Download cancelled."))
                 done += len(chunk)
                 if done > MAX_ARCHIVE_BYTES:
-                    raise ComponentError(f"{label} is larger than expected; download stopped.")
+                    raise ComponentError(tr("components.larger_than_expected",
+                                            "{label} is larger than expected; download stopped.", label=label))
                 fh.write(chunk)
                 digest.update(chunk)
                 now = time.monotonic()
@@ -153,9 +161,11 @@ def _download(session: Any, url: str, target: Path, *, expected_size: int | None
                     last = now
                     progress({"stage": "download", "file": label, "current": done, "total": total})
     if expected_size and done != expected_size:
-        raise ComponentError(f"{label} is {done} bytes, expected {expected_size}.")
+        raise ComponentError(tr("components.size_mismatch", "{label} is {size} bytes, expected {expected}.",
+                                label=label, size=done, expected=expected_size))
     if sha256 and digest.hexdigest() != sha256.lower():
-        raise ComponentError(f"{label} failed its SHA-256 check; nothing was installed.")
+        raise ComponentError(tr("components.sha256_failed", "{label} failed its SHA-256 check; nothing was installed.",
+                                label=label))
     if progress:
         progress({"stage": "verified" if sha256 else "downloaded", "file": label, "current": done, "total": done})
 
@@ -163,7 +173,8 @@ def _download(session: Any, url: str, target: Path, *, expected_size: int | None
 def _safe_target(root: Path, member: str) -> Path:
     target = (root / member).resolve()
     if not str(target).startswith(str(root.resolve()) + os.sep) and target != root.resolve():
-        raise ComponentError(f"Archive entry escapes the install folder: {member}")
+        raise ComponentError(tr("components.archive_entry_escapes",
+                                "Archive entry escapes the install folder: {member}", member=member))
     return target
 
 
@@ -210,15 +221,18 @@ def _converter_hashes(session: Any, release: ComponentRelease) -> dict[str, str]
     response = session.get(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "Noelle/1.0"},
                            timeout=30)
     if response.status_code != 200:
-        raise ComponentError(f"Could not fetch the file hashes for llama.cpp {release.tag} "
-                             f"(HTTP {response.status_code}); nothing was installed.")
+        raise ComponentError(tr("components.hashes_fetch_failed",
+                                "Could not fetch the file hashes for llama.cpp {tag} (HTTP {status}); nothing was "
+                                "installed.", tag=release.tag, status=response.status_code))
     tree = response.json()
     if tree.get("truncated"):
-        raise ComponentError("GitHub returned an incomplete file list, so the converter cannot be verified.")
+        raise ComponentError(tr("components.incomplete_file_list",
+                                "GitHub returned an incomplete file list, so the converter cannot be verified."))
     hashes = {entry["path"]: entry["sha"] for entry in tree.get("tree", [])
               if entry.get("type") == "blob" and _is_converter_path(str(entry.get("path", "")))}
     if "convert_hf_to_gguf.py" not in hashes or not any(p.startswith("gguf-py/") for p in hashes):
-        raise ComponentError(f"llama.cpp {release.tag} has no GGUF converter.")
+        raise ComponentError(tr("components.no_gguf_converter", "llama.cpp {tag} has no GGUF converter.",
+                                tag=release.tag))
     return hashes
 
 
@@ -227,23 +241,28 @@ def _verify_converter(source_root: Path, expected: dict[str, str]) -> None:
 
     roots = [p for p in source_root.iterdir() if p.is_dir()]
     if len(roots) != 1:
-        raise ComponentError("Unexpected layout in the llama.cpp source archive.")
+        raise ComponentError(tr("components.unexpected_source_layout",
+                                "Unexpected layout in the llama.cpp source archive."))
     extracted = {p.relative_to(roots[0]).as_posix(): p for p in roots[0].rglob("*") if p.is_file() or p.is_symlink()}
     if set(extracted) != set(expected):
         missing = sorted(set(expected) - set(extracted))[:3]
         extra = sorted(set(extracted) - set(expected))[:3]
-        raise ComponentError(f"The converter files do not match llama.cpp's file list (missing {missing}, "
-                             f"unexpected {extra}); nothing was installed.")
+        raise ComponentError(tr("components.converter_files_mismatch",
+                                "The converter files do not match llama.cpp's file list (missing {missing}, "
+                                "unexpected {extra}); nothing was installed.", missing=missing, extra=extra))
     for relative, path in extracted.items():
         if path.is_symlink() or git_blob_sha1(path) != expected[relative]:
-            raise ComponentError(f"{relative} does not match the llama.cpp release; nothing was installed.")
+            raise ComponentError(tr("components.file_does_not_match",
+                                    "{file} does not match the llama.cpp release; nothing was installed.",
+                                    file=relative))
 
 
 def _find_bin_dir(root: Path) -> Path:
     for candidate in sorted(root.rglob(TOOL_NAMES[0])):
         if all((candidate.parent / name).is_file() for name in TOOL_NAMES):
             return candidate.parent
-    raise ComponentError("The llama.cpp archive does not contain llama-quantize and llama-server.")
+    raise ComponentError(tr("components.archive_missing_tools",
+                            "The llama.cpp archive does not contain llama-quantize and llama-server."))
 
 
 def _want_source(name: str) -> bool:
@@ -256,8 +275,9 @@ def install_llama_cpp(release: ComponentRelease, *, progress: Progress | None = 
                       stop_event: threading.Event | None = None, session: Any = None) -> dict[str, Any]:
     """Download, verify and install. Only call this after the user agreed to the download."""
     if not release.asset_sha256:
-        raise ComponentError("GitHub did not publish a SHA-256 for this llama.cpp build, so Noelle will not "
-                             "install it unverified.")
+        raise ComponentError(tr("components.no_published_sha256",
+                                "GitHub did not publish a SHA-256 for this llama.cpp build, so Noelle will not "
+                                "install it unverified."))
     session = session or _session()
     expected_sources = _converter_hashes(session, release)  # before any download: refuse early if unverifiable
     root = install_root()
@@ -271,7 +291,8 @@ def install_llama_cpp(release: ComponentRelease, *, progress: Progress | None = 
                   sha256=release.asset_sha256, label=release.asset_name, progress=progress, stop_event=stop_event)
         source = staging / f"llama.cpp-{release.tag}-source.tar.gz"
         _download(session, release.source_url, source, expected_size=None, sha256=None,
-                  label="converter (source archive)", progress=progress, stop_event=stop_event)
+                  label=tr("components.converter_source_archive", "converter (source archive)"), progress=progress,
+                  stop_event=stop_event)
         if progress:
             progress({"stage": "extract", "file": release.asset_name})
         unpacked = staging / "unpacked"
@@ -279,13 +300,15 @@ def install_llama_cpp(release: ComponentRelease, *, progress: Progress | None = 
         _extract(source, staging / "source", keep=_want_source)
         _verify_converter(staging / "source", expected_sources)
         if progress:
-            progress({"stage": "verified", "file": "converter (git blob hashes of the release tag)"})
+            progress({"stage": "verified", "file": tr("components.converter_git_hashes",
+                                                      "converter (git blob hashes of the release tag)")})
         final = staging / "final"
         final.mkdir()
         shutil.move(str(_find_bin_dir(unpacked)), str(final / "bin"))
         src_roots = [p for p in (staging / "source").iterdir() if p.is_dir()]
         if not src_roots or not (src_roots[0] / "convert_hf_to_gguf.py").is_file():
-            raise ComponentError("The llama.cpp source archive has no convert_hf_to_gguf.py.")
+            raise ComponentError(tr("components.source_missing_converter",
+                                    "The llama.cpp source archive has no convert_hf_to_gguf.py."))
         for name in ("convert_hf_to_gguf.py", "gguf-py", "LICENSE"):
             if (src_roots[0] / name).exists():
                 shutil.move(str(src_roots[0] / name), str(final / name))
@@ -358,8 +381,11 @@ def remove_llama_cpp() -> bool:
 
 def describe(release: ComponentRelease) -> str:
     """Plain-language summary for the permission prompt."""
-    size = f"{release.asset_size / 1e6:.1f} MB" if release.asset_size else "size unknown"
-    return (f"llama.cpp {release.tag} for this computer ({release.asset_name}, {size}) and the GGUF converter "
-            f"from the same release, downloaded from {release.homepage} ({release.license} licence). "
-            f"The binaries are checked against GitHub's SHA-256 and every converter file against the release "
-            f"tag's git hashes; they are stored in {install_root()}.")
+    size = f"{release.asset_size / 1e6:.1f} MB" if release.asset_size else tr("components.size_unknown",
+                                                                               "size unknown")
+    return tr("components.describe_release",
+              "llama.cpp {tag} for this computer ({asset}, {size}) and the GGUF converter from the same release, "
+              "downloaded from {homepage} ({license} licence). The binaries are checked against GitHub's SHA-256 "
+              "and every converter file against the release tag's git hashes; they are stored in {folder}.",
+              tag=release.tag, asset=release.asset_name, size=size, homepage=release.homepage,
+              license=release.license, folder=install_root())

@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
+from noelle.app.i18n import tr
 from noelle.evaluation import stats
 from noelle.evaluation.generators.stt_generator import calculate_wer, character_edits
 from noelle.evaluation.labs.common import (
@@ -61,6 +62,18 @@ class NoiseCondition:
 
 
 CLEAN = NoiseCondition("clean")
+
+
+def condition_label(name: str) -> str:
+    """A condition name (``clean``, ``white@10dB``) in the UI language; the name itself is data and never changes."""
+    if name == "clean":
+        return tr("stt_lab.condition_clean", "clean")
+    match = re.fullmatch(r"(white|babble)@(.+)dB", name)
+    if match is None:
+        return name
+    if match.group(1) == "white":
+        return tr("stt_lab.condition_white", "white@{snr}dB", snr=match.group(2))
+    return tr("stt_lab.condition_babble", "babble@{snr}dB", snr=match.group(2))
 
 
 def default_conditions(snr_levels: Iterable[float] = (20.0, 10.0, 5.0),
@@ -120,22 +133,26 @@ def read_audio(path: str | Path | bytes) -> tuple[Any, int]:
         elif width == 4:
             data = np.frombuffer(frames, dtype="<i4").astype(np.float32) / float(1 << 31)
         else:
-            raise LabInputError(f"{file.name}: unsupported WAV sample width {width}")
+            raise LabInputError(tr("stt_lab.unsupported_sample_width", "{file}: unsupported WAV sample width {width}",
+                                   file=file.name, width=width))
         if channels > 1:
             data = data.reshape(-1, channels).mean(axis=1)
         return data.astype(np.float32), int(rate)
     except (wave.Error, EOFError):
         pass  # not PCM WAV: try libsndfile below
     except OSError as exc:
-        raise LabInputError(f"cannot read {file}: {exc}") from exc
+        raise LabInputError(tr("labs_engine_common.cannot_read", "cannot read {path}: {error}", path=file,
+                               error=exc)) from exc
     try:
         import soundfile as sf
     except ImportError as exc:
-        raise LabInputError(f"{file.name}: only PCM WAV is supported without the soundfile package") from exc
+        raise LabInputError(tr("stt_lab.only_pcm_wav", "{file}: only PCM WAV is supported without the soundfile "
+                               "package", file=file.name)) from exc
     try:
         data, rate = sf.read(source(), dtype="float32", always_2d=True)
     except Exception as exc:  # noqa: BLE001 - libsndfile raises its own error types
-        raise LabInputError(f"cannot decode {file.name}: {exc}") from exc
+        raise LabInputError(tr("stt_lab.cannot_decode", "cannot decode {file}: {error}", file=file.name,
+                               error=exc)) from exc
     return data.mean(axis=1).astype(np.float32), int(rate)
 
 
@@ -219,7 +236,8 @@ class STTSample:
             np = require_numpy("The STT Lab")
             return np.asarray(self.samples, dtype=np.float32), int(self.sample_rate)
         if not self.audio_path:
-            raise LabInputError(f"sample {self.sample_id} has no audio")
+            raise LabInputError(tr("stt_lab.sample_has_no_audio", "sample {sample} has no audio",
+                                   sample=self.sample_id))
         return read_audio(self.audio_path)
 
 
@@ -340,7 +358,8 @@ class STTRobustnessLab:
         try:
             text = manifest.read_text(encoding="utf-8-sig")
         except OSError as exc:
-            raise LabInputError(f"cannot read {manifest}: {exc}") from exc
+            raise LabInputError(tr("labs_engine_common.cannot_read", "cannot read {path}: {error}", path=manifest,
+                                   error=exc)) from exc
         if manifest.suffix.lower() == ".csv":
             records = [{k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
                        for row in csv.DictReader(io.StringIO(text))]
@@ -352,21 +371,25 @@ class STTRobustnessLab:
                 try:
                     record = json.loads(line)
                 except ValueError as exc:
-                    raise LabInputError(f"{manifest.name} line {number}: invalid JSON ({exc.msg})") from exc
+                    raise LabInputError(tr("labs_engine_common.line_invalid_json", "{file} line {line}: invalid JSON "
+                                           "({error})", file=manifest.name, line=number, error=exc.msg)) from exc
                 if not isinstance(record, dict):
-                    raise LabInputError(f"{manifest.name} line {number}: expected a JSON object")
+                    raise LabInputError(tr("labs_engine_common.line_expected_object", "{file} line {line}: expected "
+                                           "a JSON object", file=manifest.name, line=number))
                 records.append(record)
         added = 0
         for number, record in enumerate(records, start=1):
             audio = record.get("audio_path") or record.get("audio") or record.get("path")
             reference = record.get("reference") or record.get("text") or record.get("transcript")
             if not audio or not reference:
-                raise LabInputError(f"{manifest.name} row {number}: needs 'audio_path' and 'text'")
+                raise LabInputError(tr("stt_lab.row_needs_audio_and_text", "{file} row {row}: needs 'audio_path' "
+                                       "and 'text'", file=manifest.name, row=number))
             audio_path = Path(str(audio)).expanduser()
             if not audio_path.is_absolute():
                 audio_path = manifest.parent / audio_path
             if not audio_path.is_file():
-                raise LabInputError(f"{manifest.name} row {number}: {audio_path.name} not found")
+                raise LabInputError(tr("stt_lab.row_audio_not_found", "{file} row {row}: {name} not found",
+                                       file=manifest.name, row=number, name=audio_path.name))
             self.add_sample(str(record.get("id") or f"clip-{number:03d}"), str(reference), audio_path=str(audio_path))
             added += 1
         return added
@@ -378,7 +401,7 @@ class STTRobustnessLab:
         """
         folder = Path(path).expanduser()
         if not folder.is_dir():
-            raise LabInputError(f"{folder} is not a folder")
+            raise LabInputError(tr("stt_lab.not_a_folder", "{path} is not a folder", path=folder))
         added = 0
         for audio in sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_SUFFIXES):
             transcript = audio.with_suffix(".txt")
@@ -387,13 +410,15 @@ class STTRobustnessLab:
             try:
                 reference = transcript.read_text(encoding="utf-8-sig").strip()
             except OSError as exc:
-                raise LabInputError(f"cannot read {transcript.name}: {exc}") from exc
+                raise LabInputError(tr("labs_engine_common.cannot_read", "cannot read {path}: {error}",
+                                       path=transcript.name, error=exc)) from exc
             if not reference:
-                raise LabInputError(f"{transcript.name} is empty")
+                raise LabInputError(tr("stt_lab.transcript_is_empty", "{file} is empty", file=transcript.name))
             self.add_sample(audio.stem, reference, audio_path=str(audio))
             added += 1
         if not added:
-            raise LabInputError(f"no audio file with a matching .txt transcript in {folder.name}")
+            raise LabInputError(tr("stt_lab.no_audio_with_transcript", "no audio file with a matching .txt "
+                                   "transcript in {folder}", folder=folder.name))
         return added
 
     def _power_monitor(self) -> Any | None:
@@ -405,9 +430,10 @@ class STTRobustnessLab:
     def run(self, targets: Sequence[ModelTarget], *, progress: ProgressFn | None = None,
             cancel: threading.Event | None = None, allow_cloud: bool = False) -> STTLabReport:
         if not self.samples:
-            raise LabInputError("add audio clips first (load_manifest or add_sample)")
+            raise LabInputError(tr("stt_lab.add_audio_clips_first", "add audio clips first (load_manifest or "
+                                   "add_sample)"))
         if not targets:
-            raise LabInputError("choose at least one speech recognition model")
+            raise LabInputError(tr("stt_lab.choose_a_model", "choose at least one speech recognition model"))
         np = require_numpy("The STT Lab")
         providers = [resolve_provider(t.provider_id, self._lookup) for t in targets]
         for provider in providers:

@@ -14,6 +14,7 @@ from noelle import paths
 from noelle.app import theme
 from noelle.app.context import AppContext
 from noelle.app.ui.widgets.common import button, label
+from noelle.app.i18n import tr
 
 _KEYWORDS = r"\b(def|class|import|from|as|return|if|elif|else|for|while|in|not|and|or|with|try|except|finally|raise|" \
             r"None|True|False|lambda|yield|async|await|pass|break|continue|FROM|RUN|COPY|ENV|ARG|EXPOSE|CMD|" \
@@ -54,17 +55,17 @@ class CodeExportPanel(QWidget):
         root.setSpacing(10)
         head = QHBoxLayout()
         titles = QVBoxLayout()
-        titles.addWidget(label("Export to code", "h2"))
-        titles.addWidget(label("Reproduce this playground outside Noelle: a pinned standalone script and a CUDA "
-                               "container that serves the model over HTTP.", "muted", wrap=True))
+        titles.addWidget(label(tr("code_view.export_to_code", "Export to code"), "h2"))
+        titles.addWidget(label(tr("code_view.reproduce_this_playground_outside_noelle", "Reproduce this playground outside Noelle: a pinned standalone script and a CUDA "
+                               "container that serves the model over HTTP."), "muted", wrap=True))
         head.addLayout(titles, 1)
-        regen = button("Regenerate", "refresh", "ghost")
+        regen = button(tr("code_view.regenerate", "Regenerate"), "refresh", "ghost")
         regen.clicked.connect(self.regenerate)
         head.addWidget(regen)
-        copy = button("Copy", "copy")
+        copy = button(tr("code_view.copy", "Copy"), "copy")
         copy.clicked.connect(self._copy)
         head.addWidget(copy)
-        save = button("Save bundle…", "save", "primary")
+        save = button(tr("code_view.save_bundle", "Save bundle…"), "save", "primary")
         save.clicked.connect(self._save)
         head.addWidget(save)
         root.addLayout(head)
@@ -118,17 +119,17 @@ class CodeExportPanel(QWidget):
                 self.editors[name].setPlainText(getattr(exporter, fn)(config))
             base_note = ""
             if config.precision == "mlx-4bit":
-                base_note = " MLX builds only run on Apple Silicon; the Dockerfile falls back to the FP16 model."
-            self.note.setText(f"Generated {time.strftime('%H:%M:%S')} for {config.model_id} ({config.task}, "
-                              f"{config.precision}).{base_note}")
+                base_note = " " + tr("code_view.mlx_apple_silicon_note",
+                                     "MLX builds only run on Apple Silicon; the Dockerfile falls back to the FP16 model.")
+            self.note.setText(tr("code_view.generated_strftime_for_model_id", "Generated {strftime} for {model_id} ({task}, {precision}).{base_note}", strftime=time.strftime('%H:%M:%S'), model_id=config.model_id, task=config.task, precision=config.precision, base_note=base_note))
         except Exception as exc:  # exporter missing or config incomplete
-            self.note.setText(f"Could not generate code: {exc}")
+            self.note.setText(tr("code_view.could_not_generate_code_exc", "Could not generate code: {exc}", exc=exc))
 
     def _copy(self) -> None:
         editor = self.tabs.currentWidget()
         if isinstance(editor, QPlainTextEdit):
             QGuiApplication.clipboard().setText(editor.toPlainText())
-            self.ctx.toast("Copied to clipboard", "success")
+            self.ctx.toast(tr("code_view.copied_to_clipboard", "Copied to clipboard"), "success")
 
     def _save(self) -> None:
         from pathlib import Path
@@ -137,12 +138,12 @@ class CodeExportPanel(QWidget):
 
         config = self._config()
         default = paths.exports_dir() / f"{config.model_id.split('/')[-1]}-export"
-        folder = QFileDialog.getExistingDirectory(self, "Export bundle to folder", str(default.parent))
+        folder = QFileDialog.getExistingDirectory(self, tr("code_view.export_bundle_to_folder", "Export bundle to folder"), str(default.parent))
         if not folder:
             return
         target = Path(folder) / default.name
         target.mkdir(parents=True, exist_ok=True)
         files = exporter.export_bundle(config, target)
-        self.ctx.toast(f"Wrote {len(files)} files to {target}", "success")
+        self.ctx.toast(tr("code_view.wrote_len_files_to_target", "Wrote {len} files to {target}", len=len(files), target=target), "success")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
 

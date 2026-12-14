@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app.context import AppContext
 from noelle.app.services.model_registry import ModelRecord
@@ -44,16 +45,16 @@ class OptimizePanel(QScrollArea):
         root.setContentsMargins(18, 14, 18, 18)
         root.setSpacing(14)
 
-        root.addWidget(label("Quantization studio", "h2"))
-        root.addWidget(label("Convert the original weights into a compact 4-bit build stored under ~/.noelle/models. "
-                             "Methods your hardware cannot run are shown with the reason.", "muted", wrap=True))
+        root.addWidget(label(tr("optimize.quantization_studio", "Quantization studio"), "h2"))
+        root.addWidget(label(tr("optimize.convert_the_original_weights_into", "Convert the original weights into a compact 4-bit build stored under ~/.noelle/models. "
+                             "Methods your hardware cannot run are shown with the reason."), "muted", wrap=True))
         self.notice = Banner("warning", "")
         self.notice.hide()
         root.addWidget(self.notice)
         self.methods = QVBoxLayout()
         self.methods.setSpacing(8)
         root.addLayout(self.methods)
-        self.methods_status = label("Checking which backends this machine supports…", "faint")
+        self.methods_status = label(tr("optimize.checking_which_backends_this_machine", "Checking which backends this machine supports…"), "faint")
         root.addWidget(self.methods_status)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
@@ -68,14 +69,14 @@ class OptimizePanel(QScrollArea):
         lora = QVBoxLayout(self.lora_host)
         lora.setContentsMargins(0, 12, 0, 0)
         lora.setSpacing(10)
-        lora.addWidget(label("LoRA adapters", "h2"))
-        lora.addWidget(label("Attach low-rank adapters to the resident base model and switch between them without "
-                             "reloading the base weights.", "muted", wrap=True))
+        lora.addWidget(label(tr("optimize.lora_adapters", "LoRA adapters"), "h2"))
+        lora.addWidget(label(tr("optimize.attach_low_rank_adapters_to", "Attach low-rank adapters to the resident base model and switch between them without "
+                             "reloading the base weights."), "muted", wrap=True))
         add = QHBoxLayout()
         self.adapter_input = QLineEdit()
-        self.adapter_input.setPlaceholderText("Adapter repo id, e.g. org/my-lora")
+        self.adapter_input.setPlaceholderText(tr("optimize.adapter_repo_id_e_g", "Adapter repo id, e.g. org/my-lora"))
         add.addWidget(self.adapter_input, 1)
-        self.adapter_dl = button("Download adapter", "download")
+        self.adapter_dl = button(tr("optimize.download_adapter", "Download adapter"), "download")
         self.adapter_dl.clicked.connect(self._download_adapter)
         add.addWidget(self.adapter_dl)
         lora.addLayout(add)
@@ -83,10 +84,10 @@ class OptimizePanel(QScrollArea):
         self.adapters.setMaximumHeight(140)
         lora.addWidget(self.adapters)
         attach_row = QHBoxLayout()
-        self.attach_btn = button("Attach selected", "plug", "primary")
+        self.attach_btn = button(tr("optimize.attach_selected", "Attach selected"), "plug", "primary")
         self.attach_btn.clicked.connect(self._attach)
         attach_row.addWidget(self.attach_btn)
-        attach_row.addWidget(label("Active", "muted"))
+        attach_row.addWidget(label(tr("optimize.active", "Active"), "muted"))
         self.active = QComboBox()
         self.active.setMinimumWidth(200)
         self.active.activated.connect(lambda _i: self._switch())
@@ -112,9 +113,7 @@ class OptimizePanel(QScrollArea):
         compat = self.ctx.compat(summary)
         if compat.level in ("yellow", "red") and compat.fp16_bytes:
             budget = self.ctx.hardware.memory_budget()
-            self.notice.set_text(f"<b>Hardware notice:</b> the selected model requires ~{format_bytes(compat.fp16_bytes)}"
-                                 f" at FP16, exceeding your accelerator budget ({format_bytes(budget.usable_bytes)}). "
-                                 f"A 4-bit build needs about {format_bytes(compat.int4_bytes)}.")
+            self.notice.set_text(tr("optimize.b_hardware_notice_b_the", "<b>Hardware notice:</b> the selected model requires ~{format_bytes} at FP16, exceeding your accelerator budget ({format_bytes_2}). A 4-bit build needs about {format_bytes_3}.", format_bytes=format_bytes(compat.fp16_bytes), format_bytes_2=format_bytes(budget.usable_bytes), format_bytes_3=format_bytes(compat.int4_bytes)))
             self.notice.show()
         else:
             self.notice.hide()
@@ -130,8 +129,11 @@ class OptimizePanel(QScrollArea):
         downloaded = summary is not None and self.ctx.registry.get_model(summary.id, source="hub") is not None
         methods = payload.get("methods") or {}
         is_text = summary is not None and summary.family == tasks.TEXT
-        self.methods_status.setText(f"Runtime device: {payload.get('device', '?')}" +
-                                    ("" if downloaded else " · download the model first"))
+        device = payload.get('device', '?')
+        self.methods_status.setText(
+            tr("optimize_panel.runtime_device", "Runtime device: {device}", device=device) if downloaded else
+            tr("optimize_panel.runtime_device_download_first", "Runtime device: {device} · download the model first",
+               device=device))
         for key in ORDER:
             info = methods.get(key)
             if not info:
@@ -144,8 +146,11 @@ class OptimizePanel(QScrollArea):
             head = QHBoxLayout()
             head.addWidget(label(info.get("label", key), "h3"))
             available = bool(info.get("available")) and is_text
-            reason = info.get("reason") or ("Only text-generation models are supported." if not is_text else None)
-            head.addWidget(Pill("available" if available else "unavailable", "green" if available else "unknown",
+            reason = info.get("reason") or (tr("optimize_panel.only_text_generation",
+                                               "Only text-generation models are supported.") if not is_text else None)
+            head.addWidget(Pill(tr("optimize_panel.available", "available") if available
+                                else tr("optimize_panel.unavailable", "unavailable"),
+                                "green" if available else "unknown",
                                 tooltip=reason or ""))
             head.addStretch(1)
             text.addLayout(head)
@@ -155,11 +160,11 @@ class OptimizePanel(QScrollArea):
             row.addLayout(text, 1)
             needs_tools = key == "gguf-q4_k_m" and not available and is_text and "llama.cpp tools" in (reason or "")
             if needs_tools:
-                go = button("Download tools…", "download", "primary")
-                go.setToolTip("Asks before downloading anything")
+                go = button(tr("optimize.download_tools", "Download tools…"), "download", "primary")
+                go.setToolTip(tr("optimize.asks_before_downloading_anything", "Asks before downloading anything"))
                 go.clicked.connect(self._get_llama_cpp)
             else:
-                go = button("Quantize", "layers", "primary" if available else None)
+                go = button(tr("optimize.quantize", "Quantize"), "layers", "primary" if available else None)
                 go.setEnabled(available and downloaded and self._quant is None)
                 go.clicked.connect(lambda _=False, k=key: self._quantize(k))
             row.addWidget(go, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -169,7 +174,8 @@ class OptimizePanel(QScrollArea):
         from noelle.app.ui.component_dialog import ensure_llama_cpp
 
         ensure_llama_cpp(self, self.on_activated,
-                         reason="GGUF quantization uses llama.cpp's converter and llama-quantize.")
+                         reason=tr("optimize_panel.gguf_needs_llama_cpp",
+                                   "GGUF quantization uses llama.cpp's converter and llama-quantize."))
 
     # ---------------------------------------------------------- quantization
     def _quantize(self, method: str) -> None:
@@ -180,7 +186,7 @@ class OptimizePanel(QScrollArea):
         payload = {**record.worker_payload(self.ctx.settings), "method": method}
         clear_layout(self.result_row)
         self.progress.show()
-        self.progress_text.setText("Starting…")
+        self.progress_text.setText(tr("optimize.starting", "Starting…"))
         handle = self.ctx.runtime.request(Command.QUANTIZE, payload)
         handle.progress.connect(self._on_progress)
         handle.status.connect(self._on_quant_status)
@@ -197,7 +203,8 @@ class OptimizePanel(QScrollArea):
         self.progress_text.setText(f"{data.get('stage', '')}: {data.get('message', '')}".strip(": "))
 
     def _on_methods_failed(self, payload: dict[str, Any]) -> None:
-        self.methods_status.setText(str(payload.get("message") or "Could not read quantization support."))
+        self.methods_status.setText(str(payload.get("message") or tr("optimize_panel.could_not_read_support",
+                                                                     "Could not read quantization support.")))
 
     def _on_quant_status(self, payload: dict[str, Any]) -> None:
         self.progress_text.setText(str(payload.get("message") or ""))
@@ -220,17 +227,16 @@ class OptimizePanel(QScrollArea):
                              size_bytes=result.get("size_bytes"), param_count=summary.param_count,
                              license=summary.license, architecture=summary.architecture)
         self.ctx.registry.upsert_model(record)
-        self.progress_text.setText(f"Saved {format_bytes(result.get('size_bytes'))} to {result.get('output_dir')} in "
-                                   f"{(result.get('elapsed_ms') or 0) / 1000:.1f} s.")
-        use = button("Use this build", "zap", "primary")
+        self.progress_text.setText(tr("optimize.saved_format_bytes_to_get", "Saved {format_bytes} to {get} in {value:.1f} s.", format_bytes=format_bytes(result.get('size_bytes')), get=result.get('output_dir'), value=(result.get('elapsed_ms') or 0) / 1000))
+        use = button(tr("optimize.use_this_build", "Use this build"), "zap", "primary")
         use.clicked.connect(lambda: self._use_build(record.repo_id))
         self.result_row.addWidget(use)
-        reveal = button("Show folder", "folder", "ghost")
+        reveal = button(tr("optimize.show_folder", "Show folder"), "folder", "ghost")
         reveal.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(result.get("output_dir")))))
         self.result_row.addWidget(reveal)
         self.result_row.addStretch(1)
         self.page.refresh_variants()
-        self.ctx.toast("Quantized build ready", "success")
+        self.ctx.toast(tr("optimize.quantized_build_ready", "Quantized build ready"), "success")
         self.on_activated()
 
     def _use_build(self, repo_id: str) -> None:
@@ -243,7 +249,8 @@ class OptimizePanel(QScrollArea):
     def _on_failed(self, payload: dict[str, Any]) -> None:
         self._quant = None
         self.progress.hide()
-        self.progress_text.setText(f"Quantization failed: {payload.get('message')}"
+        self.progress_text.setText(tr("optimize_panel.quantization_failed", "Quantization failed: {message}",
+                                      message=payload.get('message'))
                                    + (f" — {payload['hint']}" if payload.get("hint") else ""))
         self.on_activated()
 
@@ -286,7 +293,7 @@ class OptimizePanel(QScrollArea):
     def _set_active_list(self, payload: dict[str, Any]) -> None:
         self.active.blockSignals(True)
         self.active.clear()
-        self.active.addItem("Base model (no adapter)", None)
+        self.active.addItem(tr("optimize.base_model_no_adapter", "Base model (no adapter)"), None)
         for name in payload.get("adapters") or []:
             self.active.addItem(name, name)
         index = self.active.findData(payload.get("active_adapter"))
@@ -296,7 +303,7 @@ class OptimizePanel(QScrollArea):
     def _download_adapter(self) -> None:
         repo = self.adapter_input.text().strip()
         if not repo or "/" not in repo:
-            self.ctx.toast("Enter an adapter repository id like org/name.", "warning")
+            self.ctx.toast(tr("optimize.enter_an_adapter_repository_id", "Enter an adapter repository id like org/name."), "warning")
             return
         from noelle.app.services.hf_client import ModelSummary
 
@@ -304,17 +311,17 @@ class OptimizePanel(QScrollArea):
         summary = ModelSummary(id=repo, library_name="peft", tags=[f"base_model:adapter:{base}"] if base else [],
                                base_models=[base] if base else [])
         self.ctx.downloads.start(repo, summary=summary)
-        self.lora_status.setText(f"Downloading {repo}…")
+        self.lora_status.setText(tr("optimize.downloading_repo", "Downloading {repo}…", repo=repo))
 
     def _attach(self) -> None:
         item = self.adapters.currentItem()
         if item is None:
-            self.ctx.toast("Select an adapter first.", "info")
+            self.ctx.toast(tr("optimize.select_an_adapter_first", "Select an adapter first."), "info")
             return
         adapter_id = item.data(Qt.ItemDataRole.UserRole)
         local_path = item.data(Qt.ItemDataRole.UserRole + 1)
         if not local_path and not is_downloaded(adapter_id):
-            self.ctx.toast("That adapter is not downloaded.", "warning")
+            self.ctx.toast(tr("optimize.that_adapter_is_not_downloaded", "That adapter is not downloaded."), "warning")
             return
         self.lora_spinner.start()
         payload = {**self.page.worker_payload(), "adapter_id": adapter_id, "adapter_local_path": local_path}
@@ -326,10 +333,9 @@ class OptimizePanel(QScrollArea):
 
     def _on_attached(self, result: dict[str, Any]) -> None:
         self.lora_spinner.stop()
-        warn = "" if result.get("base_matches", True) else (
-            f" Warning: it was trained for {result.get('base_model')}.")
-        self.lora_status.setText(f"Attached {result.get('adapter')} in {result.get('load_ms', 0):.0f} ms; switched in "
-                                 f"{(result.get('switch_ms') or 0):.2f} ms.{warn}")
+        warn = "" if result.get("base_matches", True) else " " + tr(
+            "optimize_panel.trained_for_other_base", "Warning: it was trained for {base}.", base=result.get('base_model'))
+        self.lora_status.setText(tr("optimize.attached_get_in_get_2", "Attached {get} in {get_2:.0f} ms; switched in {value:.2f} ms.{warn}", get=result.get('adapter'), get_2=result.get('load_ms', 0), value=result.get('switch_ms') or 0, warn=warn))
         self._set_active_list(result)
         if hasattr(self.page._playground, "set_adapter"):
             self.page._playground.set_adapter(result.get("active_adapter"))
@@ -346,8 +352,7 @@ class OptimizePanel(QScrollArea):
     def _on_switched(self, result: dict[str, Any]) -> None:
         self.lora_spinner.stop()
         active = result.get("active_adapter")
-        self.lora_status.setText(f"Active: {active or 'base model'} — switched in {result.get('switch_ms', 0):.2f} ms "
-                                 "without reloading base weights.")
+        self.lora_status.setText(tr("optimize.active_value_switched_in_get", "Active: {value} — switched in {get:.2f} ms without reloading base weights.", value=active or tr("optimize_panel.base_model", "base model"), get=result.get('switch_ms', 0)))
         if hasattr(self.page._playground, "set_adapter"):
             self.page._playground.set_adapter(active)
 

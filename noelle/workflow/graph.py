@@ -14,8 +14,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from noelle.app.i18n import tr
 from noelle.storage import atomic
-from noelle.workflow.nodes import BaseNode, NODE_REGISTRY
+from noelle.workflow.nodes import BaseNode, NODE_REGISTRY, port_label
 
 YAML_SUFFIXES = (".yaml", ".yml")
 # Version of the manifest layout written by :meth:`WorkflowGraph.save`. Files without the
@@ -111,30 +112,37 @@ class WorkflowGraph:
         src = self.nodes.get(from_node)
         dst = self.nodes.get(to_node)
         if src is None:
-            return f"Node '{from_node}' does not exist."
+            return tr("graph.node_does_not_exist", "Node '{node}' does not exist.", node=from_node)
         if dst is None:
-            return f"Node '{to_node}' does not exist."
+            return tr("graph.node_does_not_exist", "Node '{node}' does not exist.", node=to_node)
         if from_node == to_node:
-            return f"'{src.title}' cannot connect to itself (self-loop)."
+            return tr("graph.self_loop", "'{title}' cannot connect to itself (self-loop).", title=src.title)
         if from_port not in src.output_ports():
-            return f"'{src.title}' has no output port '{from_port}'."
+            return tr("graph.no_output_port", "'{title}' has no output port '{port}'.", title=src.title,
+                      port=port_label(from_port))
         if to_port not in dst.input_ports():
-            return f"'{dst.title}' has no input port '{to_port}'."
+            return tr("graph.no_input_port", "'{title}' has no input port '{port}'.", title=dst.title,
+                      port=port_label(to_port))
         for e in self.edges:
             if (e.from_node, e.from_port, e.to_node, e.to_port) == (from_node, from_port, to_node, to_port):
-                return f"'{src.title}.{from_port}' is already connected to '{dst.title}.{to_port}'."
+                return tr("graph.already_connected", "'{source}.{source_port}' is already connected to "
+                          "'{target}.{target_port}'.", source=src.title, source_port=port_label(from_port),
+                          target=dst.title, target_port=port_label(to_port))
         for e in self.edges:
             if e.to_node == to_node and e.to_port == to_port:
-                return f"Input '{to_port}' of '{dst.title}' is already connected. Remove that connection first."
+                return tr("graph.input_already_connected", "Input '{port}' of '{title}' is already connected. "
+                          "Remove that connection first.", port=port_label(to_port), title=dst.title)
         try:
             self.topological_sort()
         except ValueError:
-            return "The workflow already contains a cycle. Remove it before adding connections."
+            return tr("graph.already_has_cycle", "The workflow already contains a cycle. Remove it before adding "
+                      "connections.")
         self.edges.append(Edge(from_node, from_port, to_node, to_port))
         try:
             self.topological_sort()
         except ValueError:
-            return f"Connecting '{src.title}' to '{dst.title}' would create a cycle."
+            return tr("graph.would_create_cycle", "Connecting '{source}' to '{target}' would create a cycle.",
+                      source=src.title, target=dst.title)
         finally:
             self.edges.pop()
         return None
@@ -197,35 +205,43 @@ class WorkflowGraph:
 
         This is what the runner needs: :meth:`validate` adds the privacy/provider rules on top.
         """
+        # Shown to the user (the runner's "Invalid graph" message), so in the UI language.
         issues: list[str] = []
         for edge in self.edges:
             if edge.from_node not in self.nodes:
-                issues.append(f"Edge references nonexistent source node '{edge.from_node}'")
+                issues.append(tr("graph.edge_unknown_source", "Edge references nonexistent source node '{node}'",
+                                 node=edge.from_node))
                 continue
             if edge.to_node not in self.nodes:
-                issues.append(f"Edge references nonexistent destination node '{edge.to_node}'")
+                issues.append(tr("graph.edge_unknown_destination",
+                                 "Edge references nonexistent destination node '{node}'", node=edge.to_node))
                 continue
             src, dst = self.nodes[edge.from_node], self.nodes[edge.to_node]
             if edge.from_port not in src.output_ports():
-                issues.append(f"Edge from '{edge.from_node}' uses unknown output port '{edge.from_port}'")
+                issues.append(tr("graph.edge_unknown_output_port", "Edge from '{node}' uses unknown output port "
+                                 "'{port}'", node=edge.from_node, port=edge.from_port))
             if edge.to_port not in dst.input_ports():
-                issues.append(f"Edge into '{edge.to_node}' uses unknown input port '{edge.to_port}'")
+                issues.append(tr("graph.edge_unknown_input_port", "Edge into '{node}' uses unknown input port "
+                                 "'{port}'", node=edge.to_node, port=edge.to_port))
         seen_edges: set[tuple[str, str, str, str]] = set()
         seen_inputs: set[tuple[str, str]] = set()
         for edge in self.edges:
             key = (edge.from_node, edge.from_port, edge.to_node, edge.to_port)
             if key in seen_edges:
-                issues.append(f"Duplicate edge '{edge.from_node}.{edge.from_port}' -> "
-                              f"'{edge.to_node}.{edge.to_port}'")
+                issues.append(tr("graph.duplicate_edge", "Duplicate edge '{source}.{source_port}' -> "
+                                 "'{target}.{target_port}'", source=edge.from_node, source_port=edge.from_port,
+                                 target=edge.to_node, target_port=edge.to_port))
             seen_edges.add(key)
             input_key = (edge.to_node, edge.to_port)
             if input_key in seen_inputs:
-                issues.append(f"Input '{edge.to_port}' of '{edge.to_node}' has more than one incoming edge")
+                issues.append(tr("graph.input_has_several_edges", "Input '{port}' of '{node}' has more than one "
+                                 "incoming edge", port=edge.to_port, node=edge.to_node))
             seen_inputs.add(input_key)
         try:
             self.topological_sort()
-        except ValueError as exc:
-            issues.append(str(exc))
+        except ValueError:
+            # topological_sort's own message stays English: the batch runner re-raises it.
+            issues.append(tr("graph.directed_cycle", "Directed cycle detected in workflow graph"))
         return issues
 
     def validate(self) -> list[str]:
@@ -357,10 +373,16 @@ class WorkflowGraph:
         except ManifestError:
             raise
         except Exception as exc:  # noqa: BLE001 - JSON and YAML parser errors share no base class
-            kind = fmt.upper() if fmt else "JSON or YAML"
-            raise ManifestError(f"The workflow file is not valid {kind}: {exc}") from exc
+            if fmt:
+                message = tr("graph.file_not_valid_format", "The workflow file is not valid {format}: {error}",
+                             format=fmt.upper(), error=exc)
+            else:
+                message = tr("graph.file_not_valid_json_or_yaml", "The workflow file is not valid JSON or YAML: "
+                             "{error}", error=exc)
+            raise ManifestError(message) from exc
         if not isinstance(data, dict):
-            raise ManifestError("The workflow file does not contain a workflow definition.")
+            raise ManifestError(tr("graph.file_has_no_workflow",
+                                   "The workflow file does not contain a workflow definition."))
         version = _manifest_version(data)
         if version > MANIFEST_SCHEMA_VERSION:
             log.warning("This workflow was saved by a newer Noelle (manifest schema %d, this version reads %d); "
@@ -376,11 +398,12 @@ class WorkflowGraph:
             graph.schema_version = version
             return graph
         except KeyError as exc:
-            raise ManifestError(f"The workflow file is missing a required field: {exc}") from exc
+            raise ManifestError(tr("graph.file_missing_field", "The workflow file is missing a required field: "
+                                   "{field}", field=exc)) from exc
         except (TypeError, ValueError, AttributeError) as exc:
-            raise ManifestError(f"The workflow file is invalid: {exc}") from exc
+            raise ManifestError(tr("graph.file_invalid", "The workflow file is invalid: {error}", error=exc)) from exc
         except Exception as exc:  # noqa: BLE001 - batch.ManifestError is an independent error class
-            raise ManifestError(f"The workflow file is invalid: {exc}") from exc
+            raise ManifestError(tr("graph.file_invalid", "The workflow file is invalid: {error}", error=exc)) from exc
 
     def save(self, path: str | os.PathLike[str], *, force: bool = False) -> Path:
         """Write a manifest; ``.yaml``/``.yml`` paths are written as YAML, anything else as JSON.
@@ -394,14 +417,16 @@ class WorkflowGraph:
         if not force:
             existing = _existing_manifest_version(target)
             if existing is not None and existing > MANIFEST_SCHEMA_VERSION:
-                raise ManifestError(
-                    f"{target.name} was saved by a newer version of Noelle (manifest schema {existing}). Saving "
-                    "here would drop what this version does not understand, so it was not overwritten. Save "
-                    "under a new name instead.")
+                raise ManifestError(tr(
+                    "graph.saved_by_newer_version",
+                    "{name} was saved by a newer version of Noelle (manifest schema {version}). Saving here would "
+                    "drop what this version does not understand, so it was not overwritten. Save under a new name "
+                    "instead.", name=target.name, version=existing))
         try:
             atomic.atomic_write_text(target, text)
         except OSError as exc:
-            raise ManifestError(f"Could not save the workflow to {target}: {exc.strerror or exc}") from exc
+            raise ManifestError(tr("graph.could_not_save", "Could not save the workflow to {path}: {error}",
+                                   path=target, error=exc.strerror or exc)) from exc
         return target
 
     @classmethod
@@ -411,9 +436,11 @@ class WorkflowGraph:
         try:
             text = source.read_text(encoding="utf-8")
         except OSError as exc:
-            raise ManifestError(f"Could not open {source}: {exc.strerror or exc}") from exc
+            raise ManifestError(tr("graph.could_not_open", "Could not open {path}: {error}", path=source,
+                                   error=exc.strerror or exc)) from exc
         except UnicodeDecodeError as exc:
-            raise ManifestError(f"{source} is not a text workflow file.") from exc
+            raise ManifestError(tr("graph.not_a_text_file", "{path} is not a text workflow file.",
+                                   path=source)) from exc
         suffix = source.suffix.lower()
         fmt = "yaml" if suffix in YAML_SUFFIXES else ("json" if suffix == ".json" else None)
         return cls.loads(text, fmt)
@@ -425,7 +452,8 @@ def _manifest_version(data: dict[str, Any]) -> int:
     if raw is None:
         return 1
     if isinstance(raw, bool) or not isinstance(raw, (int, str)) or not str(raw).strip().isdigit():
-        raise ManifestError(f"The workflow file has an invalid schema_version: {raw!r}.")
+        raise ManifestError(tr("graph.invalid_schema_version", "The workflow file has an invalid schema_version: "
+                               "{value}.", value=repr(raw)))
     return max(int(raw), 1)
 
 
@@ -456,5 +484,6 @@ def _yaml_module() -> Any:
     try:
         import yaml
     except ImportError as exc:  # pragma: no cover - PyYAML is a core dependency
-        raise ManifestError("YAML workflow files need PyYAML, which is not installed.") from exc
+        raise ManifestError(tr("graph.pyyaml_missing", "YAML workflow files need PyYAML, which is not "
+                               "installed.")) from exc
     return yaml

@@ -55,6 +55,7 @@ from noelle.runtime.protocol import (
     parse_ready_port,
 )
 
+from noelle.app.i18n import tr
 from noelle.app.ipc.stream_listener import StreamListener
 
 log = logging.getLogger("noelle.runtime-client")
@@ -176,7 +177,8 @@ class RequestHandle(QObject):
         if event == Event.ERROR:
             error_codes.annotate(payload)
             if not payload.get("hint") and payload["noelle_code"] != error_codes.DEFAULT:
-                payload["hint"] = error_codes.lookup(payload["noelle_code"]).hint  # newer codes get a next step
+                # newer codes get a next step
+                payload["hint"] = error_codes.lookup(payload["noelle_code"]).localized_hint()
         self._track(event, payload)
         self.event.emit(event, payload)
         if event == Event.TOKEN_STREAM:
@@ -822,8 +824,9 @@ class RuntimeClient(QObject):
         wire = code or "WORKER_CRASHED"
         noelle_code = error_codes.classify(wire).code
         self._fail_pending(error_payload(ErrorCode.WORKER_CRASHED, diagnosis,
-                                         hint="Noelle restarts the runtime automatically. Try a smaller or 4-bit "
-                                              "model if it repeats.", noelle_code=noelle_code))
+                                         hint=tr("runtime_client.crash_restart_hint",
+                                                 "Noelle restarts the runtime automatically. Try a smaller or "
+                                                 "4-bit model if it repeats."), noelle_code=noelle_code))
         self._record_crash(wire, diagnosis, exit_code=exit_code)
         self._set_state("crashed")
         self.worker_crashed.emit(exit_code, diagnosis)

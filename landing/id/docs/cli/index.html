@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Baris perintah — Dokumentasi Noelle</title>
+  <meta name="description" content="Referensi perintah noelle — analyze, run, eval, mcp, download, env, dan lainnya.">
+  <link rel="canonical" href="https://noelle.nevatal.id/id/docs/cli/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/cli/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/cli/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/cli/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/cli/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/cli/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/cli/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/cli/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Baris perintah — Dokumentasi Noelle">
+  <meta property="og:description" content="Referensi perintah noelle — analyze, run, eval, mcp, download, env, dan lainnya.">
+  <meta property="og:url" content="https://noelle.nevatal.id/id/docs/cli/">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../id/" aria-label="Beranda Noelle" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="Utama" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../id/#features" data-i18n="nav.features">Fitur</a>
+        <a href="../../../id/docs/" aria-current="page" data-i18n="nav.docs">Dokumentasi</a>
+        <a href="../../../id/docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a>
+        <a href="../../../id/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../id/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Bahasa</span><select data-language-switch aria-label="Bahasa" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id" selected>Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Ganti antara terang dan gelap" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../id/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Unduh</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="Dokumentasi"><h4 data-i18n="docs.section.getStarted">Memulai</h4><ul><li><a href="../../../id/docs/">Ringkasan</a></li><li><a href="../../../id/docs/install/">Pasang</a></li><li><a href="../../../id/docs/quickstart/">Mulai cepat</a></li></ul><h4 data-i18n="docs.section.using">Menggunakan Noelle</h4><ul><li><a href="../../../id/docs/mission/">Mode Mission</a></li><li><a href="../../../id/docs/models/">Model &amp; build</a></li><li><a href="../../../id/docs/evaluation/">Laboratorium Evaluasi</a></li><li><a href="../../../id/docs/knowledge/">Pengetahuan</a></li><li><a href="../../../id/docs/storage/">Penyimpanan</a></li></ul><h4 data-i18n="docs.section.developers">Pengembang</h4><ul><li><a href="../../../id/docs/api/">API Lokal</a></li><li><a href="../../../id/docs/mcp/">Server MCP</a></li><li><a href="../../../id/docs/cli/" aria-current="page">Baris perintah</a></li></ul><h4 data-i18n="docs.section.reference">Referensi</h4><ul><li><a href="../../../id/docs/privacy/">Privasi &amp; keamanan</a></li><li><a href="../../../id/docs/terms/">Ketentuan Layanan</a></li><li><a href="../../../id/docs/troubleshooting/">Pemecahan masalah</a></li><li><a href="../../../id/docs/changelog/">Catatan perubahan</a></li></ul></aside>
+    <article class="prose">
+      <h1>Baris perintah</h1>
+      <p class="page-lead">Referensi perintah noelle — analyze, run, eval, mcp, download, env, dan lainnya.</p>
+<p>Program <code>noelle</code> yang sama yang membuka aplikasi juga memiliki perintah untuk skrip dan CI. Setelah memasang paket Linux,
+program ini sudah ada di path Anda; di macOS gunakan <code>/Applications/Noelle.app/Contents/MacOS/Noelle</code>, dan di Windows gunakan
+<code>Noelle.exe</code> di folder instalasi Anda. Jika menjalankan dari kode sumber, gunakan <code>python -m noelle</code>.</p>
+<table class="table">
+<thead>
+<tr>
+<th>Perintah</th>
+<th>Fungsi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>noelle</code></td>
+<td>Membuka aplikasi</td>
+</tr>
+<tr>
+<td><code>noelle setup</code></td>
+<td>Membuka asisten penyiapan</td>
+</tr>
+<tr>
+<td><code>noelle analyze REPO</code></td>
+<td>Skor kompatibilitas, opsi jalankan, dan rekomendasi untuk mesin ini</td>
+</tr>
+<tr>
+<td><code>noelle run -m MODEL &quot;prompt&quot;</code></td>
+<td>Mengirim satu prompt ke model lokal dan menampilkan jawabannya secara streaming</td>
+</tr>
+<tr>
+<td><code>noelle eval …</code></td>
+<td>Menjalankan Laboratorium Evaluasi dari terminal</td>
+</tr>
+<tr>
+<td><code>noelle mcp</code></td>
+<td>Server Model Context Protocol melalui stdio</td>
+</tr>
+<tr>
+<td><code>noelle download REPO</code></td>
+<td>Unduhan terverifikasi yang dapat dilanjutkan ke cache Hugging Face</td>
+</tr>
+<tr>
+<td><code>noelle env …</code></td>
+<td>Mengelola lingkungan runtime terpisah</td>
+</tr>
+<tr>
+<td><code>noelle server</code></td>
+<td>Server API secara mandiri (biasanya dijalankan dari aplikasi)</td>
+</tr>
+</tbody>
+</table>
+<h2 id="noelle-analyze">noelle analyze<a class="heading-anchor" href="#noelle-analyze" aria-label="Tautan ke bagian ini">#</a></h2>
+<pre><code class="language-bash">noelle analyze Qwen/Qwen2.5-7B-Instruct
+noelle analyze Qwen/Qwen2.5-7B-Instruct --profile low_memory --json
+</code></pre>
+<p>Profil: <code>balanced</code>, <code>quality</code>, <code>fast</code>, <code>low_memory</code>, <code>max_context</code>.</p>
+<h2 id="noelle-run">noelle run<a class="heading-anchor" href="#noelle-run" aria-label="Tautan ke bagian ini">#</a></h2>
+<pre><code class="language-bash">noelle run -m HuggingFaceTB/SmolLM2-360M-Instruct &quot;Explain KV caching in two sentences.&quot; --metrics
+cat notes.txt | noelle run -m HuggingFaceTB/SmolLM2-360M-Instruct --system &quot;Summarise the text.&quot;
+</code></pre>
+<p>Opsi: <code>--system</code>, <code>--precision</code>, <code>--device</code>, <code>--max-new-tokens</code>, <code>--temperature</code>, <code>--metrics</code> (mencetak waktu ke token
+pertama dan kecepatan ke stderr).</p>
+<h2 id="noelle-eval">noelle eval<a class="heading-anchor" href="#noelle-eval" aria-label="Tautan ke bagian ini">#</a></h2>
+<pre><code class="language-bash">noelle eval --list-datasets
+noelle eval -m MODEL [-m MODEL …] -d builtin:NAME|FILE.jsonl [-d …] \
+    [-t &quot;accuracy&gt;=0.8&quot;] [-t &quot;tok_s&gt;=20&quot;] [-t &quot;ttft_ms&lt;=1000&quot;] \
+    [--baseline previous.json --max-regression 0.1] \
+    [--json results.json] [--markdown report.md] [--recipe recipe.yaml] [--no-save]
+</code></pre>
+<p>Kode keluar: <strong>0</strong> semua pemeriksaan lolos, <strong>1</strong> ambang batas atau pemeriksaan baseline gagal, <strong>2</strong> terjadi error. Metrik
+untuk ambang batas: <code>accuracy</code>, <code>score</code>, <code>tok_s</code>, <code>ttft_ms</code>, <code>ttft_ms_p95</code>, <code>latency_ms</code>, <code>errors</code>. Lihat
+<a href="../../../id/docs/evaluation/">Laboratorium Evaluasi</a> untuk format dataset dan resep.</p>
+<h2 id="noelle-mcp">noelle mcp<a class="heading-anchor" href="#noelle-mcp" aria-label="Tautan ke bagian ini">#</a></h2>
+<pre><code class="language-bash">noelle mcp                  # serve MCP on stdin/stdout
+noelle mcp --print-config   # JSON to paste into an MCP client
+noelle mcp --api-url http://127.0.0.1:9000
+</code></pre>
+<p>Lihat <a href="../../../id/docs/mcp/">Server MCP</a>.</p>
+<h2 id="noelle-download">noelle download<a class="heading-anchor" href="#noelle-download" aria-label="Tautan ke bagian ini">#</a></h2>
+<pre><code class="language-bash">noelle download HuggingFaceTB/SmolLM2-360M-Instruct
+noelle download bartowski/Qwen2.5-7B-Instruct-GGUF --include &quot;*Q4_K_M.gguf&quot;
+</code></pre>
+<p>Opsi: <code>--revision</code>, <code>--include</code> / <code>--exclude</code> (pola), <code>--local-dir</code>, <code>--max-workers</code>, <code>--retries</code>,
+<code>--dry-run</code>. File diverifikasi dengan checksum yang dipublikasikan.</p>
+<h2 id="noelle-env">noelle env<a class="heading-anchor" href="#noelle-env" aria-label="Tautan ke bagian ini">#</a></h2>
+<pre><code class="language-bash">noelle env create lab --profile base --profile rag
+noelle env list
+noelle env verify lab
+noelle env export lab -o noelle-env.yaml
+noelle env import noelle-env.yaml --name lab-copy
+noelle env remove lab
+</code></pre>
+<p>Profil: <code>base</code>, <code>diffusion</code>, <code>rag</code>, <code>server</code>, <code>peft</code>, <code>mlx</code>, <code>cuda-quant</code>, <code>gguf</code>.</p>
+
+      <nav class="pager" aria-label="Halaman sebelumnya dan berikutnya"><a class="prev" href="../../../id/docs/mcp/"><span>Sebelumnya</span><b>Server MCP</b></a><a class="next" href="../../../id/docs/privacy/"><span>Berikutnya</span><b>Privasi &amp; keamanan</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../id/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">Laboratorium model AI lokal Anda — temukan, jalankan, evaluasi, dan sajikan model terbuka di komputer Anda sendiri.</p>
+        </div>
+        <div><h4 data-i18n="footer.product">Produk</h4><ul><li><a href="../../../id/#features" data-i18n="footer.features">Fitur</a></li><li><a href="../../../id/#how" data-i18n="footer.how">Cara kerja</a></li><li><a href="../../../id/#privacy" data-i18n="footer.privacy">Privasi</a></li><li><a href="../../../id/#developers" data-i18n="footer.developers">Pengembang</a></li><li><a href="../../../id/#download" data-i18n="footer.download">Unduh</a></li><li><a href="../../../id/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Dokumentasi</h4><ul><li><a href="../../../id/docs/" data-i18n="footer.docsOverview">Ringkasan</a></li><li><a href="../../../id/docs/install/" data-i18n="footer.install">Pasang</a></li><li><a href="../../../id/docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a></li><li><a href="../../../id/docs/mission/" data-i18n="footer.mission">Mode Mission</a></li><li><a href="../../../id/docs/models/" data-i18n="footer.models">Model &amp; build</a></li><li><a href="../../../id/docs/evaluation/" data-i18n="footer.evaluation">Laboratorium Evaluasi</a></li><li><a href="../../../id/docs/knowledge/" data-i18n="footer.knowledge">Pengetahuan</a></li><li><a href="../../../id/docs/storage/" data-i18n="footer.storage">Penyimpanan</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Pengembang &amp; referensi</h4><ul><li><a href="../../../id/docs/api/" data-i18n="footer.api">API Lokal</a></li><li><a href="../../../id/docs/mcp/" data-i18n="footer.mcp">Server MCP</a></li><li><a href="../../../id/docs/cli/" data-i18n="footer.cli">Baris perintah</a></li><li><a href="../../../id/docs/privacy/" data-i18n="footer.privacySecurity">Privasi &amp; keamanan</a></li><li><a href="../../../id/docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a></li><li><a href="../../../id/docs/troubleshooting/" data-i18n="footer.troubleshooting">Pemecahan masalah</a></li><li><a href="../../../id/docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Lisensi MIT</span></span>
+        <span><a href="../../../id/docs/privacy/" data-i18n="footer.privacyPolicy">Kebijakan Privasi</a> ·
+          <a href="../../../id/docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a> ·
+          <a href="../../../id/docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../id/#download" data-link="source" data-i18n="footer.source">Kode sumber</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

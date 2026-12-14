@@ -23,12 +23,15 @@ from noelle.app.ui.widgets.common import (
     label,
     time_ago,
 )
+from noelle.app.i18n import tr
 from noelle.runtime import tasks
 from noelle.runtime.preflight import Compatibility, format_params
 
 HERO_WIDTH = 380
-_LEVEL_TITLE = {"green": "Runs natively on your hardware", "yellow": "Needs a 4-bit build",
-                "red": "Too heavy for your accelerator", "unknown": "Size not published"}
+_LEVEL_TITLE = {"green": tr("hero_card.level_green", "Runs natively on your hardware"),
+                "yellow": tr("hero_card.level_yellow", "Needs a 4-bit build"),
+                "red": tr("hero_card.level_red", "Too heavy for your accelerator"),
+                "unknown": tr("hero_card.level_unknown", "Size not published")}
 
 
 class HeroCard(QFrame):
@@ -53,11 +56,11 @@ class HeroCard(QFrame):
         flame = QLabel()
         flame.setPixmap(icons.pixmap("flame", theme.WARNING, 15))
         top.addWidget(flame)
-        self.eyebrow = label("TRENDING", "eyebrow")
+        self.eyebrow = label(tr("hero_card.trending", "TRENDING"), "eyebrow")
         top.addWidget(self.eyebrow)
         top.addStretch(1)
-        self.prev_btn = icon_button("chevron-left", "Previous", size=26, icon_size=14)
-        self.next_btn = icon_button("chevron-right", "Next", size=26, icon_size=14)
+        self.prev_btn = icon_button("chevron-left", tr("hero_card.previous", "Previous"), size=26, icon_size=14)
+        self.next_btn = icon_button("chevron-right", tr("hero_card.next", "Next"), size=26, icon_size=14)
         self.prev_btn.clicked.connect(lambda: self.show_index(self._index - 1))
         self.next_btn.clicked.connect(lambda: self.show_index(self._index + 1))
         top.addWidget(self.prev_btn)
@@ -77,7 +80,7 @@ class HeroCard(QFrame):
         ident.addLayout(names, 1)
         root.addLayout(ident)
 
-        self.title = label("Loading trending models…", "h1", wrap=True)
+        self.title = label(tr("hero_card.loading_trending_models", "Loading trending models…"), "h1", wrap=True)
         self.title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         root.addWidget(self.title)
 
@@ -90,7 +93,7 @@ class HeroCard(QFrame):
         root.addWidget(self.blurb)
         root.addStretch(1)
 
-        self.more_label = label("ALSO TRENDING", "eyebrow")
+        self.more_label = label(tr("hero_card.also_trending", "ALSO TRENDING"), "eyebrow")
         self.more_label.hide()
         root.addWidget(self.more_label)
         self.more_host = QWidget()
@@ -127,11 +130,11 @@ class HeroCard(QFrame):
         root.addWidget(self.notice)
 
         actions = QHBoxLayout()
-        self.try_btn = button("Try This Model", "play", "primary")
+        self.try_btn = button(tr("hero_card.try_this_model", "Try This Model"), "play", "primary")
         self.try_btn.setMinimumHeight(38)
         self.try_btn.clicked.connect(self._emit_selected)
         actions.addWidget(self.try_btn, 1)
-        self.hub_btn = icon_button("external", "Open on huggingface.co", size=38)
+        self.hub_btn = icon_button("external", tr("hero_card.open_on_huggingface_co", "Open on huggingface.co"), size=38)
         self.hub_btn.clicked.connect(self._open_hub)
         actions.addWidget(self.hub_btn)
         root.addLayout(actions)
@@ -172,7 +175,7 @@ class HeroCard(QFrame):
 
     def set_error(self, message: str) -> None:
         self.spinner.stop()
-        self.title.setText("Trending is unavailable")
+        self.title.setText(tr("hero_card.trending_is_unavailable", "Trending is unavailable"))
         self.notice.setText(message)
         self.try_btn.setEnabled(False)
         self.more_label.setVisible(False)
@@ -184,7 +187,7 @@ class HeroCard(QFrame):
         self.spinner.stop()
         self.try_btn.setEnabled(bool(models))
         if not models:
-            self.title.setText("Nothing trending here yet")
+            self.title.setText(tr("hero_card.nothing_trending_here_yet", "Nothing trending here yet"))
             self.more_label.setVisible(False)
             self.more_host.setVisible(False)
             return
@@ -204,42 +207,44 @@ class HeroCard(QFrame):
             return
         self._index = index % len(self._models)
         model = self._models[self._index]
-        self.eyebrow.setText(f"TRENDING #{self._index + 1}")
+        self.eyebrow.setText(tr("hero_card.trending_value", "TRENDING #{value}", value=self._index + 1))
         self.author.setText(model.namespace)
-        self.updated.setText(f"Updated {time_ago(model.last_modified)}" if model.last_modified else "")
+        self.updated.setText(tr("hero_card.updated_time_ago", "Updated {time_ago}", time_ago=time_ago(model.last_modified)) if model.last_modified else "")
         task = tasks.task_label(model.pipeline_tag)
         self.task.set_text(task or "")
         self.task.setToolTip(model.pipeline_tag or "")
         self.title.setText(model.name)
         self.badges.clear()
         if model.param_count:
-            self.badges.addWidget(Pill(f"{format_params(model.param_count)} params", "accent"))
+            self.badges.addWidget(Pill(tr("hero_card.params", "{params} params", params=format_params(model.param_count)),
+                                       "accent"))
         if model.context_length:
-            self.badges.addWidget(Pill(f"{model.context_length // 1024}K context", "info"))
+            self.badges.addWidget(Pill(tr("hero_card.value_k_context", "{value}K context", value=model.context_length // 1024), "info"))
         if model.license:
             self.badges.addWidget(Pill(str(model.license)[:24], "unknown"))
         if model.library_name:
             self.badges.addWidget(Pill(model.library_name, "unknown"))
         if model.gated:
-            self.badges.addWidget(Pill("gated", "yellow", tooltip="Accept the license on the Hub and add a token"))
+            self.badges.addWidget(Pill(tr("hero_card.gated", "gated"), "yellow", tooltip=tr("hero_card.accept_the_license_on_the", "Accept the license on the Hub and add a token")))
         if model.custom_code:
-            self.badges.addWidget(Pill("custom code", "yellow", tooltip="Runs Python code from the repository"))
+            self.badges.addWidget(Pill(tr("hero_card.custom_code", "custom code"), "yellow", tooltip=tr("hero_card.runs_python_code_from_the", "Runs Python code from the repository")))
         self.downloads.text.setText(human_count(model.downloads))  # type: ignore[attr-defined]
         self.likes.text.setText(human_count(model.likes))  # type: ignore[attr-defined]
-        self.trend.text.setText(f"{int(model.trending_score or 0)} trend")  # type: ignore[attr-defined]
+        self.trend.text.setText(tr("hero_card.trend", "{score} trend",  # type: ignore[attr-defined]
+                                   score=int(model.trending_score or 0)))
         compat = self._compat(model) if self._compat else None
         if compat is not None:
             fg, bg = theme.LEVEL_COLORS.get(compat.level, theme.LEVEL_COLORS["unknown"])
             self.compat_box.setStyleSheet(f"QFrame {{ background: {bg}; border-radius: 9px; border: none; }}"
                                           f" QLabel {{ background: transparent; }}")
-            self.compat_title.setText(f"<span style='color:{fg}'>●</span>  {_LEVEL_TITLE.get(compat.level, compat.label)}")
+            self.compat_title.setText(tr("hero_card.span_style_color_fg_span", "<span style='color:{fg}'>●</span>  {get}", fg=fg, get=_LEVEL_TITLE.get(compat.level, compat.label)))
             self.compat_detail.setText(compat.detail)
         self.blurb.setText(self._blurbs.get(model.id, ""))
         if model.id not in self._blurbs and self.fetch_blurb is not None:
             self._blurbs[model.id] = ""
             self.fetch_blurb(model.id, lambda text, repo=model.id: self._set_blurb(repo, text))
         supported = model.family is not None
-        self.notice.setText("" if supported else "This task has no playground in Noelle yet.")
+        self.notice.setText("" if supported else tr("hero_card.this_task_has_no_playground", "This task has no playground in Noelle yet."))
         self.dots.setText("  ".join("●" if i == self._index else "○" for i in range(len(self._models))))
         self.dots.setStyleSheet(f"color: {theme.TEXT_FAINT}; font-size: 9px;")
         self._render_more()
@@ -259,7 +264,7 @@ class HeroCard(QFrame):
         row.setCursor(Qt.CursorShape.PointingHandCursor)
         row.setFixedHeight(42)
         row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        row.setToolTip(f"{model.namespace} · {tasks.task_label(model.pipeline_tag) or 'Model'}")
+        row.setToolTip(f"{model.namespace} · {tasks.task_label(model.pipeline_tag) or tr('hero_card.model', 'Model')}")
         row.clicked.connect(lambda _=False, i=index: self.show_index(i))
         layout = QHBoxLayout(row)
         layout.setContentsMargins(6, 3, 6, 3)

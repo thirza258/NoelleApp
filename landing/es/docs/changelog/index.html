@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registro de cambios — Documentación de Noelle</title>
+  <meta name="description" content="Historial completo de versiones, nuevas capacidades y mejoras en cada versión de Noelle.">
+  <link rel="canonical" href="https://noelle.nevatal.id/es/docs/changelog/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/changelog/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/changelog/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/changelog/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/changelog/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/changelog/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/changelog/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/changelog/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Registro de cambios — Documentación de Noelle">
+  <meta property="og:description" content="Historial completo de versiones, nuevas capacidades y mejoras en cada versión de Noelle.">
+  <meta property="og:url" content="https://noelle.nevatal.id/es/docs/changelog/">
+  <meta property="og:locale" content="es_ES">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../es/" aria-label="Inicio de Noelle" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="Principal" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../es/#features" data-i18n="nav.features">Funciones</a>
+        <a href="../../../es/docs/" aria-current="page" data-i18n="nav.docs">Documentación</a>
+        <a href="../../../es/docs/quickstart/" data-i18n="footer.quickstart">Inicio rápido</a>
+        <a href="../../../es/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../es/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Idioma</span><select data-language-switch aria-label="Idioma" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="ja">日本語</option><option value="es" selected>Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menú" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Cambiar entre claro y oscuro" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../es/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Descargar</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="Documentación"><h4 data-i18n="docs.section.getStarted">Primeros pasos</h4><ul><li><a href="../../../es/docs/">Resumen</a></li><li><a href="../../../es/docs/install/">Instalar</a></li><li><a href="../../../es/docs/quickstart/">Inicio rápido</a></li></ul><h4 data-i18n="docs.section.using">Uso de Noelle</h4><ul><li><a href="../../../es/docs/mission/">Modo Mission</a></li><li><a href="../../../es/docs/models/">Modelos y builds</a></li><li><a href="../../../es/docs/evaluation/">Laboratorio de Evaluación</a></li><li><a href="../../../es/docs/knowledge/">Conocimiento</a></li><li><a href="../../../es/docs/storage/">Almacenamiento</a></li></ul><h4 data-i18n="docs.section.developers">Desarrolladores</h4><ul><li><a href="../../../es/docs/api/">API local</a></li><li><a href="../../../es/docs/mcp/">Servidor MCP</a></li><li><a href="../../../es/docs/cli/">Línea de comandos</a></li></ul><h4 data-i18n="docs.section.reference">Referencia</h4><ul><li><a href="../../../es/docs/privacy/">Privacidad y seguridad</a></li><li><a href="../../../es/docs/terms/">Términos del servicio</a></li><li><a href="../../../es/docs/troubleshooting/">Solución de problemas</a></li><li><a href="../../../es/docs/changelog/" aria-current="page">Registro de cambios</a></li></ul></aside>
+    <article class="prose">
+      <h1>Registro de cambios</h1>
+      <p class="page-lead">Historial completo de versiones, nuevas capacidades y mejoras en cada versión de Noelle.</p>
+<p>Aquí se documentan todos los cambios relevantes de Noelle Desktop AI Studio, la CLI, la API local y el ecosistema.
+Las versiones siguen el <a href="https://semver.org/" rel="noopener">versionado semántico</a>.</p>
+<hr />
+<h2 id="version-1-2-0-november-26-2026">Versión 1.2.0 — November 26, 2026<a class="heading-anchor" href="#version-1-2-0-november-26-2026" aria-label="Enlace a esta sección">#</a></h2>
+<p>La versión 1.2.0 introduce comprobaciones previas de ejecutabilidad en el runtime, flujos de acceso a modelos restringidos, un manejo de errores más robusto en la interfaz, la base para flujos de trabajo de agentes autónomos y nuevos backends de servicios locales.</p>
+<h3 id="model-runnability-compatibility-preflight">Comprobación previa de ejecutabilidad y compatibilidad de modelos<a class="heading-anchor" href="#model-runnability-compatibility-preflight" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Reglas de ejecutabilidad compartidas en Python puro</strong>: se sustituyeron las heurísticas basadas solo en etiquetas por un motor de evaluación unificado (<code>noelle/runtime/runnability.py</code>) que se ejecuta tanto en la interfaz de escritorio como en el daemon del worker, fuera del proceso principal.</li>
+<li><strong>Anuncio de capacidades del worker</strong>: el handshake <code>HELLO</code> del worker ahora publica <code>RUNTIME_CAPS</code> dinámicas, para que la interfaz refleje con precisión los aceleradores y las bibliotecas instalados.</li>
+<li><strong>Filtro «Se ejecuta en Noelle» en Discover</strong>: se añadió un interruptor instantáneo en la página Discover para ocultar los modelos que no pueden ejecutarse en la máquina actual.</li>
+<li><strong>Insignias con el veredicto de ejecutabilidad</strong>: cada tarjeta de modelo y cada cabecera de detalle muestran un veredicto muy claro (<code>Runs natively</code>, <code>Needs 4-bit build</code>, <code>CPU fallback</code>, <code>Requires newer runtime</code> o <code>Unsupported architecture</code>).</li>
+<li><strong>Códigos de fallo de carga tipados</strong>: los fallos ahora se notifican con códigos claros (<code>UNSUPPORTED</code>, <code>NEEDS_NEWER_RUNTIME</code>, <code>GATED</code>) en lugar de trazas de pila sin procesar de las bibliotecas, y todas las rutas de caché del sistema de archivos local se sanean y se eliminan.</li>
+</ul>
+<h3 id="gated-model-access-download-flow">Acceso a modelos restringidos y flujo de descarga<a class="heading-anchor" href="#gated-model-access-download-flow" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Comprobación previa de autenticación</strong>: las solicitudes de descarga verifican el acceso con <code>HfApi.auth_check</code> antes de iniciar transferencias de varios gigabytes.</li>
+<li><strong>Estado terminal GATED</strong>: se sustituyeron los bucles de reintento genéricos por un estado <code>GATED</code> dedicado y una acción inmediata <strong>Abrir página del modelo</strong> para aceptar los acuerdos de licencia o solicitar permisos del repositorio en Hugging Face.</li>
+</ul>
+<h3 id="ui-diagnostics-error-resilience">Diagnóstico de la interfaz y resistencia a errores<a class="heading-anchor" href="#ui-diagnostics-error-resilience" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Componente compartido <code>ErrorLine</code></strong>: los errores de los modelos se presentan en un contenedor seleccionable, copiable y con ajuste de línea, con un botón <strong>Abrir registros</strong> integrado.</li>
+<li><strong>Protección del ciclo de vida de las notificaciones toast</strong>: se vincularon los slots de descarga y los temporizadores de estado para evitar condiciones de carrera y cierres inesperados al cambiar rápidamente de pestaña en la interfaz.</li>
+<li><strong>Exportador de paquetes de diagnóstico</strong>: servicio de diagnóstico integrado (<code>noelle/app/services/diagnostics.py</code>) que recopila el estado anonimizado del runtime, telemetría del dispositivo y extractos de los registros para la solución de problemas.</li>
+</ul>
+<h3 id="autonomous-agent-runtime-foundation">Base del runtime de agentes autónomos<a class="heading-anchor" href="#autonomous-agent-runtime-foundation" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Analizador de repositorios</strong>: se añadió <code>noelle/runtime/agent/repository_analyzer.py</code> para la inspección automatizada de código, el descubrimiento de dependencias y la planificación de tareas de agentes.</li>
+<li><strong>Planificador de entornos</strong>: se creó <code>noelle/runtime/agent/environment_planner.py</code>, con verificación automatizada del entorno y bucles de resolución.</li>
+<li><strong>Fábrica de adaptadores de runtime</strong>: se introdujeron interfaces de adaptador modulares (<code>noelle/runtime/adapters/</code>) para una ejecución de agentes extensible.</li>
+</ul>
+<h3 id="v1-2-core-services-multi-model-routing">Servicios centrales de la v1.2 y enrutamiento entre varios modelos<a class="heading-anchor" href="#v1-2-core-services-multi-model-routing" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Almacén de conversaciones</strong>: persistencia de conversaciones de varios turnos basada en SQLite (<code>noelle/app/services/conversation_store.py</code>).</li>
+<li><strong>Comprobador de actualizaciones en segundo plano</strong>: avisos de actualización que respetan la privacidad, para la aplicación de escritorio y los modelos descargados del Hub (<code>noelle/app/services/update_checker.py</code>), limitados estrictamente a intervalos de 24 horas y desactivados cuando el modo solo local está activo.</li>
+<li><strong>Descubrimiento de modelos externos</strong>: busca y registra modelos locales de Ollama y LM Studio (<code>noelle/app/services/external_models.py</code>).</li>
+<li><strong>Gestión de proveedores y registro de costes</strong>: controla el coste de las consultas y las cuotas de tokens en backends locales y remotos (<code>noelle/app/services/provider_manager.py</code>, <code>noelle/app/services/cost_ledger.py</code>).</li>
+<li><strong>Enrutador inteligente de modelos</strong>: dirige automáticamente las tareas entrantes al mejor modelo disponible según su capacidad y su coste (<code>noelle/app/services/model_router.py</code>).</li>
+</ul>
+<h3 id="verification-tests">Verificación y pruebas<a class="heading-anchor" href="#verification-tests" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li>Matriz completa de fixtures de prueba que cubre todas las familias de checkpoints compatibles: ASR (CTranslate2, NeMo), difusión (archivo único, SD), embeddings (Model2Vec, Sentence-Transformers), texto (GGUF, ONNX, Transformers), TTS (Kokoro, OmniVoice, Stable Audio 3) y visión/VLM.</li>
+<li>Suites de regresión de extremo a extremo y unitarias para la estabilidad del ciclo de vida de la interfaz de escritorio.</li>
+</ul>
+<hr />
+<h2 id="version-1-1-1-november-25-2026">Versión 1.1.1 — November 25, 2026<a class="heading-anchor" href="#version-1-1-1-november-25-2026" aria-label="Enlace a esta sección">#</a></h2>
+<p>La versión 1.1.1 incorpora compatibilidad con PyTorch CUDA 13.2 en Windows y telemetría de alta precisión para nodos de baja latencia.</p>
+<h3 id="performance-hardware-builds">Rendimiento y builds de hardware<a class="heading-anchor" href="#performance-hardware-builds" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>CUDA 13.2 para Windows</strong>: se actualizaron los paquetes del instalador independiente de Windows con wheels de PyTorch CUDA 13.2 (<code>cu132</code>) para CPython 3.11–3.14.</li>
+<li><strong>Huella optimizada en Linux</strong>: se mantiene una distribución ligera y optimizada para CPU en las versiones de Linux, para que las descargas sigan por debajo de 2 GB.</li>
+<li><strong>Telemetría de alta precisión en Windows</strong>: la medición de la latencia de los nodos en Windows pasó de <code>time.monotonic()</code> (resolución de ~15.6 ms) a <code>time.perf_counter()</code>, para obtener una precisión de perfilado de microsegundos.</li>
+</ul>
+<hr />
+<h2 id="version-1-1-0-november-25-2026">Versión 1.1.0 — November 25, 2026<a class="heading-anchor" href="#version-1-1-0-november-25-2026" aria-label="Enlace a esta sección">#</a></h2>
+<p>La versión 1.1.0 añade el estudio de flujos de trabajo de IA híbrida (nube + local), un modelado completo de los costes económicos y laboratorios de evaluación adversarial de modelos.</p>
+<h3 id="hybrid-cloud-local-ai-workflow-studio">Estudio de flujos de trabajo de IA híbrida (nube + local)<a class="heading-anchor" href="#hybrid-cloud-local-ai-workflow-studio" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Lienzo visual de flujos de trabajo</strong>: espacio de trabajo gráfico basado en nodos (<code>noelle/workflow/</code>) que permite montar pipelines de varias etapas combinando nodos de LLM, embeddings, voz a texto, síntesis de voz, visión y RAG.</li>
+<li><strong>Detección de ciclos y validación del grafo</strong>: grafo de ejecución topológico estricto con detección instantánea de ciclos.</li>
+<li><strong>Modo solo local con cero salida de datos</strong>: barrera de privacidad integrada que garantiza que los pipelines locales sensibles nunca transmitan datos ni tokens más allá de los límites hacia redes externas.</li>
+<li><strong>Motor de proveedores unificado</strong>: cambia o encadena nodos sin fricciones entre modelos locales, OpenAI y backends de OpenRouter (<code>noelle/providers/</code>).</li>
+<li><strong>Telemetría en tiempo real</strong>: seguimiento de la latencia por nodo y de extremo a extremo, perfilado de la asignación de VRAM y precios de los tokens calculados con las tarifas actuales de los proveedores.</li>
+</ul>
+<h3 id="financial-decision-advisor-cost-accounting">Asesor de decisiones financieras y contabilidad de costes<a class="heading-anchor" href="#financial-decision-advisor-cost-accounting" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Asesor de costes</strong>: motor de análisis financiero integrado (<code>noelle/services/cost_advisor.py</code>) que calcula el número de consultas del punto de equilibrio, el coste total de propiedad (TCO) y los plazos de amortización de la inversión de capital, comparando la inversión en hardware local con las tarifas de las API en la nube.</li>
+</ul>
+<h3 id="adversarial-evaluation-labs">Laboratorios de evaluación adversarial<a class="heading-anchor" href="#adversarial-evaluation-labs" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Generadores de pruebas adversariales</strong>: se crearon generadores para dominios de evaluación exigentes (<code>noelle/evaluation/generators/</code>), entre ellos síntesis TTS de importes en moneda indonesia y jerga técnica, puntuación de la tasa de error por palabra/carácter (WER/CER) de STT basada en la distancia de Levenshtein y benchmarks de recuperación con embeddings densos.</li>
+<li><strong>Laboratorios por dominio</strong>: se añadieron el Laboratorio A/B de audio (<code>audio_ab_lab.py</code>) y el Laboratorio de embeddings (<code>embedding_lab.py</code>).</li>
+</ul>
+<h3 id="cli-workflow-tools">Herramientas de flujos de trabajo en la CLI<a class="heading-anchor" href="#cli-workflow-tools" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li>Se añadieron interfaces de línea de comandos para la automatización sin interfaz gráfica:
+<ul>
+<li><code>noelle workflow run</code>: ejecuta pipelines de flujos de trabajo sin interfaz gráfica en CI o en scripts.</li>
+<li><code>noelle workflow test-gen</code>: sintetiza datasets de prueba adversariales reproducibles.</li>
+<li><code>noelle workflow advisor</code>: ejecuta el análisis financiero del punto de equilibrio desde la línea de comandos.</li>
+</ul>
+</li>
+</ul>
+<h3 id="system-hardening">Refuerzo del sistema<a class="heading-anchor" href="#system-hardening" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Persistencia atómica de los ajustes</strong>: se implementaron escrituras atómicas de la configuración con fsync para evitar daños en los datos durante apagados inesperados.</li>
+<li><strong>Cargas útiles IPC acotadas</strong>: se protegieron las comunicaciones IPC de ZeroMQ frente a desbordamientos del búfer causados por mensajes demasiado grandes.</li>
+<li><strong>Terminación ordenada de los procesos hijo</strong>: cierre limpio de los subprocesos de descarga y extracción.</li>
+<li><strong>Registro de excepciones no controladas de Qt</strong>: registro centralizado de errores para las excepciones de PySide6 no capturadas.</li>
+</ul>
+<hr />
+<h2 id="version-1-0-1-november-23-24-2026">Versión 1.0.1 — November 23–24, 2026<a class="heading-anchor" href="#version-1-0-1-november-23-24-2026" aria-label="Enlace a esta sección">#</a></h2>
+<p>La versión 1.0.1 estrenó el portal de documentación, los canales de distribución oficiales, el refuerzo de la seguridad y los metadatos de descubrimiento para agentes.</p>
+<h3 id="documentation-web-portal">Documentación y portal web<a class="heading-anchor" href="#documentation-web-portal" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Documentación oficial</strong>: se publicaron 14 guías completas en <code>noelle.nevatal.id</code> sobre configuración, cuantización, evaluación, RAG, API, MCP y solución de problemas.</li>
+<li><strong>Generador de sitio automatizado</strong>: generador de sitios estáticos propio (<code>landing/build.py</code>) con generación automática del sitemap, sincronización del tema y compilación de la navegación.</li>
+<li><strong>Distribución en SourceForge</strong>: se configuraron mirrors de distribución oficiales en SourceForge para los instaladores <code>.exe</code> de Windows, <code>.pkg</code>/<code>.dmg</code> de macOS y <code>.deb</code> de Linux.</li>
+</ul>
+<h3 id="ai-agent-discovery-standards">Descubrimiento y estándares para agentes de IA<a class="heading-anchor" href="#ai-agent-discovery-standards" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Agent Cards y catálogos</strong>: se añadieron metadatos de descubrimiento conformes a los RFC, como <code>.well-known/agent-card.json</code>, <code>ai-catalog.json</code>, <code>api-catalog</code> y manifiestos del servidor de autorización OAuth.</li>
+<li><strong>Resumen de contexto para LLM</strong>: se añadió una especificación de la arquitectura y del uso legible por máquinas mediante <code>llms.txt</code>.</li>
+<li><strong>Integración de WebMCP</strong>: definiciones de herramientas MCP accesibles desde la web para agentes que funcionan en el navegador.</li>
+</ul>
+<h3 id="security-platform-packaging">Seguridad y empaquetado de la plataforma<a class="heading-anchor" href="#security-platform-packaging" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Refuerzo de la seguridad de la API local</strong>: se añadió <code>HostGuardMiddleware</code>, que bloquea los ataques de DNS rebinding restringiendo las cabeceras <code>Host</code> a direcciones de loopback (<code>127.0.0.1</code>, <code>localhost</code>, <code>[::1]</code>). Se exige un content-type <code>application/json</code> estricto para bloquear las peticiones POST simples entre sitios.</li>
+<li><strong>Corrección de Unicode en Windows</strong>: se resolvieron problemas de codificación UTF-8 en la línea de comandos del lanzador PyInstaller de Windows.</li>
+<li><strong>Identidad visual del ecosistema</strong>: se aplicó la paleta del tema amarillo de Nevatal en la aplicación de escritorio y en la documentación.</li>
+</ul>
+<hr />
+<h2 id="version-1-0-0-november-23-2026">Versión 1.0.0 — November 23, 2026<a class="heading-anchor" href="#version-1-0-0-november-23-2026" aria-label="Enlace a esta sección">#</a></h2>
+<p>Primera versión principal de Noelle Desktop AI Studio, que convierte el proyecto en un banco de trabajo local para modelos de IA abiertos.</p>
+<h3 id="desktop-ai-studio-architecture">Arquitectura de Desktop AI Studio<a class="heading-anchor" href="#desktop-ai-studio-architecture" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Interfaz de escritorio nativa con PySide6</strong>: interfaz de escritorio moderna con temas claro, oscuro y adaptado al sistema. El proceso de la interfaz nunca importa frameworks pesados de aprendizaje automático, lo que garantiza que responda con fluidez.</li>
+<li><strong>Worker ZeroMQ aislado</strong>: daemon worker dedicado que se comunica por IPC de loopback con autenticación mediante token de sesión. Incluye una cola de un solo carril de GPU, comprobaciones previas de VRAM, expulsión de caché LRU y contención de los errores por falta de memoria.</li>
+<li><strong>Ejecución con varios motores</strong>: aceleración nativa con Hugging Face Transformers (CUDA, MPS, CPU), llama.cpp (GGUF), MLX (Metal en Apple Silicon), Diffusers y Sentence-Transformers.</li>
+</ul>
+<h3 id="core-studios-features">Estudios y funciones principales<a class="heading-anchor" href="#core-studios-features" aria-label="Enlace a esta sección">#</a></h3>
+<ul>
+<li><strong>Hub Discover</strong>: explorador de modelos con puntuación instantánea de compatibilidad con el hardware (escala de 0 a 100), filtros por modalidad y búsqueda.</li>
+<li><strong>Espacio de trabajo y análisis del modelo</strong>: desglose detallado del ajuste de memoria, las ventajas y desventajas de cada precisión (FP16, INT8, NF4, AWQ, GPTQ, GGUF), los límites de la ventana de contexto y controles de confianza para los repositorios que incluyen código Python propio.</li>
+<li><strong>Playgrounds interactivos</strong>: bancos de pruebas integrados para chat, preguntas y respuestas sobre imágenes, detección de objetos, voz a texto (ASR), síntesis de voz (TTS), difusión de texto a imagen y embeddings.</li>
+<li><strong>Estudio RAG (lienzo de Conocimiento)</strong>: ingesta local de documentos (PDF, DOCX, Markdown, código), embeddings vectoriales y búsqueda semántica con <code>sqlite-vec</code>, con evaluación de la precisión de la recuperación (tasa de aciertos, MRR, nDCG@k).</li>
+<li><strong>Modo Mission</strong>: planificador de alto nivel que convierte los requisitos de un proyecto expresados en lenguaje natural en recomendaciones de hardware y de modelos de IA local a medida.</li>
+<li><strong>Laboratorio de Evaluación</strong>: 8 datasets de benchmark integrados, puntuación local determinista, seguimiento histórico de experimentos y control de regresiones mediante <code>noelle eval</code>.</li>
+<li><strong>Integración de llama.cpp</strong>: cuantización e inferencia GGUF integradas, con verificación automatizada de los binarios y comprobaciones de integridad SHA-256.</li>
+<li><strong>Servidor de API local compatible con OpenAI</strong>: endpoints <code>/v1/chat/completions</code>, <code>/v1/embeddings</code>, <code>/v1/audio/transcriptions</code>, <code>/v1/images/generations</code> y <code>/v1/models</code>, listos para sustituir a los originales sin cambios, que escuchan en <code>http://127.0.0.1:8765/v1</code>.</li>
+<li><strong>Model Context Protocol (MCP)</strong>: servidor MCP nativo por stdio (<code>noelle mcp</code>) para Claude Code, Cursor y la integración con herramientas de desarrollo.</li>
+</ul>
+
+      <nav class="pager" aria-label="Página anterior y siguiente"><a class="prev" href="../../../es/docs/troubleshooting/"><span>Anterior</span><b>Solución de problemas</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../es/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">Tu laboratorio local de modelos de IA — encuentra, ejecuta, evalúa y sirve modelos abiertos en tu propio ordenador.</p>
+        </div>
+        <div><h4 data-i18n="footer.product">Producto</h4><ul><li><a href="../../../es/#features" data-i18n="footer.features">Funciones</a></li><li><a href="../../../es/#how" data-i18n="footer.how">Cómo funciona</a></li><li><a href="../../../es/#privacy" data-i18n="footer.privacy">Privacidad</a></li><li><a href="../../../es/#developers" data-i18n="footer.developers">Desarrolladores</a></li><li><a href="../../../es/#download" data-i18n="footer.download">Descargar</a></li><li><a href="../../../es/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Documentación</h4><ul><li><a href="../../../es/docs/" data-i18n="footer.docsOverview">Resumen</a></li><li><a href="../../../es/docs/install/" data-i18n="footer.install">Instalar</a></li><li><a href="../../../es/docs/quickstart/" data-i18n="footer.quickstart">Inicio rápido</a></li><li><a href="../../../es/docs/mission/" data-i18n="footer.mission">Modo Mission</a></li><li><a href="../../../es/docs/models/" data-i18n="footer.models">Modelos y builds</a></li><li><a href="../../../es/docs/evaluation/" data-i18n="footer.evaluation">Laboratorio de Evaluación</a></li><li><a href="../../../es/docs/knowledge/" data-i18n="footer.knowledge">Conocimiento</a></li><li><a href="../../../es/docs/storage/" data-i18n="footer.storage">Almacenamiento</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Desarrolladores y referencia</h4><ul><li><a href="../../../es/docs/api/" data-i18n="footer.api">API local</a></li><li><a href="../../../es/docs/mcp/" data-i18n="footer.mcp">Servidor MCP</a></li><li><a href="../../../es/docs/cli/" data-i18n="footer.cli">Línea de comandos</a></li><li><a href="../../../es/docs/privacy/" data-i18n="footer.privacySecurity">Privacidad y seguridad</a></li><li><a href="../../../es/docs/terms/" data-i18n="footer.terms">Términos del servicio</a></li><li><a href="../../../es/docs/troubleshooting/" data-i18n="footer.troubleshooting">Solución de problemas</a></li><li><a href="../../../es/docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Licencia MIT</span></span>
+        <span><a href="../../../es/docs/privacy/" data-i18n="footer.privacyPolicy">Política de privacidad</a> ·
+          <a href="../../../es/docs/terms/" data-i18n="footer.terms">Términos del servicio</a> ·
+          <a href="../../../es/docs/changelog/" data-i18n="footer.changelog">Registro de cambios</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../es/#download" data-link="source" data-i18n="footer.source">Código fuente</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

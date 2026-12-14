@@ -15,12 +15,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QVBoxLayout
 
 from noelle.app.ui.widgets.common import button, label
+from noelle.app.i18n import tr
 
 
 class CameraDialog(QDialog):
     def __init__(self, parent: Any = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Camera")
+        self.setWindowTitle(tr("camera.camera", "Camera"))
         self.setMinimumSize(720, 560)
         self.image_path: str | None = None
         self._camera: Any = None
@@ -30,15 +31,15 @@ class CameraDialog(QDialog):
 
         root = QVBoxLayout(self)
         top = QHBoxLayout()
-        top.addWidget(label("Camera", "muted"))
+        top.addWidget(label(tr("camera.camera", "Camera"), "muted"))
         self.devices = QComboBox()
         top.addWidget(self.devices, 1)
-        self.start_btn = button("Start", "play", "primary")
+        self.start_btn = button(tr("camera.start", "Start"), "play", "primary")
         self.start_btn.clicked.connect(self._start)
         top.addWidget(self.start_btn)
         root.addLayout(top)
 
-        self.preview_host = QLabel("The camera is off.")
+        self.preview_host = QLabel(tr("camera.the_camera_is_off", "The camera is off."))
         self.preview_host.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_host.setMinimumSize(640, 400)
         self.preview_host.setStyleSheet("QLabel { background: #111; color: #888; border-radius: 8px; }")
@@ -46,10 +47,10 @@ class CameraDialog(QDialog):
 
         actions = QHBoxLayout()
         actions.addStretch(1)
-        cancel = button("Cancel", "x", "ghost")
+        cancel = button(tr("camera.cancel", "Cancel"), "x", "ghost")
         cancel.clicked.connect(self.reject)
         actions.addWidget(cancel)
-        self.take_btn = button("Capture", "image", "primary")
+        self.take_btn = button(tr("camera.capture", "Capture"), "image", "primary")
         self.take_btn.setEnabled(False)
         self.take_btn.clicked.connect(self._take)
         actions.addWidget(self.take_btn)
@@ -66,9 +67,9 @@ class CameraDialog(QDialog):
         except Exception:  # noqa: BLE001 - no QtMultimedia backend on this system
             pass
         if self.devices.count() == 0:
-            self.devices.addItem("No camera found", None)
+            self.devices.addItem(tr("camera.no_camera_found", "No camera found"), None)
             self.start_btn.setEnabled(False)
-            self.preview_host.setText("No camera was found. Check the system camera permission.")
+            self.preview_host.setText(tr("camera.no_camera_was_found_check", "No camera was found. Check the system camera permission."))
 
     def _start(self) -> None:
         device = self.devices.currentData()
@@ -93,9 +94,9 @@ class CameraDialog(QDialog):
             self.layout().insertWidget(1, self._video, 1)
             self._camera.start()
             self.take_btn.setEnabled(True)
-            self.start_btn.setText("Restart")
+            self.start_btn.setText(tr("camera.restart", "Restart"))
         except Exception as exc:  # noqa: BLE001
-            self.preview_host.setText(f"Could not open the camera: {exc}")
+            self.preview_host.setText(tr("camera.could_not_open_the_camera", "Could not open the camera: {exc}", exc=exc))
 
     def _take(self) -> None:
         if self._capture is None:
@@ -112,10 +113,10 @@ class CameraDialog(QDialog):
             self._stop()
             self.accept()
         else:
-            self._error(-1, "Could not save the captured frame.")
+            self._error(-1, tr("camera_dialog.could_not_save_frame", "Could not save the captured frame."))
 
     def _error(self, _id: int, message: str) -> None:
-        self.preview_host.setText(f"Camera error: {message}")
+        self.preview_host.setText(tr("camera.camera_error_message", "Camera error: {message}", message=message))
 
     def _stop(self) -> None:
         if self._camera is not None:

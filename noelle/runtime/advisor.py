@@ -23,6 +23,7 @@ import statistics
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping
 
+from noelle.app.i18n import tr
 from noelle.runtime import tasks
 from noelle.runtime.capabilities import ModelCapability
 from noelle.runtime.preflight import (
@@ -65,6 +66,42 @@ PROFILE_PARAMS: dict[str, dict[str, Any]] = {
     "max_context": {"max_new_tokens": 2048},
 }
 CONTEXT_STEPS = (2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144)
+
+
+def profile_label(profile: str) -> str:
+    """Display name of a runtime profile; the ids and :data:`PROFILES` stay English."""
+    return {
+        "balanced": tr("advisor.profile_balanced", "Balanced"),
+        "quality": tr("advisor.profile_quality", "Quality"),
+        "fast": tr("advisor.profile_fast", "Fast"),
+        "low_memory": tr("advisor.profile_low_memory", "Low memory"),
+        "max_context": tr("advisor.profile_max_context", "Max context"),
+    }.get(profile) or PROFILES.get(profile, profile)
+
+
+def profile_hint(profile: str) -> str:
+    """Display text of :data:`PROFILE_HINTS` (translated in the desktop app)."""
+    return {
+        "balanced": tr("advisor.profile_hint_balanced",
+                       "Full precision when it fits comfortably, otherwise the best 4-bit build for this device."),
+        "quality": tr("advisor.profile_hint_quality", "Highest-precision build that fits, even if it is slower."),
+        "fast": tr("advisor.profile_hint_fast",
+                   "Smallest weights on the fastest engine for this device; shorter replies."),
+        "low_memory": tr("advisor.profile_hint_low_memory",
+                         "Smallest memory footprint, leaving room for other apps and models."),
+        "max_context": tr("advisor.profile_hint_max_context",
+                          "Small weights so the KV cache can hold the longest context that fits."),
+    }.get(profile) or PROFILE_HINTS.get(profile, "")
+
+
+def quality_label(quality: str) -> str:
+    """Display name of a quality class; :data:`REFERENCE` and friends stay English (they are ranked)."""
+    return {
+        REFERENCE: tr("advisor.quality_reference", "Reference"),
+        NEAR_LOSSLESS: tr("advisor.quality_near_lossless", "Near-lossless"),
+        SMALL_LOSS: tr("advisor.quality_small_loss", "Small loss"),
+        NOTICEABLE_LOSS: tr("advisor.quality_noticeable_loss", "Noticeable loss"),
+    }.get(quality, quality)
 
 # Peak memory bandwidth in GB/s (vendor figures). Only used for labelled speed estimates;
 # entries are matched against the device name, longest key first.
@@ -140,8 +177,10 @@ class Measured:
         if self.ttft_ms:
             parts.append(f"TTFT {self.ttft_ms:.0f} ms")
         where = " · ".join(p for p in (self.precision, self.engine, self.device) if p)
-        runs = f"{self.runs} run{'s' if self.runs != 1 else ''}"
-        return f"{' · '.join(parts) or 'no timing'} ({runs}{', ' + where if where else ''})"
+        runs = tr("advisor.one_run", "1 run") if self.runs == 1 else tr("advisor.runs", "{count} runs",
+                                                                          count=self.runs)
+        timing = " · ".join(parts) or tr("advisor.no_timing", "no timing")
+        return f"{timing} ({runs}{', ' + where if where else ''})"
 
 
 def summarize_measurements(rows: Iterable[Mapping[str, Any]]) -> dict[str, Measured]:
@@ -200,7 +239,7 @@ class RunOption:
         if not self.tokens_per_second:
             return None
         low, high = self.tokens_per_second
-        return f"~{low:.0f}–{high:.0f} tok/s (estimate)"
+        return tr("advisor.tps_estimate", "~{low:.0f}–{high:.0f} tok/s (estimate)", low=low, high=high)
 
 
 @dataclass(frozen=True)
@@ -252,10 +291,11 @@ class Assessment:
     def speed_text(self) -> str:
         measured = self.measured_for_recommended
         if measured and measured.tokens_per_second:
-            return f"{measured.tokens_per_second:.1f} tok/s measured on this machine"
+            return tr("advisor.tps_measured", "{tps:.1f} tok/s measured on this machine",
+                      tps=measured.tokens_per_second)
         if self.recommended is not None and self.recommended.estimate_text():
             return self.recommended.estimate_text() or ""
-        return "Not measured yet — run it in Compare or the Evaluation Lab."
+        return tr("advisor.not_measured_yet", "Not measured yet — run it in Compare or the Evaluation Lab.")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -325,13 +365,14 @@ def run_options(cap: ModelCapability, hw: HardwareProfile, *, config: dict[str, 
                                    _speed(hw.device, runtime, key)))
     elif cap.runtimes:  # task families without a precision choice load at the engine's default
         memory, weights = sized("fp32" if hw.device == "cpu" else "fp16")
-        options.append(_option("auto", "Default precision", runtime, "auto", memory, weights, hw, READY, None,
-                               REFERENCE, _speed(hw.device, runtime, "auto")))
+        options.append(_option("auto", tr("advisor.default_precision", "Default precision"), runtime, "auto", memory,
+                               weights, hw, READY, None, REFERENCE, _speed(hw.device, runtime, "auto")))
     if cap.family in (tasks.TEXT, tasks.VISION) and "int8" in cap.precisions:
         for key, quality in (("int8", NEAR_LOSSLESS), ("nf4", SMALL_LOSS)):
             memory, weights = sized(key)
             status, reason = _bnb_status(hw)
-            options.append(_option(key, precision_spec(key).label, "transformers", key, memory, weights, hw, status,
+            options.append(_option(key, precision_spec(key).display_label, "transformers", key, memory, weights, hw,
+                                   status,
                                    reason, quality, _speed(hw.device, "transformers-bnb", key),
                                    speed_key="transformers-bnb", local_variant=local.get(key)))
     for key in cap.conversions:
@@ -341,8 +382,8 @@ def run_options(cap: ModelCapability, hw: HardwareProfile, *, config: dict[str, 
         status, reason, runtime_name = _conversion_status(key, hw)
         if key in local and status == BUILD:
             status, reason = READY, None
-        options.append(_option(key, precision_spec(key).label, runtime_name, key, memory, weights, hw, status, reason,
-                               SMALL_LOSS, _speed(hw.device, runtime_name, key), local_variant=local.get(key)))
+        options.append(_option(key, precision_spec(key).display_label, runtime_name, key, memory, weights, hw, status,
+                               reason, SMALL_LOSS, _speed(hw.device, runtime_name, key), local_variant=local.get(key)))
     return options
 
 
@@ -351,7 +392,8 @@ def _option(key: str, label: str, runtime: str, precision: str, memory: int | No
             local_variant: str | None = None, gguf_file: str | None = None, speed_key: str | None = None) -> RunOption:
     fits = None if memory is None else memory <= hw.usable_bytes
     if memory is not None and not fits and status != UNSUPPORTED:
-        reason = reason or f"Needs ~{format_bytes(memory)}; {format_bytes(hw.usable_bytes)} usable."
+        reason = reason or tr("advisor.needs_usable", "Needs ~{need}; {usable} usable.", need=format_bytes(memory),
+                              usable=format_bytes(hw.usable_bytes))
     estimate = _estimate_tps(hw, speed_key or runtime, weights) if status != UNSUPPORTED else None
     return RunOption(key, label, runtime, precision, memory, fits, status, reason, quality, speed, weights, estimate,
                      local_variant, gguf_file)
@@ -359,31 +401,37 @@ def _option(key: str, label: str, runtime: str, precision: str, memory: int | No
 
 def _bnb_status(hw: HardwareProfile) -> tuple[str, str | None]:
     if hw.device != "cuda":
-        return UNSUPPORTED, "bitsandbytes needs an NVIDIA CUDA GPU."
+        return UNSUPPORTED, tr("advisor.bnb_needs_cuda", "bitsandbytes needs an NVIDIA CUDA GPU.")
     if not hw.has("bitsandbytes"):
-        return INSTALL, 'Install bitsandbytes: pip install "noelle[cuda-quant]".'
+        return INSTALL, tr("advisor.install_bnb", 'Install bitsandbytes: pip install "noelle[cuda-quant]".')
     return READY, None
 
 
 def _conversion_status(key: str, hw: HardwareProfile) -> tuple[str, str | None, str]:
     if key == "mlx-4bit":
         if hw.device != "mps":
-            return UNSUPPORTED, "MLX runs only on Apple Silicon.", "mlx"
+            return UNSUPPORTED, tr("advisor.mlx_apple_silicon_only", "MLX runs only on Apple Silicon."), "mlx"
         if not hw.has("mlx"):
-            return INSTALL, 'Install MLX: pip install "noelle[mlx]".', "mlx"
-        return BUILD, "Build it once in the Optimize tab.", "mlx"
+            return INSTALL, tr("advisor.install_mlx", 'Install MLX: pip install "noelle[mlx]".'), "mlx"
+        return BUILD, tr("advisor.build_in_optimize", "Build it once in the Optimize tab."), "mlx"
     if key == "gguf-q4_k_m":
         if not hw.has("llama.cpp-tools"):
-            return INSTALL, "Needs the llama.cpp tools (Settings › Components asks before downloading).", "llama.cpp"
+            return INSTALL, tr("advisor.needs_llama_tools",
+                               "Needs the llama.cpp tools (Settings › Components asks before downloading)."), \
+                "llama.cpp"
         if not hw.has("llama.cpp"):
-            return INSTALL, "Needs llama-server or llama-cpp-python to run GGUF files.", "llama.cpp"
-        return BUILD, "Build it once in the Optimize tab.", "llama.cpp"
+            return INSTALL, tr("advisor.needs_llama_server",
+                               "Needs llama-server or llama-cpp-python to run GGUF files."), "llama.cpp"
+        return BUILD, tr("advisor.build_in_optimize", "Build it once in the Optimize tab."), "llama.cpp"
     package = {"awq-4bit": "awq", "gptq-4bit": "gptq"}.get(key, key)
     if hw.device != "cuda":
-        return UNSUPPORTED, f"{precision_spec(key).label} needs an NVIDIA CUDA GPU.", "transformers"
+        return UNSUPPORTED, tr("advisor.precision_needs_cuda", "{label} needs an NVIDIA CUDA GPU.",
+                               label=precision_spec(key).display_label), "transformers"
     if not hw.has(package):
-        return INSTALL, f'Install the {package.upper()} package: pip install "noelle[cuda-quant]".', "transformers"
-    return BUILD, "Build it once in the Optimize tab.", "transformers"
+        return INSTALL, tr("advisor.install_package_cuda_quant",
+                           'Install the {package} package: pip install "noelle[cuda-quant]".',
+                           package=package.upper()), "transformers"
+    return BUILD, tr("advisor.build_in_optimize", "Build it once in the Optimize tab."), "transformers"
 
 
 def _prequantized_option(cap: ModelCapability, hw: HardwareProfile, config: dict[str, Any] | None) -> RunOption:
@@ -393,24 +441,27 @@ def _prequantized_option(cap: ModelCapability, hw: HardwareProfile, config: dict
         memory = estimate_runtime_bytes(cap.param_count, config=config, weight_bytes=cap.weight_bytes) \
             if cap.weight_bytes else estimate_runtime_bytes(cap.param_count, "nf4", config=config)
     weights = cap.weight_bytes or (weights_bytes(cap.param_count, "nf4") if cap.param_count else None)
-    label = {"mlx": "MLX (pre-quantized)", "awq": "AWQ (pre-quantized)", "gptq": "GPTQ (pre-quantized)",
-             "bnb": "bitsandbytes (pre-quantized)", "fp8": "FP8 (pre-quantized)"}.get(method,
-                                                                                   f"{method.upper()} (pre-quantized)")
+    name = {"mlx": "MLX", "awq": "AWQ", "gptq": "GPTQ", "bnb": "bitsandbytes", "fp8": "FP8"}.get(method,
+                                                                                          method.upper())
+    label = tr("advisor.prequantized_label", "{name} (pre-quantized)", name=name)
     if method == "mlx":
         status, reason = (READY, None) if hw.device == "mps" and hw.has("mlx") else (
-            (INSTALL, 'Install MLX: pip install "noelle[mlx]".') if hw.device == "mps" else
-            (UNSUPPORTED, "MLX checkpoints run only on Apple Silicon."))
+            (INSTALL, tr("advisor.install_mlx", 'Install MLX: pip install "noelle[mlx]".')) if hw.device == "mps" else
+            (UNSUPPORTED, tr("advisor.mlx_checkpoints_apple_only", "MLX checkpoints run only on Apple Silicon.")))
         runtime = "mlx"
     elif method in ("awq", "gptq", "bnb", "fp8", "compressed", "hqq", "eetq", "quanto", "torchao"):
         runtime = "transformers"
         if hw.device != "cuda":
-            status, reason = UNSUPPORTED, f"{method.upper()} checkpoints need an NVIDIA CUDA GPU."
+            status, reason = UNSUPPORTED, tr("advisor.checkpoints_need_cuda",
+                                             "{method} checkpoints need an NVIDIA CUDA GPU.", method=method.upper())
         else:
             package = {"bnb": "bitsandbytes"}.get(method, method)
             status, reason = (READY, None) if hw.has(package) or method in ("fp8", "compressed") else (
-                INSTALL, f"Install the {package} package in the runtime environment.")
+                INSTALL, tr("advisor.install_package_runtime", "Install the {package} package in the runtime "
+                            "environment.", package=package))
     else:
-        runtime, status, reason = "transformers", UNSUPPORTED, f"Noelle has no engine for {method} checkpoints."
+        runtime, status, reason = "transformers", UNSUPPORTED, tr(
+            "advisor.no_engine_for_checkpoints", "Noelle has no engine for {method} checkpoints.", method=method)
     quality = NEAR_LOSSLESS if method == "fp8" else SMALL_LOSS
     return _option("auto", label, runtime, "auto", memory, weights, hw, status, reason, quality,
                    _speed(hw.device, runtime, "auto" if method != "bnb" else "nf4"))
@@ -418,7 +469,7 @@ def _prequantized_option(cap: ModelCapability, hw: HardwareProfile, config: dict
 
 def _gguf_options(cap: ModelCapability, hw: HardwareProfile, config: dict[str, Any] | None) -> list[RunOption]:
     status, reason = (READY, None) if hw.has("llama.cpp") else (
-        INSTALL, "Needs llama.cpp (Settings › Components asks before downloading).")
+        INSTALL, tr("advisor.needs_llama_cpp", "Needs llama.cpp (Settings › Components asks before downloading)."))
     variants = cap.gguf_variants
     options = []
     for variant in variants:
@@ -464,17 +515,22 @@ def _gguf_quality(quant: str) -> str:
 
 def _speed(device: str, runtime: str, precision: str) -> str:
     if runtime == "mlx":
-        return "Fastest on Apple Silicon"
+        return tr("advisor.speed_fastest_apple", "Fastest on Apple Silicon")
     if runtime == "llama.cpp":
-        return "Fast on the Apple GPU (Metal)" if device == "mps" else "Best choice for CPU" if device == "cpu" else \
-            "Runs on the CPU with the bundled llama.cpp build"
+        if device == "mps":
+            return tr("advisor.speed_fast_metal", "Fast on the Apple GPU (Metal)")
+        if device == "cpu":
+            return tr("advisor.speed_best_cpu", "Best choice for CPU")
+        return tr("advisor.speed_cpu_llama", "Runs on the CPU with the bundled llama.cpp build")
     if runtime == "transformers-bnb":
-        return "Slower than FP16 (dequantizes on the fly) but saves memory"
+        return tr("advisor.speed_bnb", "Slower than FP16 (dequantizes on the fly) but saves memory")
     if device == "cuda":
-        return "Fast 4-bit kernels" if precision in ("awq-4bit", "gptq-4bit", "auto") else "Fast"
+        if precision in ("awq-4bit", "gptq-4bit", "auto"):
+            return tr("advisor.speed_fast_4bit_kernels", "Fast 4-bit kernels")
+        return tr("advisor.speed_fast", "Fast")
     if device == "mps":
-        return "Moderate"
-    return "Slow (CPU)"
+        return tr("advisor.speed_moderate", "Moderate")
+    return tr("advisor.speed_slow_cpu", "Slow (CPU)")
 
 
 def _estimate_tps(hw: HardwareProfile, runtime: str, weights: int | None) -> tuple[float, float] | None:
@@ -593,108 +649,139 @@ def assess(cap: ModelCapability, hw: HardwareProfile, *, config: dict[str, Any] 
     score = sum(item.points for item in items)
     cap_note = None
     if not cap.supported and not cap.conversions:
-        score, cap_note = min(score, 10), "Capped: Noelle has no engine for this task or file format."
+        score, cap_note = min(score, 10), tr("advisor.capped_no_engine",
+                                             "Capped: Noelle has no engine for this task or file format.")
     elif options and all(o.status == UNSUPPORTED for o in options):
-        score, cap_note = min(score, 15), "Capped: this checkpoint format cannot run on this device."
+        score, cap_note = min(score, 15), tr("advisor.capped_format_unsupported",
+                                             "Capped: this checkpoint format cannot run on this device.")
     elif options and not any(o.fits is not False and o.status != UNSUPPORTED for o in options):
-        if compat.label == "CPU fallback":
-            score, cap_note = min(score, 45), "Capped: only a slow CPU fallback fits in memory."
+        if compat.cpu_fallback:
+            score, cap_note = min(score, 45), tr("advisor.capped_cpu_fallback",
+                                                 "Capped: only a slow CPU fallback fits in memory.")
         else:
-            score, cap_note = min(score, 20), "Capped: no build of this model fits in this machine's memory."
+            score, cap_note = min(score, 20), tr("advisor.capped_nothing_fits",
+                                                 "Capped: no build of this model fits in this machine's memory.")
     context = max_context(cap, recommended, hw, config)
     if cap.context_length and context and context < cap.context_length:
-        notes.append(f"KV cache memory limits the context to ~{context:,} of {cap.context_length:,} tokens here.")
+        notes.append(tr("advisor.kv_limits_context", "KV cache memory limits the context to ~{context:,} of "
+                        "{limit:,} tokens here.", context=context, limit=cap.context_length))
     if recommended is not None and recommended.status == BUILD:
-        notes.append(f"Build {recommended.label} once in the Optimize tab, then load it from the Build list.")
+        notes.append(tr("advisor.build_once_note", "Build {label} once in the Optimize tab, then load it from the "
+                        "Build list.", label=recommended.label))
     if recommended is not None and recommended.status == INSTALL and recommended.reason:
         notes.append(recommended.reason)
     if cap.remote_code.required and not trusted:
-        notes.append("Loading runs Python code from the repository; review the files before allowing it.")
+        notes.append(tr("advisor.remote_code_note",
+                        "Loading runs Python code from the repository; review the files before allowing it."))
     return Assessment(cap, hw, compat, options, recommended, profile, score, grade(score), items, cap_note,
                       context, dict(measured or {}), notes)
 
 
 def grade(score: int) -> str:
     if score >= 85:
-        return "Excellent"
+        return tr("advisor.grade_excellent", "Excellent")
     if score >= 70:
-        return "Good"
+        return tr("advisor.grade_good", "Good")
     if score >= 50:
-        return "Fair"
+        return tr("advisor.grade_fair", "Fair")
     if score >= 30:
-        return "Poor"
-    return "Not recommended"
+        return tr("advisor.grade_poor", "Poor")
+    return tr("advisor.grade_not_recommended", "Not recommended")
 
 
 def _memory_item(cap: ModelCapability, compat: Compatibility, options: list[RunOption], hw: HardwareProfile,
                  recommended: RunOption | None) -> ScoreItem:
-    label, top = "Memory fit", 40
+    label, top = tr("advisor.item_memory_fit", "Memory fit"), 40
     if not options or all(o.memory_bytes is None for o in options):
-        return ScoreItem("memory", label, 16, top, "Size not published; Noelle checks again before loading.")
+        return ScoreItem("memory", label, 16, top, tr("advisor.size_not_published",
+                                                      "Size not published; Noelle checks again before loading."))
     if recommended is None or recommended.memory_bytes is None:
-        if compat.label == "CPU fallback":
-            return ScoreItem("memory", label, 8, top, "Only fits in system RAM; runs on the CPU.")
+        if compat.cpu_fallback:
+            return ScoreItem("memory", label, 8, top, tr("advisor.fits_system_ram_only",
+                                                         "Only fits in system RAM; runs on the CPU."))
         return ScoreItem("memory", label, 0, top, compat.detail)
     need = format_bytes(recommended.memory_bytes)
     usable = format_bytes(hw.usable_bytes)
     if recommended.status == BUILD:
-        return ScoreItem("memory", label, 28, top, f"Fits after a local {recommended.label} build (~{need}).")
+        return ScoreItem("memory", label, 28, top, tr("advisor.fits_after_build",
+                                                      "Fits after a local {label} build (~{need}).",
+                                                      label=recommended.label, need=need))
     if recommended.status == INSTALL:
-        return ScoreItem("memory", label, 22, top, f"{recommended.label} fits (~{need}) once its runtime is installed.")
+        return ScoreItem("memory", label, 22, top, tr("advisor.fits_once_installed",
+                                                      "{label} fits (~{need}) once its runtime is installed.",
+                                                      label=recommended.label, need=need))
     spare = 1 - recommended.memory_bytes / max(hw.usable_bytes, 1)
     if spare >= 0.25:
         points = top if recommended.quality == REFERENCE else 36
-        return ScoreItem("memory", label, points, top, f"{recommended.label} needs ~{need} of {usable} usable.")
-    return ScoreItem("memory", label, 32, top, f"{recommended.label} fits, tightly (~{need} of {usable} usable).")
+        return ScoreItem("memory", label, points, top, tr("advisor.label_needs_of_usable",
+                                                          "{label} needs ~{need} of {usable} usable.",
+                                                          label=recommended.label, need=need, usable=usable))
+    return ScoreItem("memory", label, 32, top, tr("advisor.label_fits_tightly",
+                                                  "{label} fits, tightly (~{need} of {usable} usable).",
+                                                  label=recommended.label, need=need, usable=usable))
 
 
 def _runtime_item(cap: ModelCapability, options: list[RunOption], hw: HardwareProfile) -> ScoreItem:
-    label, top = "Runtime", 20
+    label, top = tr("advisor.item_runtime", "Runtime"), 20
     if not options:
-        return ScoreItem("runtime", label, 0, top, "No Noelle engine for this task or file format.")
+        return ScoreItem("runtime", label, 0, top, tr("advisor.no_engine_task_format",
+                                                      "No Noelle engine for this task or file format."))
     statuses = {o.status for o in options}
-    where = {"mps": "the Apple GPU", "cuda": "the NVIDIA GPU", "cpu": "the CPU"}.get(hw.device, hw.device)
     if READY in statuses:
         runtime = next(o.runtime for o in options if o.status == READY)
-        return ScoreItem("runtime", label, top, top, f"Runs with {runtime} on {where}.")
+        if hw.device == "mps":
+            note = tr("advisor.runs_with_on_apple_gpu", "Runs with {runtime} on the Apple GPU.", runtime=runtime)
+        elif hw.device == "cuda":
+            note = tr("advisor.runs_with_on_nvidia_gpu", "Runs with {runtime} on the NVIDIA GPU.", runtime=runtime)
+        elif hw.device == "cpu":
+            note = tr("advisor.runs_with_on_cpu", "Runs with {runtime} on the CPU.", runtime=runtime)
+        else:
+            note = tr("advisor.runs_with_on_device", "Runs with {runtime} on {device}.", runtime=runtime,
+                      device=hw.device)
+        return ScoreItem("runtime", label, top, top, note)
     if BUILD in statuses:
-        return ScoreItem("runtime", label, 16, top, "Needs a one-time local build.")
+        return ScoreItem("runtime", label, 16, top, tr("advisor.needs_local_build", "Needs a one-time local build."))
     if INSTALL in statuses:
         reason = next(o.reason for o in options if o.status == INSTALL)
-        return ScoreItem("runtime", label, 10, top, reason or "Needs an optional component.")
-    return ScoreItem("runtime", label, 0, top, options[0].reason or "Not supported on this device.")
+        return ScoreItem("runtime", label, 10, top, reason or tr("advisor.needs_optional_component",
+                                                                 "Needs an optional component."))
+    return ScoreItem("runtime", label, 0, top, options[0].reason or tr("advisor.not_supported_device",
+                                                                       "Not supported on this device."))
 
 
 def _precision_item(recommended: RunOption | None) -> ScoreItem:
-    label, top = "Precision", 15
+    label, top = tr("advisor.item_precision", "Precision"), 15
     if recommended is None:
-        return ScoreItem("precision", label, 0, top, "No precision fits on this device.")
+        return ScoreItem("precision", label, 0, top,
+                         tr("advisor.no_precision_fits", "No precision fits on this device."))
     points = {READY: top, BUILD: 10, INSTALL: 6}.get(recommended.status, 0)
-    return ScoreItem("precision", label, points, top, f"{recommended.label} · {recommended.quality.lower()}.")
+    return ScoreItem("precision", label, points, top,
+                     f"{recommended.label} · {quality_label(recommended.quality).lower()}.")
 
 
 def _context_item(cap: ModelCapability) -> ScoreItem:
-    label, top = "Context", 10
+    label, top = tr("advisor.item_context", "Context"), 10
     ctx = cap.context_length
     if not ctx:
-        return ScoreItem("context", label, 5, top, "Context length not published.")
+        return ScoreItem("context", label, 5, top, tr("advisor.context_not_published", "Context length not published."))
     points = 10 if ctx >= 32768 else 8 if ctx >= 8192 else 6 if ctx >= 4096 else 3
-    return ScoreItem("context", label, points, top, f"{ctx:,} tokens.")
+    return ScoreItem("context", label, points, top, tr("advisor.context_tokens", "{count:,} tokens.", count=ctx))
 
 
 def _trust_item(cap: ModelCapability, trusted: bool) -> ScoreItem:
-    label, top = "Trust & access", 15
+    label, top = tr("advisor.item_trust", "Trust & access"), 15
     points, notes = top, []
     if cap.remote_code.required and not trusted:
         points -= 9
-        notes.append("runs repository code on load")
+        notes.append(tr("advisor.trust_runs_repo_code", "runs repository code on load"))
     if cap.gated:
         points -= 3
-        notes.append("gated: request access on huggingface.co")
+        notes.append(tr("advisor.trust_gated", "gated: request access on huggingface.co"))
     if not cap.license:
         points -= 3
-        notes.append("no license declared")
-    note = "; ".join(notes).capitalize() + "." if notes else "Open weights, no custom code."
+        notes.append(tr("advisor.trust_no_license", "no license declared"))
+    note = "; ".join(notes).capitalize() + "." if notes else tr("advisor.trust_open_weights",
+                                                                "Open weights, no custom code.")
     return ScoreItem("trust", label, max(points, 0), top, note)
 
 

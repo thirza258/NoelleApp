@@ -27,6 +27,17 @@ def isolated_noelle_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: 
     return home
 
 
+@pytest.fixture(autouse=True)
+def english_interface() -> object:
+    """Every test starts and ends with the English catalog, whatever the machine's language or a
+    previous test chose; tests that check translations switch it themselves."""
+    from noelle.app import i18n
+
+    i18n.set_language("en")
+    yield
+    i18n.set_language("en")
+
+
 _REAL_CACHE_MARKERS = ("integration", "perf", "network")
 
 

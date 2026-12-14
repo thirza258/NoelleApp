@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from noelle.app.i18n import tr
 from noelle.providers.base import TelemetryRecord
 from noelle.workflow.consent import ConsentCallback, ConsentDecision, DispatchPreview, build_preview
 from noelle.workflow.graph import PrivacyMode, WorkflowGraph
@@ -130,37 +131,45 @@ class WorkflowRunner:
         ask = consent_callback if consent_callback is not None else self.consent_callback
 
         # 1. Privacy Governance Check
+        # Error messages reach the user (run banner): they are in the UI language, the log stays English.
         if graph.privacy_mode == PrivacyMode.LOCAL_ONLY and graph.has_cloud_nodes():
-            cloud_nodes = [f"'{n.id}' ({n.provider_id})" for n in graph.get_cloud_nodes()]
-            err_msg = (
-                f"Zero Egress Violation: Privacy mode is Local-Only, but workflow contains "
-                f"cloud nodes: {', '.join(cloud_nodes)}"
-            )
-            log.error(err_msg)
-            raise PrivacyViolationError(err_msg)
+            cloud_nodes = ", ".join(f"'{n.id}' ({n.provider_id})" for n in graph.get_cloud_nodes())
+            log.error("Zero Egress Violation: Privacy mode is Local-Only, but workflow contains cloud nodes: %s",
+                      cloud_nodes)
+            raise PrivacyViolationError(tr(
+                "runner.zero_egress_violation",
+                "Zero Egress Violation: Privacy mode is Local-Only, but workflow contains cloud nodes: {nodes}",
+                nodes=cloud_nodes))
 
         blocked = graph.local_only_violations()
         if blocked:
-            names = [f"'{n.id}' ({n.provider_id})" for n in blocked]
-            err_msg = (
-                f"Local-only nodes cannot be sent to a cloud provider: {', '.join(names)}. "
-                "Switch them to a local provider or clear their Local only flag."
-            )
-            log.error(err_msg)
-            raise PrivacyViolationError(err_msg)
+            names = ", ".join(f"'{n.id}' ({n.provider_id})" for n in blocked)
+            log.error("Local-only nodes cannot be sent to a cloud provider: %s. "
+                      "Switch them to a local provider or clear their Local only flag.", names)
+            raise PrivacyViolationError(tr(
+                "runner.local_only_nodes_to_cloud",
+                "Local-only nodes cannot be sent to a cloud provider: {nodes}. Switch them to a local provider "
+                "or clear their Local only flag.", nodes=names))
 
         if graph.has_cloud_nodes() and not consent_given:
-            mode = "Cloud-Only" if graph.privacy_mode == PrivacyMode.CLOUD_ONLY else "Hybrid"
-            err_msg = (f"{mode} Privacy Mode requires explicit user consent before transmitting data "
-                       "to cloud endpoints.")
-            log.warning(err_msg)
-            raise PermissionError(err_msg)
+            if graph.privacy_mode == PrivacyMode.CLOUD_ONLY:
+                log.warning("Cloud-Only Privacy Mode requires explicit user consent before transmitting data "
+                            "to cloud endpoints.")
+                raise PermissionError(tr(
+                    "runner.cloud_only_needs_consent",
+                    "Cloud-Only Privacy Mode requires explicit user consent before transmitting data to cloud "
+                    "endpoints."))
+            log.warning("Hybrid Privacy Mode requires explicit user consent before transmitting data "
+                        "to cloud endpoints.")
+            raise PermissionError(tr(
+                "runner.hybrid_needs_consent",
+                "Hybrid Privacy Mode requires explicit user consent before transmitting data to cloud endpoints."))
 
         # 2. Validation & Ordering
         connection_issues = graph.connection_issues()
         if connection_issues:
-            message = "Invalid graph: " + "; ".join(connection_issues)
-            log.error(message)
+            message = tr("runner.invalid_graph", "Invalid graph: {issues}", issues="; ".join(connection_issues))
+            log.error("Invalid graph: %s", "; ".join(connection_issues))
             return WorkflowResult(
                 workflow_id=graph.id,
                 workflow_name=graph.name,
@@ -176,7 +185,8 @@ class WorkflowRunner:
         incompatible = graph.compatibility_issues()
         if incompatible:
             details = "; ".join(f"'{node.title}' ({node.id}): {result.reason}" for node, result in incompatible)
-            message = f"Run refused: incompatible provider. {details} Switch these nodes to a compatible provider."
+            message = tr("runner.run_refused_incompatible", "Run refused: incompatible provider. {details} Switch "
+                         "these nodes to a compatible provider.", details=details)
             log.error("run refused: %d incompatible node(s)", len(incompatible))
             for node, _result in incompatible:
                 self._notify(node.id, "error")
@@ -223,8 +233,9 @@ class WorkflowRunner:
                         self._notify(node_id, "denied")
                         return self._failure(
                             graph, ctx, start_time,
-                            f"Run stopped: '{node.title}' is marked Local only and cannot be sent to "
-                            f"provider '{node.provider_id}'.",
+                            tr("runner.local_only_node_stopped", "Run stopped: '{title}' is marked Local only and "
+                               "cannot be sent to provider '{provider}'.", title=node.title,
+                               provider=node.provider_id),
                             ERROR_LOCAL_ONLY_NODE)
                     if ask is not None and not run_approved and not node.cloud_approved:
                         preview = build_preview(node, resolved_inputs, node.build_request(resolved_inputs))
@@ -248,7 +259,9 @@ class WorkflowRunner:
             except Exception as exc:
                 log.exception("Node execution error at '%s': %s", node_id, exc)
                 self._notify(node_id, "error")
-                return self._failure(graph, ctx, start_time, f"Node '{node_id}' failed: {exc}",
+                return self._failure(graph, ctx, start_time,
+                                     tr("runner.node_failed", "Node '{node_id}' failed: {error}", node_id=node_id,
+                                        error=exc),
                                      ERROR_NODE_FAILED)
 
         total_latency = max(0.0, (time.perf_counter() - start_time) * 1000.0 - ctx.consent_wait_ms)
@@ -302,5 +315,6 @@ class WorkflowRunner:
 
 
 def _denied_message(preview: DispatchPreview) -> str:
-    return (f"Run stopped: '{preview.node_title}' was not allowed to send data to {preview.provider_name} "
-            f"({preview.destination_label()}). Nothing from this step was sent.")
+    return tr("runner.dispatch_denied", "Run stopped: '{title}' was not allowed to send data to {provider} "
+              "({destination}). Nothing from this step was sent.", title=preview.node_title,
+              provider=preview.provider_name, destination=preview.destination_label())

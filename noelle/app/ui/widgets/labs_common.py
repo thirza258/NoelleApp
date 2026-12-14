@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 
 from noelle.app import theme
 from noelle.app.services.task_runner import runner
@@ -125,8 +126,10 @@ def local_backends(ctx: Any, modality: str) -> list[Backend]:
     backends = []
     for record in ctx.registry.list_models(only_existing=True):
         if record.family == family:
-            backends.append(Backend("local", record.api_name, f"{record.display_name} (on this device)", True,
-                                    provider_name="On-device engine"))
+            backends.append(Backend("local", record.api_name,
+                                    tr("labs_common.model_on_this_device", "{name} (on this device)",
+                                       name=record.display_name), True,
+                                    provider_name=tr("labs_common.on_device_engine", "On-device engine")))
     return backends
 
 
@@ -213,7 +216,7 @@ class BackendPicker(QWidget):
         self.list.setMinimumHeight(110)
         self.list.itemChanged.connect(self._on_item_changed)
         layout.addWidget(self.list)
-        self.allow_cloud = QCheckBox("Allow cloud backends")
+        self.allow_cloud = QCheckBox(tr("labs_common.allow_cloud_backends", "Allow cloud backends"))
         self.allow_cloud.toggled.connect(self._on_allow_cloud)
         layout.addWidget(self.allow_cloud)
         self.hint = label("", "faint", wrap=True)
@@ -251,15 +254,17 @@ class BackendPicker(QWidget):
         has_cloud = any(not b.is_local for b in self.backends)
         self.allow_cloud.setEnabled(has_cloud and not local_only)
         if local_only:
-            self.allow_cloud.setToolTip("Local-only mode is on (Settings › Privacy): nothing is sent to the cloud.")
+            self.allow_cloud.setToolTip(tr("labs_common.local_only_mode_is_on", "Local-only mode is on (Settings › Privacy): nothing is sent to the cloud."))
         elif not has_cloud:
-            self.allow_cloud.setToolTip("Add a cloud provider's API key in Settings to compare against it.")
+            self.allow_cloud.setToolTip(tr("labs_common.add_a_cloud_provider_s", "Add a cloud provider's API key in Settings to compare against it."))
         else:
             self.allow_cloud.setToolTip("")
         self.list.blockSignals(True)
         self.list.clear()
         for backend in self.backends:
-            text = backend.label if backend.is_local else f"{backend.label} · sends data to {backend.destination}"
+            text = backend.label if backend.is_local else tr(
+                "labs_common.backend_sends_data_to", "{label} · sends data to {destination}",
+                label=backend.label, destination=backend.destination)
             item = QListWidgetItem(text)
             item.setToolTip(text)
             item.setData(Qt.ItemDataRole.UserRole, backend.key)
@@ -267,7 +272,7 @@ class BackendPicker(QWidget):
             enabled = backend.is_local or self.cloud_allowed()
             if not enabled:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
-                item.setToolTip("Local-only mode is on." if local_only else "Tick \"Allow cloud backends\" first.")
+                item.setToolTip(tr("labs_common.local_only_mode_is_on_2", "Local-only mode is on.") if local_only else tr("labs_common.tick_allow_cloud_backends_first", "Tick \"Allow cloud backends\" first."))
             item.setCheckState(Qt.CheckState.Checked if (backend.key in checked and enabled)
                                else Qt.CheckState.Unchecked)
             self.list.addItem(item)
@@ -275,7 +280,7 @@ class BackendPicker(QWidget):
         if not self.backends:
             self.hint.setText(self.empty_hint)
         elif local_only:
-            self.hint.setText("Local-only mode is on: cloud backends are disabled.")
+            self.hint.setText(tr("labs_common.local_only_mode_is_on_3", "Local-only mode is on: cloud backends are disabled."))
         else:
             self.hint.setText("")
         self.changed.emit()
@@ -311,11 +316,12 @@ class BackendPicker(QWidget):
         """Ask before cloud backends become selectable; names every destination host."""
         destinations = sorted({f"• {b.provider_name or b.provider_id} → {b.destination}" for b in backends})
         box = QMessageBox(self)
-        box.setWindowTitle("Allow cloud backends?")
+        box.setWindowTitle(tr("labs_common.allow_cloud_backends_2", "Allow cloud backends?"))
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setText(f"Running a cloud backend sends {self.data_description} to:\n\n" + "\n".join(destinations)
-                    + "\n\nOnly the backends you tick are used, and their providers may charge for the requests. "
-                      "Allow cloud backends for this lab?")
+        box.setText(tr("labs_common.confirm_cloud_backends",
+                       "Running a cloud backend sends {data} to:\n\n{destinations}\n\nOnly the backends you tick are "
+                       "used, and their providers may charge for the requests. Allow cloud backends for this lab?",
+                       data=self.data_description, destinations="\n".join(destinations)))
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(QMessageBox.StandardButton.Cancel)
         return QMessageBox.StandardButton(box.exec()) == QMessageBox.StandardButton.Yes
@@ -389,7 +395,7 @@ class LabRunPanel(QWidget):
         row.setSpacing(6)
         self.run_btn = button(run_text, run_icon, "primary")
         row.addWidget(self.run_btn, 1)
-        self.cancel_btn = button("Cancel", "stop", "ghost")
+        self.cancel_btn = button(tr("labs_common.cancel", "Cancel"), "stop", "ghost")
         self.cancel_btn.clicked.connect(self.cancel)
         self.cancel_btn.hide()
         row.addWidget(self.cancel_btn)
@@ -414,7 +420,7 @@ class LabRunPanel(QWidget):
         return self._cancel is not None
 
     def start(self, job: str, fn: Callable[..., Any], *args: Any, on_result: Callable[[Any], None],
-              status: str = "Starting…", **kwargs: Any) -> threading.Event | None:
+              status: str | None = None, **kwargs: Any) -> threading.Event | None:
         """Run ``fn(*args, cancel=event, progress=emit, **kwargs)`` on a background thread."""
         if self.running:
             return None
@@ -426,7 +432,7 @@ class LabRunPanel(QWidget):
         self.error.clear()
         self.progress.setValue(0)
         self.progress.show()
-        self.status.setText(status)
+        self.status.setText(status if status is not None else tr("labs_common.starting", "Starting…"))
         self.cancel_btn.setEnabled(True)
         self.cancel_btn.show()
         self.run_btn.setEnabled(False)
@@ -441,7 +447,7 @@ class LabRunPanel(QWidget):
             return
         self._cancel.set()
         self.cancel_btn.setEnabled(False)
-        self.status.setText("Stopping after the current step…")
+        self.status.setText(tr("labs_common.stopping_after_the_current_step", "Stopping after the current step…"))
         log.info("labs: %s cancelled by the user", self._job)
 
     def shutdown(self) -> None:
@@ -461,10 +467,15 @@ class LabRunPanel(QWidget):
             fraction = (int(index) + fraction) / int(models)
         if fraction is not None:
             self.progress.setValue(int(max(0.0, min(1.0, fraction)) * 1000))
-        parts = [str(payload[key]) for key in ("model", "condition") if payload.get(key)]
+        from noelle.evaluation.labs.common import stage_label
+        from noelle.evaluation.labs.stt_lab import condition_label
+
+        parts = [str(payload["model"])] if payload.get("model") else []
+        if payload.get("condition"):
+            parts.append(condition_label(str(payload["condition"])))
         stage = payload.get("stage")
         if stage:
-            parts.append(str(stage))
+            parts.append(stage_label(str(stage)))
         if done is not None and total:
             parts.append(f"{int(done):,} / {int(total):,}")
         if parts and self._cancel is not None and not self._cancel.is_set():
@@ -489,7 +500,9 @@ class LabRunPanel(QWidget):
         for widget in self.inputs:
             widget.setEnabled(True)
         if not self.error.message():
-            self.status.setText(("Cancelled" if cancelled else "Finished") + f" in {elapsed:.1f} s.")
+            self.status.setText(tr("labs_common.cancelled_in_seconds", "Cancelled in {seconds:.1f} s.", seconds=elapsed)
+                                if cancelled else
+                                tr("labs_common.finished_in_seconds", "Finished in {seconds:.1f} s.", seconds=elapsed))
         else:
             self.status.setText("")
         log.info("labs: %s %s after %.1f s", self._job, "cancelled" if cancelled else "ended", elapsed)
@@ -509,9 +522,9 @@ class ExportBar(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        self.md_btn = button("Export Markdown", "download", "ghost", tooltip="Save the report as Markdown")
+        self.md_btn = button(tr("labs_common.export_markdown", "Export Markdown"), "download", "ghost", tooltip=tr("labs_common.save_the_report_as_markdown", "Save the report as Markdown"))
         self.md_btn.clicked.connect(self._export_md)
-        self.json_btn = button("Export JSON", "download", "ghost", tooltip="Save the full results as JSON")
+        self.json_btn = button(tr("labs_common.export_json", "Export JSON"), "download", "ghost", tooltip=tr("labs_common.save_the_full_results_as", "Save the full results as JSON"))
         self.json_btn.clicked.connect(self._export_json)
         for widget in (self.md_btn, self.json_btn):
             widget.setEnabled(False)
@@ -536,7 +549,7 @@ class ExportBar(QWidget):
         suffix = ".md" if kind == "md" else ".json"
         default = labs_dir() / f"{self.slug}-{time.strftime('%Y%m%d-%H%M%S')}{suffix}"
         filters = "Markdown (*.md)" if kind == "md" else "JSON (*.json)"
-        path, _ = QFileDialog.getSaveFileName(self, "Export lab report", str(default), filters)
+        path, _ = QFileDialog.getSaveFileName(self, tr("labs_common.export_lab_report", "Export lab report"), str(default), filters)
         if not path:
             return None
         target = Path(path)
@@ -545,7 +558,7 @@ class ExportBar(QWidget):
         try:
             written = write_report(target, self.report)
         except (OSError, TypeError, ValueError) as exc:
-            self.on_error(f"Could not save the report: {exc}")
+            self.on_error(tr("labs_common.could_not_save_the_report", "Could not save the report: {error}", error=exc))
             return None
         self.last_path = written
         log.info("labs: %s report exported as %s", self.slug, kind)

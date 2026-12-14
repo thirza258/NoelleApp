@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from noelle.app.i18n import tr
 from shiboken6 import isValid as _qt_is_valid
 
 from noelle.app.ui.widgets.common import button, label
@@ -129,7 +130,7 @@ class PayloadInspectorDialog(QDialog):
         self.preview = preview
         self._decision = ConsentDecision.DENY
         self._closed = False
-        self.setWindowTitle("Review cloud request")
+        self.setWindowTitle(tr("payload_inspector.review_cloud_request", "Review cloud request"))
         self.setModal(True)
         self.setMinimumWidth(580)
 
@@ -137,26 +138,24 @@ class PayloadInspectorDialog(QDialog):
         root.setContentsMargins(18, 16, 18, 14)
         root.setSpacing(10)
 
-        root.addWidget(label(f"Send data to {preview.provider_name}?", "h3"))
-        root.addWidget(label(f"“{preview.node_title}” is about to send the payload below to an external "
-                             "provider. Nothing has been sent yet.", "muted", wrap=True))
+        root.addWidget(label(tr("payload_inspector.send_data_to_provider_name", "Send data to {provider_name}?", provider_name=preview.provider_name), "h3"))
+        root.addWidget(label(tr("payload_inspector.node_title_is_about_to", "“{node_title}” is about to send the payload below to an external provider. Nothing has been sent yet.", node_title=preview.node_title), "muted", wrap=True))
 
         form = QFormLayout()
         form.setHorizontalSpacing(14)
-        destination = preview.destination_url or "unknown endpoint"
+        destination = preview.destination_url or tr("payload_inspector.unknown_endpoint", "unknown endpoint")
         self.provider_value = label(f"{preview.provider_name} ({preview.provider_id})", selectable=True)
         self.destination_value = label(f"{preview.destination_label()}  ·  {destination}", "strong", selectable=True)
-        self.model_value = label(preview.model_id or "provider default", selectable=True)
+        self.model_value = label(preview.model_id or tr("payload_inspector.provider_default", "provider default"), selectable=True)
         self.node_value = label(f"{preview.node_title} ({preview.node_type} · {preview.node_id})", selectable=True)
-        self.size_value = label(f"{format_size(preview.total_bytes)} total · {preview.text_chars:,} characters "
-                                f"of text", selectable=True)
+        self.size_value = label(tr("payload_inspector.format_size_total_text_chars", "{format_size} total · {text_chars:,} characters of text", format_size=format_size(preview.total_bytes), text_chars=preview.text_chars), selectable=True)
         self.attachments_value = label(preview.attachment_summary(), selectable=True)
-        form.addRow("Provider:", self.provider_value)
-        form.addRow("Destination:", self.destination_value)
-        form.addRow("Model:", self.model_value)
-        form.addRow("Node:", self.node_value)
-        form.addRow("Payload size:", self.size_value)
-        form.addRow("Attachments:", self.attachments_value)
+        form.addRow(tr("payload_inspector.provider", "Provider:"), self.provider_value)
+        form.addRow(tr("payload_inspector.destination", "Destination:"), self.destination_value)
+        form.addRow(tr("payload_inspector.model", "Model:"), self.model_value)
+        form.addRow(tr("payload_inspector.node", "Node:"), self.node_value)
+        form.addRow(tr("payload_inspector.payload_size", "Payload size:"), self.size_value)
+        form.addRow(tr("payload_inspector.attachments", "Attachments:"), self.attachments_value)
         root.addLayout(form)
 
         full_text = preview.payload_text
@@ -164,24 +163,23 @@ class PayloadInspectorDialog(QDialog):
         self.payload_view = QPlainTextEdit()
         self.payload_view.setReadOnly(True)
         self.payload_view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
-        self.payload_view.setPlaceholderText("No text payload. See the attachments above.")
+        self.payload_view.setPlaceholderText(tr("payload_inspector.no_text_payload_see_the", "No text payload. See the attachments above."))
         self.payload_view.setPlainText(full_text[:char_limit] if self._truncated else full_text)
         self.payload_view.setMinimumHeight(180)
         root.addWidget(self.payload_view, 1)
 
         copy_row = QHBoxLayout()
         self.truncation_label = label(
-            f"Showing the first {char_limit:,} of {len(full_text):,} characters. Copy the full payload to "
-            "see everything." if self._truncated else "", "faint", wrap=True)
+            tr("payload_inspector.showing_the_first_char_limit", "Showing the first {char_limit:,} of {len:,} characters. Copy the full payload to see everything.", char_limit=char_limit, len=len(full_text)) if self._truncated else "", "faint", wrap=True)
         self.truncation_label.setVisible(self._truncated)
         copy_row.addWidget(self.truncation_label, 1)
-        self.copy_btn = button("Copy full payload", "copy")
+        self.copy_btn = button(tr("payload_inspector.copy_full_payload", "Copy full payload"), "copy")
         self.copy_btn.clicked.connect(self.copy_payload)
         self.copy_btn.setEnabled(bool(full_text))
         copy_row.addWidget(self.copy_btn)
         root.addLayout(copy_row)
 
-        self.remember_check = QCheckBox(f"Always allow this node to send to {preview.provider_name}")
+        self.remember_check = QCheckBox(tr("payload_inspector.always_allow_this_node_to", "Always allow this node to send to {provider_name}", provider_name=preview.provider_name))
         root.addWidget(self.remember_check)
 
         self.countdown_label = QLabel("")
@@ -190,9 +188,9 @@ class PayloadInspectorDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        self.deny_btn = button("Deny")
-        self.allow_once_btn = button("Allow once")
-        self.allow_run_btn = button("Allow for this run")
+        self.deny_btn = button(tr("payload_inspector.deny", "Deny"))
+        self.allow_once_btn = button(tr("payload_inspector.allow_once", "Allow once"))
+        self.allow_run_btn = button(tr("payload_inspector.allow_for_this_run", "Allow for this run"))
         for widget in (self.deny_btn, self.allow_once_btn, self.allow_run_btn):
             widget.setAutoDefault(False)
             buttons.addWidget(widget)
@@ -227,12 +225,12 @@ class PayloadInspectorDialog(QDialog):
 
     def copy_payload(self) -> None:
         QGuiApplication.clipboard().setText(self.preview.payload_text)
-        self.copy_btn.setText("Copied")
+        self.copy_btn.setText(tr("payload_inspector.copied", "Copied"))
 
     def expire(self) -> None:
         """Close as denied (timeout or the runner stopped waiting)."""
         if not self._closed:
-            self.countdown_label.setText("No answer in time. The request was denied.")
+            self.countdown_label.setText(tr("payload_inspector.no_answer_in_time_the", "No answer in time. The request was denied."))
             self._finish(ConsentDecision.DENY)
 
     # ------------------------------------------------------------ internals
@@ -261,4 +259,4 @@ class PayloadInspectorDialog(QDialog):
 
     def _update_countdown(self) -> None:
         minutes, seconds = divmod(max(0, self._remaining), 60)
-        self.countdown_label.setText(f"Denied automatically in {minutes}:{seconds:02d} if there is no answer.")
+        self.countdown_label.setText(tr("payload_inspector.denied_automatically_in_minutes_seconds", "Denied automatically in {minutes}:{seconds:02d} if there is no answer.", minutes=minutes, seconds=seconds))

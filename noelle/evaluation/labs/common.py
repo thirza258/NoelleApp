@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from noelle.app.i18n import tr
+
 log = logging.getLogger("noelle.labs")
 
 ProgressFn = Callable[[dict[str, Any]], Any]
@@ -74,6 +76,23 @@ def require_numpy(feature: str) -> Any:
 def check_cancel(cancel: threading.Event | None) -> None:
     if cancel is not None and cancel.is_set():
         raise LabCancelled("cancelled")
+
+
+#: UI-language names of the progress ``stage`` ids the labs emit (the ids themselves never change).
+_STAGE_TEXT: dict[str, Callable[[], str]] = {
+    "queries": lambda: tr("labs_engine_common.stage_queries", "queries"),
+    "documents": lambda: tr("labs_engine_common.stage_documents", "documents"),
+    "scoring": lambda: tr("labs_engine_common.stage_scoring", "scoring"),
+    "transcribe": lambda: tr("labs_engine_common.stage_transcribe", "transcribe"),
+    "synthesize": lambda: tr("labs_engine_common.stage_synthesize", "synthesize"),
+    "extract": lambda: tr("labs_engine_common.stage_extract", "extract"),
+}
+
+
+def stage_label(stage: str) -> str:
+    """A progress ``stage`` id in the UI language, for a status line (unknown ids are returned as they are)."""
+    translate = _STAGE_TEXT.get(stage)
+    return translate() if translate is not None else stage
 
 
 def emit(progress: ProgressFn | None, **payload: Any) -> None:

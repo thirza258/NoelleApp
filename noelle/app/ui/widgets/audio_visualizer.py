@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QWidget
 
 from noelle import paths
 from noelle.app import theme
+from noelle.app.i18n import tr
 
 
 class WaveformView(QWidget):
@@ -49,7 +50,7 @@ class WaveformView(QWidget):
         painter.fillPath(frame, QColor(theme.SURFACE))
         if not self._envelope:
             painter.setPen(QColor(theme.TEXT_FAINT))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "No audio yet")
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, tr("audio_visualizer.no_audio_yet", "No audio yet"))
             return
         mid = rect.center().y()
         usable = rect.height() / 2 - 8
@@ -92,7 +93,7 @@ class MicRecorder(QObject):
 
         device = QMediaDevices.defaultAudioInput()
         if device.isNull():
-            self.error.emit("No microphone was found.")
+            self.error.emit(tr("audio_visualizer.no_microphone_found", "No microphone was found."))
             return
         fmt = QAudioFormat()
         fmt.setSampleRate(16000)
@@ -106,7 +107,8 @@ class MicRecorder(QObject):
         self._source = QAudioSource(device, fmt, self)
         self._io = self._source.start()
         if self._io is None:
-            self.error.emit("Could not open the microphone. Check the microphone permission in System Settings.")
+            self.error.emit(tr("audio_visualizer.could_not_open_microphone",
+                               "Could not open the microphone. Check the microphone permission in System Settings."))
             return
         self._io.readyRead.connect(self._read)
         self.recording = True

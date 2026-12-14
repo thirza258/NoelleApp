@@ -17,6 +17,7 @@ import time
 from typing import Any, Iterable
 
 from noelle import __version__
+from noelle.app.i18n import tr
 from noelle.app.services.model_registry import ModelRecord, ModelRegistry
 from noelle.runtime.preflight import format_bytes
 
@@ -59,7 +60,8 @@ def record_evaluation(registry: ModelRegistry, result: dict[str, Any], *, datase
     Everything is written in one transaction: a crash or a full disk part-way leaves no
     half-recorded experiment behind (and none stuck in ``running``).
     """
-    title = name or f"{dataset.get('title') or dataset.get('name') or 'Evaluation'} · {time.strftime('%Y-%m-%d %H:%M')}"
+    label = dataset.get('title') or dataset.get('name') or tr("experiments.evaluation", "Evaluation")
+    title = name or f"{label} · {time.strftime('%Y-%m-%d %H:%M')}"
     best: tuple[float, str] | None = None
     statuses = []
     runs: list[dict[str, Any]] = []
@@ -92,8 +94,8 @@ def record_compare(registry: ModelRegistry, *, prompt: str, system_prompt: str |
                    results: Iterable[dict[str, Any]], records: dict[int, ModelRecord | None],
                    hardware: dict[str, Any]) -> str:
     """Store a Compare run as an experiment with one ad-hoc case per view."""
-    dataset = {"name": "compare-prompt", "title": "Compare prompt", "category": "ad-hoc", "cases": 1,
-               "source": "compare"}
+    dataset = {"name": "compare-prompt", "title": tr("experiments.compare_prompt", "Compare prompt"),
+               "category": "ad-hoc", "cases": 1, "source": "compare"}
     converted = []
     for result in results:
         metrics = dict(result.get("metrics") or {})
@@ -119,7 +121,8 @@ def record_compare(registry: ModelRegistry, *, prompt: str, system_prompt: str |
         remapped.append({**run, "view": position + 1})
     return record_evaluation(registry, {"models": remapped, "cases": 1}, dataset=dataset,
                              params={**params, "system_prompt": system_prompt}, hardware=hardware, models=models,
-                             records=ordered, kind="compare", name=f"Compare · {prompt[:48]}")
+                             records=ordered, kind="compare",
+                             name=tr("experiments.compare_name", "Compare · {prompt}", prompt=prompt[:48]))
 
 
 # ---------------------------------------------------------------------------
@@ -160,17 +163,27 @@ def export_markdown(experiment: dict[str, Any]) -> str:
     hardware = experiment.get("hardware") or {}
     params = experiment.get("params") or {}
     created = time.strftime("%Y-%m-%d %H:%M", time.localtime(experiment.get("created_at") or time.time()))
+    columns = [tr("experiments.col_model", "Model"), tr("experiments.col_precision", "Precision"),
+               tr("experiments.col_engine", "Engine"), tr("experiments.col_accuracy", "Accuracy"),
+               tr("experiments.col_mean_score", "Mean score"), tr("experiments.col_ttft_p50", "TTFT p50"), "tok/s",
+               tr("experiments.col_peak_memory", "Peak memory"), tr("experiments.col_status", "Status")]
     lines = [
-        f"# {experiment.get('name') or 'Evaluation'}",
+        f"# {experiment.get('name') or tr('experiments.evaluation', 'Evaluation')}",
         "",
-        f"- Experiment: `{experiment.get('id')}` ({experiment.get('kind')}, {experiment.get('status')}) — {created}",
-        f"- Dataset: {dataset.get('title') or dataset.get('name')} · {dataset.get('cases')} cases · "
-        f"`{dataset.get('source')}` · sha256 `{str(dataset.get('digest') or '')[:16]}`",
-        f"- Hardware: {hardware.get('name') or hardware.get('device')} · {format_bytes(hardware.get('usable_bytes'))} "
-        f"usable · {hardware.get('os')} · Python {hardware.get('python')} · Noelle {hardware.get('noelle')}",
-        "- Generation: " + ", ".join(f"{k}={v}" for k, v in sorted(params.items()) if v not in (None, [], "")),
+        tr("experiments.md_experiment", "- Experiment: `{experiment}` ({kind}, {status}) — {created}",
+           experiment=experiment.get('id'), kind=experiment.get('kind'), status=experiment.get('status'),
+           created=created),
+        tr("experiments.md_dataset", "- Dataset: {title} · {cases} cases · `{source}` · sha256 `{digest}`",
+           title=dataset.get('title') or dataset.get('name'), cases=dataset.get('cases'),
+           source=dataset.get('source'), digest=str(dataset.get('digest') or '')[:16]),
+        tr("experiments.md_hardware", "- Hardware: {hardware} · {usable} usable · {os} · Python {python} · Noelle "
+           "{noelle}", hardware=hardware.get('name') or hardware.get('device'),
+           usable=format_bytes(hardware.get('usable_bytes')), os=hardware.get('os'), python=hardware.get('python'),
+           noelle=hardware.get('noelle')),
+        tr("experiments.md_generation", "- Generation: {params}",
+           params=", ".join(f"{k}={v}" for k, v in sorted(params.items()) if v not in (None, [], ""))),
         "",
-        "| Model | Precision | Engine | Accuracy | Mean score | TTFT p50 | tok/s | Peak memory | Status |",
+        "| " + " | ".join(columns) + " |",
         "|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for row in leaderboard(experiment):
@@ -180,18 +193,23 @@ def export_markdown(experiment: dict[str, Any]) -> str:
             tps=_num(row["tokens_per_second"], 1), peak=format_bytes(row["peak_memory_bytes"]) if row[
                 "peak_memory_bytes"] else "—", status=row["status"] or ""))
     lines.append("")
-    lines.append("## Provenance")
+    lines.append("## " + tr("experiments.md_provenance", "Provenance"))
     lines.append("")
     for run in experiment.get("runs") or []:
         prov = run.get("provenance") or {}
-        commit = prov.get("commit_hash") or prov.get("revision") or "unknown revision"
+        commit = prov.get("commit_hash") or prov.get("revision") or tr("experiments.unknown_revision",
+                                                                       "unknown revision")
         lines.append(f"- **{run.get('api_name') or run.get('model_id')}** — {prov.get('source', 'hub')} "
                      f"`{prov.get('repo_id', run.get('model_id'))}` @ `{commit}`"
-                     + (f" (base {prov['base_model']})" if prov.get("base_model") else ""))
+                     + (" " + tr("experiments.md_base_model", "(base {model})", model=prov['base_model'])
+                        if prov.get("base_model") else ""))
     failing = [(run, case) for run in experiment.get("runs") or [] for case in run.get("cases") or []
                if case.get("passed") is False or case.get("error")]
     if failing:
-        lines += ["", "## Failed cases", "", "| Model | Case | Detail |", "|---|---|---|"]
+        failed_columns = [tr("experiments.col_model", "Model"), tr("experiments.col_case", "Case"),
+                          tr("experiments.col_detail", "Detail")]
+        lines += ["", "## " + tr("experiments.md_failed_cases", "Failed cases"), "",
+                  "| " + " | ".join(failed_columns) + " |", "|---|---|---|"]
         for run, case in failing[:200]:
             detail = (case.get("error") or case.get("detail") or "").replace("|", "\\|").replace("\n", " ")
             lines.append(f"| {run.get('api_name') or run.get('model_id')} | {case.get('case_id')} | {detail[:160]} |")

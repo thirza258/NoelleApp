@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
+from noelle.app.i18n import tr
+
 GB = 1024**3
 MB = 1024**2
 DEFAULT_HEADROOM = 0.15
@@ -36,6 +38,18 @@ class PrecisionSpec:
     @property
     def bytes_per_param(self) -> float:
         return self.bits_per_param / 8.0
+
+    @property
+    def display_label(self) -> str:
+        """``label`` for display (translated in the desktop app); ``label`` itself stays English."""
+        return {
+            "auto": tr("preflight.precision_auto", "Auto (best for device)"),
+            "int8": tr("preflight.precision_int8", "8-bit (bitsandbytes)"),
+            "nf4": tr("preflight.precision_nf4", "4-bit NF4 (bitsandbytes)"),
+            "awq-4bit": tr("preflight.precision_awq_4bit", "4-bit AWQ"),
+            "gptq-4bit": tr("preflight.precision_gptq_4bit", "4-bit GPTQ"),
+            "mlx-4bit": tr("preflight.precision_mlx_4bit", "4-bit MLX"),
+        }.get(self.key, self.label)
 
 
 PRECISIONS: dict[str, PrecisionSpec] = {
@@ -219,41 +233,56 @@ class Compatibility:
     score: int | None = None  # 0-100 overall score from noelle.runtime.advisor, when computed
     grade: str | None = None
 
+    @property
+    def cpu_fallback(self) -> bool:
+        """Red because only a CPU run fits (``label`` is display text, so never compare it)."""
+        return self.level == "red" and self.recommended_precision is not None
+
 
 def assess_compatibility(param_count: int | None, budget: MemoryBudget, *, config: dict[str, Any] | None = None,
                          weight_bytes: int | None = None, prequantized: bool = False) -> Compatibility:
     """Green: FP16 fits. Yellow: only a 4-bit variant fits. Red: CPU fallback or too large."""
     if not param_count and not weight_bytes:
-        return Compatibility("unknown", "Unknown size", "Parameter count not published for this repository.")
+        return Compatibility("unknown", tr("preflight.unknown_size", "Unknown size"),
+                             tr("preflight.param_count_not_published",
+                                "Parameter count not published for this repository."))
     usable = budget.usable_bytes
     if prequantized and weight_bytes:
         need = estimate_runtime_bytes(param_count, config=config, weight_bytes=weight_bytes) or weight_bytes
         if need <= usable:
-            return Compatibility("green", "Fits (quantized)", f"Needs ~{format_bytes(need)} of {format_bytes(usable)} usable.",
+            return Compatibility("green", tr("preflight.fits_quantized", "Fits (quantized)"),
+                                 tr("preflight.needs_of_usable", "Needs ~{need} of {usable} usable.",
+                                    need=format_bytes(need), usable=format_bytes(usable)),
                                  need, need, "auto")
         return _red(need, budget)
     count = param_count or int((weight_bytes or 0) / 2)
     fp16 = estimate_runtime_bytes(count, "fp16", config=config) or 0
     int4 = estimate_runtime_bytes(count, "nf4", config=config) or 0
     if fp16 <= usable:
-        return Compatibility("green", "Runs natively",
-                             f"FP16 needs ~{format_bytes(fp16)} of {format_bytes(usable)} usable.", fp16, int4, "fp16")
+        return Compatibility("green", tr("preflight.runs_natively", "Runs natively"),
+                             tr("preflight.fp16_needs_of_usable", "FP16 needs ~{need} of {usable} usable.",
+                                need=format_bytes(fp16), usable=format_bytes(usable)), fp16, int4, "fp16")
     if int4 <= usable:
         target = "mlx-4bit" if budget.device == "mps" else "nf4" if budget.device == "cuda" else "gguf-q4_k_m"
-        return Compatibility("yellow", "Needs 4-bit",
-                             f"FP16 needs ~{format_bytes(fp16)}; a 4-bit build needs ~{format_bytes(int4)} "
-                             f"of {format_bytes(usable)} usable.", fp16, int4, target)
+        return Compatibility("yellow", tr("preflight.needs_4_bit", "Needs 4-bit"),
+                             tr("preflight.fp16_needs_4bit_needs",
+                                "FP16 needs ~{fp16}; a 4-bit build needs ~{int4} of {usable} usable.",
+                                fp16=format_bytes(fp16), int4=format_bytes(int4), usable=format_bytes(usable)),
+                             fp16, int4, target)
     return _red(int4, budget, fp16)
 
 
 def _red(need: int, budget: MemoryBudget, fp16: int | None = None) -> Compatibility:
     ram = budget.system_ram_bytes
     if ram and need <= ram * 0.85:
-        return Compatibility("red", "CPU fallback",
-                             f"Even 4-bit needs ~{format_bytes(need)}, above the {format_bytes(budget.usable_bytes)} "
-                             "accelerator budget. Runs on CPU with high latency.", fp16, need, "gguf-q4_k_m")
-    return Compatibility("red", "Too large",
-                         f"Needs ~{format_bytes(need)} even at 4-bit, above this machine's memory.", fp16, need, None)
+        return Compatibility("red", tr("preflight.cpu_fallback", "CPU fallback"),
+                             tr("preflight.even_4bit_needs_cpu",
+                                "Even 4-bit needs ~{need}, above the {usable} accelerator budget. Runs on CPU with "
+                                "high latency.", need=format_bytes(need), usable=format_bytes(budget.usable_bytes)),
+                             fp16, need, "gguf-q4_k_m")
+    return Compatibility("red", tr("preflight.too_large", "Too large"),
+                         tr("preflight.needs_even_at_4bit", "Needs ~{need} even at 4-bit, above this machine's memory.",
+                            need=format_bytes(need)), fp16, need, None)
 
 
 # ---------------------------------------------------------------------------

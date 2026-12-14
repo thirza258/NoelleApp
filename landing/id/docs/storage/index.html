@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Penyimpanan — Dokumentasi Noelle</title>
+  <meta name="description" content="Lihat ke mana ruang disk terpakai, bersihkan model yang tidak digunakan dan unduhan yang belum selesai, serta pindahkan cache model.">
+  <link rel="canonical" href="https://noelle.nevatal.id/id/docs/storage/">
+  <link rel="alternate" hreflang="en" href="https://noelle.nevatal.id/docs/storage/">
+  <link rel="alternate" hreflang="id" href="https://noelle.nevatal.id/id/docs/storage/">
+  <link rel="alternate" hreflang="ja" href="https://noelle.nevatal.id/ja/docs/storage/">
+  <link rel="alternate" hreflang="es" href="https://noelle.nevatal.id/es/docs/storage/">
+  <link rel="alternate" hreflang="ru" href="https://noelle.nevatal.id/ru/docs/storage/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://noelle.nevatal.id/zh/docs/storage/">
+  <link rel="alternate" hreflang="x-default" href="https://noelle.nevatal.id/docs/storage/">
+  <link rel="describedby" type="text/markdown" href="../../../auth.md">
+  <link rel="alternate" type="text/markdown" href="../../../llms.txt" title="LLM Overview">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Penyimpanan — Dokumentasi Noelle">
+  <meta property="og:description" content="Lihat ke mana ruang disk terpakai, bersihkan model yang tidak digunakan dan unduhan yang belum selesai, serta pindahkan cache model.">
+  <meta property="og:url" content="https://noelle.nevatal.id/id/docs/storage/">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:image" content="https://noelle.nevatal.id/assets/screens/mission-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#FFC700" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0B0D" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/png" href="../../../assets/favicon.png">
+  <link rel="stylesheet" href="../../../styles.css">
+  <script>(function () { var t = null; try { t = localStorage.getItem("noelle-theme"); } catch (e) {}
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); })();</script>
+  <script src="../../../config.js"></script>
+  <script src="../../../i18n.js" defer></script>
+  <script src="../../../agent.js" defer></script>
+  <script src="../../../main.js" defer></script>
+</head>
+<body data-page="docs">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></symbol>
+      <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.9 17a8 8 0 1 1 14.2 0"/><path d="M12 13l4-4"/><circle cx="12" cy="13" r="1.2"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></symbol>
+      <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 0 1-12 0z"/><path d="M12 17v5"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></symbol>
+      <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+      <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+    </defs></svg>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="../../../id/" aria-label="Beranda Noelle" data-i18n-attr="aria-label:nav.home">
+        <img src="../../../assets/noelle.png" alt="" width="30" height="30"><span>Noelle</span>
+      </a>
+      <nav class="nav-links" aria-label="Utama" data-i18n-attr="aria-label:nav.main">
+        <a href="../../../id/#features" data-i18n="nav.features">Fitur</a>
+        <a href="../../../id/docs/" aria-current="page" data-i18n="nav.docs">Dokumentasi</a>
+        <a href="../../../id/docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a>
+        <a href="../../../id/docs/api/" data-i18n="docs.api">API</a>
+        <a href="../../../id/#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="nav-actions">
+        <label class="lang-switch"><span class="visually-hidden" data-i18n="nav.language">Bahasa</span><select data-language-switch aria-label="Bahasa" data-i18n-attr="aria-label:nav.language"><option value="en">English</option><option value="id" selected>Bahasa Indonesia</option><option value="ja">日本語</option><option value="es">Español</option><option value="ru">Русский</option><option value="zh">简体中文</option></select></label>
+        <button class="icon-btn menu-btn" type="button" data-menu aria-label="Menu" aria-expanded="false" data-i18n-attr="aria-label:nav.menu">
+          <svg class="icon"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Ganti antara terang dan gelap" data-i18n-attr="aria-label:nav.theme">
+          <svg class="icon show-light"><use href="#i-moon"/></svg><svg class="icon show-dark"><use href="#i-sun"/></svg>
+        </button>
+        <a class="btn btn-primary btn-small" href="../../../id/#download" data-link="download">
+          <svg class="icon"><use href="#i-download"/></svg><span data-i18n="nav.download">Unduh</span></a>
+      </div>
+    </div>
+  </header>
+  <main class="container docs" id="top">
+    <aside class="docs-nav" aria-label="Dokumentasi"><h4 data-i18n="docs.section.getStarted">Memulai</h4><ul><li><a href="../../../id/docs/">Ringkasan</a></li><li><a href="../../../id/docs/install/">Pasang</a></li><li><a href="../../../id/docs/quickstart/">Mulai cepat</a></li></ul><h4 data-i18n="docs.section.using">Menggunakan Noelle</h4><ul><li><a href="../../../id/docs/mission/">Mode Mission</a></li><li><a href="../../../id/docs/models/">Model &amp; build</a></li><li><a href="../../../id/docs/evaluation/">Laboratorium Evaluasi</a></li><li><a href="../../../id/docs/knowledge/">Pengetahuan</a></li><li><a href="../../../id/docs/storage/" aria-current="page">Penyimpanan</a></li></ul><h4 data-i18n="docs.section.developers">Pengembang</h4><ul><li><a href="../../../id/docs/api/">API Lokal</a></li><li><a href="../../../id/docs/mcp/">Server MCP</a></li><li><a href="../../../id/docs/cli/">Baris perintah</a></li></ul><h4 data-i18n="docs.section.reference">Referensi</h4><ul><li><a href="../../../id/docs/privacy/">Privasi &amp; keamanan</a></li><li><a href="../../../id/docs/terms/">Ketentuan Layanan</a></li><li><a href="../../../id/docs/troubleshooting/">Pemecahan masalah</a></li><li><a href="../../../id/docs/changelog/">Catatan perubahan</a></li></ul></aside>
+    <article class="prose">
+      <h1>Penyimpanan</h1>
+      <p class="page-lead">Lihat ke mana ruang disk terpakai, bersihkan model yang tidak digunakan dan unduhan yang belum selesai, serta pindahkan cache model.</p>
+<p>Model berukuran besar. Halaman <strong>Penyimpanan</strong> menunjukkan ke mana ruang disk terpakai dan membantu Anda mendapatkannya kembali.</p>
+<h2 id="the-storage-advisor">Penasihat Penyimpanan<a class="heading-anchor" href="#the-storage-advisor" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Di bagian atas halaman, penasihat merangkum isi cache Hugging Face:</p>
+<ul>
+<li><strong>Model aktif</strong> — digunakan dalam 90 hari terakhir.</li>
+<li><strong>Tidak dipakai selama 90+ hari</strong> — kandidat untuk dihapus, diurutkan dari yang terbesar, masing-masing dengan tombol <strong>Hapus</strong>.</li>
+<li><strong>Unduhan parsial</strong> dan <strong>revisi lama</strong> — aman untuk dibersihkan.</li>
+<li><strong>Varian lokal</strong> — salinan 4-bit yang dibuat di tab Optimalkan.</li>
+</ul>
+<p><strong>Dapat dibersihkan</strong> adalah ruang yang akan Anda dapatkan kembali dengan menghapus semua item tersebut.</p>
+<h2 id="clean-up-tools">Alat pembersihan<a class="heading-anchor" href="#clean-up-tools" aria-label="Tautan ke bagian ini">#</a></h2>
+<ul>
+<li><strong>Bersihkan unduhan parsial</strong> menghapus file unduhan yang belum selesai.</li>
+<li><strong>Bersihkan revisi lama</strong> menghapus versi model yang tidak lagi ditunjuk oleh branch atau tag mana pun.</li>
+<li>Klik kanan sebuah repositori untuk menghapusnya atau menghapus salah satu revisinya.</li>
+<li><strong>Pindahkan cache…</strong> memindahkan seluruh cache ke drive lain.</li>
+<li><strong>Tambah model dari cache</strong> mendaftarkan model lengkap yang sudah ada di cache Hugging Face (misalnya
+yang diunduh oleh alat lain).</li>
+</ul>
+<h2 id="where-noelle-keeps-things">Tempat Noelle menyimpan data<a class="heading-anchor" href="#where-noelle-keeps-things" aria-label="Tautan ke bagian ini">#</a></h2>
+<table class="table">
+<thead>
+<tr>
+<th>Lokasi</th>
+<th>Isi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>~/.noelle/</code> (atau <code>NOELLE_HOME</code>)</td>
+<td>Pengaturan, registri model dan eksperimen, build lokal (<code>models/</code>), lingkungan runtime, basis pengetahuan (<code>vector_store/</code>), hasil ekspor, dan log</td>
+</tr>
+<tr>
+<td><code>~/.cache/huggingface/hub</code> (atau <code>HF_HOME</code>)</td>
+<td>Model yang diunduh, dipakai bersama alat Hugging Face lainnya</td>
+</tr>
+<tr>
+<td>Keychain sistem</td>
+<td>Token Hugging Face Anda</td>
+</tr>
+</tbody>
+</table>
+<h2 id="runtime-environments">Lingkungan runtime<a class="heading-anchor" href="#runtime-environments" aria-label="Tautan ke bagian ini">#</a></h2>
+<p>Pengguna tingkat lanjut dapat menjalankan runtime model di lingkungan Python terpisah (<strong>Pengaturan › Lingkungan</strong>), misalnya
+untuk mencoba PyTorch versi yang lebih baru. <code>noelle env export NAME -o noelle-env.yaml</code> menulis lockfile dengan versi setiap
+paket dikunci, dan <code>noelle env import noelle-env.yaml</code> membangun ulang lingkungan yang sama di mesin lain.</p>
+
+      <nav class="pager" aria-label="Halaman sebelumnya dan berikutnya"><a class="prev" href="../../../id/docs/knowledge/"><span>Sebelumnya</span><b>Pengetahuan</b></a><a class="next" href="../../../id/docs/api/"><span>Berikutnya</span><b>API Lokal</b></a></nav>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-about">
+          <a class="brand" href="../../../id/"><img src="../../../assets/noelle.png" alt="" width="24" height="24"><span>Noelle</span></a>
+          <p data-i18n="footer.about">Laboratorium model AI lokal Anda — temukan, jalankan, evaluasi, dan sajikan model terbuka di komputer Anda sendiri.</p>
+        </div>
+        <div><h4 data-i18n="footer.product">Produk</h4><ul><li><a href="../../../id/#features" data-i18n="footer.features">Fitur</a></li><li><a href="../../../id/#how" data-i18n="footer.how">Cara kerja</a></li><li><a href="../../../id/#privacy" data-i18n="footer.privacy">Privasi</a></li><li><a href="../../../id/#developers" data-i18n="footer.developers">Pengembang</a></li><li><a href="../../../id/#download" data-i18n="footer.download">Unduh</a></li><li><a href="../../../id/#faq" data-i18n="footer.faq">FAQ</a></li></ul></div>
+        <div><h4 data-i18n="footer.docs">Dokumentasi</h4><ul><li><a href="../../../id/docs/" data-i18n="footer.docsOverview">Ringkasan</a></li><li><a href="../../../id/docs/install/" data-i18n="footer.install">Pasang</a></li><li><a href="../../../id/docs/quickstart/" data-i18n="footer.quickstart">Mulai cepat</a></li><li><a href="../../../id/docs/mission/" data-i18n="footer.mission">Mode Mission</a></li><li><a href="../../../id/docs/models/" data-i18n="footer.models">Model &amp; build</a></li><li><a href="../../../id/docs/evaluation/" data-i18n="footer.evaluation">Laboratorium Evaluasi</a></li><li><a href="../../../id/docs/knowledge/" data-i18n="footer.knowledge">Pengetahuan</a></li><li><a href="../../../id/docs/storage/" data-i18n="footer.storage">Penyimpanan</a></li></ul></div>
+        <div><h4 data-i18n="footer.dev">Pengembang &amp; referensi</h4><ul><li><a href="../../../id/docs/api/" data-i18n="footer.api">API Lokal</a></li><li><a href="../../../id/docs/mcp/" data-i18n="footer.mcp">Server MCP</a></li><li><a href="../../../id/docs/cli/" data-i18n="footer.cli">Baris perintah</a></li><li><a href="../../../id/docs/privacy/" data-i18n="footer.privacySecurity">Privasi &amp; keamanan</a></li><li><a href="../../../id/docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a></li><li><a href="../../../id/docs/troubleshooting/" data-i18n="footer.troubleshooting">Pemecahan masalah</a></li><li><a href="../../../id/docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a></li></ul></div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span data-year></span> <span data-i18n="footer.license">Noelle · Lisensi MIT</span></span>
+        <span><a href="../../../id/docs/privacy/" data-i18n="footer.privacyPolicy">Kebijakan Privasi</a> ·
+          <a href="../../../id/docs/terms/" data-i18n="footer.terms">Ketentuan Layanan</a> ·
+          <a href="../../../id/docs/changelog/" data-i18n="footer.changelog">Catatan perubahan</a> ·
+          <a href="../../../llms.txt">llms.txt</a> ·
+          <a href="../../../auth.md">auth.md</a> ·
+          <a href="../../../id/#download" data-link="source" data-i18n="footer.source">Kode sumber</a> ·
+          <a href="../../../sitemap.xml">sitemap.xml</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
